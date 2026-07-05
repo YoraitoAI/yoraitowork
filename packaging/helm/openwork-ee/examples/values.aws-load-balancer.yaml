@@ -43,9 +43,9 @@ config:
 secret:
   create: true
   values:
-    # RDS MySQL example. The sslmode=require flag is understood by the app,
-    # Drizzle migrations, and the bootstrap scripts.
-    databaseUrl: "mysql://openwork:REPLACE_DB_PASSWORD@REPLACE_RDS_ENDPOINT:3306/openwork_den?sslmode=require"
+    # RDS MySQL private-network smoke path. sslaccept=accept preserves TLS but
+    # does not require the RDS CA chain to be mounted into the image.
+    databaseUrl: "mysql://openwork:REPLACE_DB_PASSWORD@REPLACE_RDS_ENDPOINT:3306/openwork_den?sslaccept=accept"
     # Generate with: openssl rand -base64 48
     betterAuthSecret: "REPLACE_BETTER_AUTH_SECRET"
     # Generate separately with: openssl rand -base64 48
