@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** World CLI bootstrap. */
 
-if (!process.features?.typescript) {
+const nodeMajor = Number.parseInt(process.versions.node.split(".")[0] ?? "0", 10);
+if (nodeMajor < 24 || !process.features?.typescript) {
   console.error("Node 24+ with native TypeScript required — run `nvm use`");
   process.exit(1);
 }
