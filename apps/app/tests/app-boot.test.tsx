@@ -128,7 +128,7 @@ function ProductionTree({ children }: { children: ReactNode }) {
   );
 }
 
-describe("EnterpriseAwareAppProviders", () => {
+describe("app boot", () => {
   let actEnvironment: unknown;
 
   beforeEach(() => {
