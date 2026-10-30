@@ -14,6 +14,8 @@ extraResources:
     to: openwork-sentry.json
   - from: ../app/dist
     to: app-dist
+  - from: resources/finance-mcp
+    to: finance-mcp
   - from: server/dist/opencode-plugins
     to: opencode-plugins
     filter:

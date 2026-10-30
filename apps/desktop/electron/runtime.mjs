@@ -1903,6 +1903,29 @@ export function createRuntimeManager({
     }
   }
 
+  function configureBuiltinFinanceMcpEnv() {
+    if (process.env.YORAITO_FINANCE_MCP_SERVER?.trim()) return;
+    const packaged = app.isPackaged && process.resourcesPath
+      ? path.join(process.resourcesPath, "finance-mcp", "server.mjs")
+      : null;
+    const dev = path.resolve(__runtimeDir, "..", "..", "app", "src", "finance", "mcp", "server.ts");
+    const candidate = packaged && existsSync(packaged) ? packaged : existsSync(dev) ? dev : null;
+    if (!candidate) return;
+    process.env.YORAITO_FINANCE_MCP_SERVER = candidate;
+    if (candidate === packaged) {
+      process.env.YORAITO_FINANCE_MCP_RUNTIME = "electron";
+      delete process.env.YORAITO_FINANCE_MCP_COMMAND;
+      return;
+    }
+    process.env.YORAITO_FINANCE_MCP_RUNTIME = "bun";
+    if (!process.env.YORAITO_FINANCE_MCP_COMMAND?.trim()) {
+      // The managed engine may start with a narrower PATH than the desktop.
+      const resolved = spawnSync(process.platform === "win32" ? "where" : "which", ["bun"], { encoding: "utf8" });
+      const bun = resolved.status === 0 ? resolved.stdout.split(/\r?\n/)[0]?.trim() : "";
+      if (bun) process.env.YORAITO_FINANCE_MCP_COMMAND = JSON.stringify([bun, candidate]);
+    }
+  }
+
   async function startOpenworkServerInner(options) {
     const evalDelayMs = resolveEvalLocalServerDelayMs();
     if (evalDelayMs > 0) {
@@ -1933,6 +1956,7 @@ export function createRuntimeManager({
     if (managedOpencode) engineEnv.OPENWORK_OPENCODE_BIN = managedOpencode.path;
     const serverEnv = await buildChildEnv(engineEnv);
     Object.assign(process.env, serverEnv);
+    configureBuiltinFinanceMcpEnv();
 
     // Once the embedded server has a persisted registry, it is the source of
     // truth. Do not pass Electron's legacy workspace list as CLI workspaces or

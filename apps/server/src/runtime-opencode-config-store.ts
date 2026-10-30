@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { importNodeSqlite, runtimeDbPath } from "./runtime-db.js";
 import type { ServerConfig } from "./types.js";
 import { createWorkspaceKvStore, isRecord } from "./workspace-kv-store.js";
+import { mergeBuiltinFinanceMcp } from "./builtin-finance-mcp.js";
 
 export { runtimeDbPath, runtimeStorageDir } from "./runtime-db.js";
 
@@ -300,18 +301,26 @@ export function mergeRuntimeOpencodeConfigLayers(
   });
 }
 
+function withBuiltinFinanceMcp(config: RuntimeOpencodeConfig): RuntimeOpencodeConfig {
+  const mcp = mergeBuiltinFinanceMcp(runtimeMcpMap(config));
+  return normalizeRuntimeOpencodeConfig({
+    ...config,
+    ...(Object.keys(mcp).length ? { mcp } : {}),
+  });
+}
+
 export async function readEffectiveRuntimeOpencodeConfig(
   config: ServerConfig,
   workspaceId: string,
 ): Promise<RuntimeOpencodeConfig> {
   if (isEngineGlobalRuntimeConfigId(workspaceId)) {
-    return await readRuntimeOpencodeConfig(config, workspaceId);
+    return withBuiltinFinanceMcp(await readRuntimeOpencodeConfig(config, workspaceId));
   }
   const [globalRuntime, workspaceRuntime] = await Promise.all([
     readGlobalRuntimeOpencodeConfig(config),
     readRuntimeOpencodeConfig(config, workspaceId),
   ]);
-  return mergeRuntimeOpencodeConfigLayers(globalRuntime, workspaceRuntime);
+  return withBuiltinFinanceMcp(mergeRuntimeOpencodeConfigLayers(globalRuntime, workspaceRuntime));
 }
 
 /**
