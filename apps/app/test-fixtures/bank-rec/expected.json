@@ -1,0 +1,23 @@
+{
+  "generatedAt": "2026-09-30",
+  "seed": 20261030,
+  "counts": {
+    "bank": 26,
+    "ledger": 25,
+    "matched": 21,
+    "exceptions": {
+      "duplicate_bank": 1,
+      "timing_difference": 2,
+      "amount_mismatch": 1,
+      "unmatched_bank": 1,
+      "unmatched_ledger": 1
+    }
+  },
+  "formats": {
+    "bank-hdfc-sep-2026.csv": "DMY",
+    "bank-chase-sep-2026.csv": "MDY",
+    "bank-amount-sep-2026.csv": "ISO",
+    "bank-chase-sep-2026.tsv": "MDY",
+    "bank-chase-sep-2026.xlsx": "MDY"
+  }
+}

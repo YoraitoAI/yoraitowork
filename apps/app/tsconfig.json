@@ -39,6 +39,7 @@
     "src/brand-preview.tsx",
     "src/finance/**/*",
     "src/calc-receipt-preview.tsx",
+    "src/bank-rec-preview.tsx",
     "vite.config.ts"
   ]
 }
