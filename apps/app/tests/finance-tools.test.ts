@@ -15,14 +15,28 @@ describe("finance tool registry", () => {
   test("lists modular tools and exposes MCP input schemas", () => {
     const names = financeTools.list().map((tool) => tool.name).sort();
     expect(names).toEqual([
+      "finance.analysis.concentration",
+      "finance.analysis.quality_of_earnings",
+      "finance.analysis.ratios",
+      "finance.analysis.synergy",
+      "finance.analysis.trend",
+      "finance.analysis.valuation",
+      "finance.analysis.working_capital",
       "finance.bank_rec.match",
       "finance.calculation.receipt",
       "finance.local_model.chat",
       "finance.local_model.probe",
+      "finance.quickbooks.balance_sheet",
+      "finance.quickbooks.company",
+      "finance.quickbooks.expenses",
+      "finance.quickbooks.invoices",
+      "finance.quickbooks.profit_loss",
+      "finance.recipe.freeze",
+      "finance.recipe.run",
       "finance.statement.parse",
     ]);
     const mcp = financeTools.mcpTools();
-    expect(mcp).toHaveLength(5);
+    expect(mcp).toHaveLength(19);
     expect(mcp[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("finance.bank_rec.match")?.sideEffect).toBe("read");
   });

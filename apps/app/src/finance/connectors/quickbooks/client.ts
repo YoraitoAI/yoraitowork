@@ -1,0 +1,211 @@
+export type QuickBooksConnection = {
+  realmId: string;
+  sandbox?: boolean;
+  /** Test/self-host override; production uses Intuit. */
+  apiBaseUrl?: string;
+  oauthBaseUrl?: string;
+  timeoutMs?: number;
+  /** Environment prefix for credentials, e.g. YORAITO_QB. */
+  envPrefix?: string;
+};
+
+export type QuickBooksConfig = {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+  realmId: string;
+  sandbox?: boolean;
+  /** Test/self-host override; production uses Intuit. */
+  apiBaseUrl?: string;
+  oauthBaseUrl?: string;
+  timeoutMs?: number;
+};
+
+export type QuickBooksFailure =
+  | "auth"
+  | "forbidden"
+  | "not_found"
+  | "rate_limited"
+  | "bad_response"
+  | "unreachable"
+  | "server_error";
+
+export class QuickBooksError extends Error {
+  readonly code: QuickBooksFailure;
+  readonly status: number | null;
+
+  constructor(code: QuickBooksFailure, message: string, status: number | null = null) {
+    super(message);
+    this.name = "QuickBooksError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+type FetchLike = typeof fetch;
+
+type Token = { accessToken: string; expiresAt: number };
+
+function basicAuth(clientId: string, clientSecret: string): string {
+  return `Basic ${btoa(`${clientId}:${clientSecret}`)}`;
+}
+
+function failureForStatus(status: number): QuickBooksFailure {
+  if (status === 401) return "auth";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "not_found";
+  if (status === 429) return "rate_limited";
+  if (status >= 500) return "server_error";
+  return "bad_response";
+}
+
+/**
+ * Credentials stay in the environment (or a later OS keychain integration);
+ * they never enter a model-visible tool argument.
+ */
+export function quickBooksConfigFromEnv(
+  connection: QuickBooksConnection,
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): QuickBooksConfig {
+  const prefix = connection.envPrefix ?? "YORAITO_QB";
+  const clientId = env[`${prefix}_CLIENT_ID`];
+  const clientSecret = env[`${prefix}_CLIENT_SECRET`];
+  const refreshToken = env[`${prefix}_REFRESH_TOKEN`];
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new QuickBooksError(
+      "auth",
+      `QuickBooks is not configured. Set ${prefix}_CLIENT_ID, ${prefix}_CLIENT_SECRET, and ${prefix}_REFRESH_TOKEN.`,
+    );
+  }
+  return {
+    clientId,
+    clientSecret,
+    refreshToken,
+    realmId: connection.realmId,
+    sandbox: connection.sandbox,
+    apiBaseUrl: connection.apiBaseUrl,
+    oauthBaseUrl: connection.oauthBaseUrl,
+    timeoutMs: connection.timeoutMs,
+  };
+}
+
+export type QuickBooksClient = {
+  getCompany(): Promise<unknown>;
+  listInvoices(input?: { since?: string; limit?: number }): Promise<unknown>;
+  listExpenses(input?: { since?: string; limit?: number }): Promise<unknown>;
+  getBalanceSheet(input?: { asOf?: string }): Promise<unknown>;
+  getProfitLoss(input: { start: string; end: string }): Promise<unknown>;
+};
+
+export function createQuickBooksClient(
+  config: QuickBooksConfig,
+  fetchImpl: FetchLike = fetch,
+): QuickBooksClient {
+  const apiBase = config.apiBaseUrl ?? (config.sandbox
+    ? "https://sandbox-quickbooks.api.intuit.com/v3"
+    : "https://quickbooks.api.intuit.com/v3");
+  const oauthBase = config.oauthBaseUrl ?? "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
+  const timeoutMs = config.timeoutMs ?? 20_000;
+  let token: Token | null = null;
+
+  const withTimeout = async (input: string, init: RequestInit): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetchImpl(input, { ...init, signal: controller.signal });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw new QuickBooksError("unreachable", "QuickBooks did not respond before the timeout.");
+      }
+      throw new QuickBooksError("unreachable", "Could not reach QuickBooks.");
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const refresh = async (): Promise<string> => {
+    if (token && token.expiresAt > Date.now() + 60_000) return token.accessToken;
+    const body = new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: config.refreshToken,
+    });
+    const response = await withTimeout(oauthBase, {
+      method: "POST",
+      headers: {
+        Authorization: basicAuth(config.clientId, config.clientSecret),
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      },
+      body,
+    });
+    if (!response.ok) {
+      throw new QuickBooksError(
+        failureForStatus(response.status),
+        `QuickBooks token refresh failed with HTTP ${response.status}.`,
+        response.status,
+      );
+    }
+    const parsed = (await response.json()) as {
+      access_token?: string;
+      expires_in?: number;
+    };
+    if (!parsed.access_token) {
+      throw new QuickBooksError("bad_response", "QuickBooks token response had no access token.");
+    }
+    token = {
+      accessToken: parsed.access_token,
+      expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000,
+    };
+    return token.accessToken;
+  };
+
+  const request = async (path: string, query?: Record<string, string>): Promise<unknown> => {
+    const accessToken = await refresh();
+    const url = new URL(`${apiBase}${path}`);
+    for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value);
+    const response = await withTimeout(url.toString(), {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+        "Request-Id": crypto.randomUUID(),
+      },
+    });
+    if (!response.ok) {
+      throw new QuickBooksError(
+        failureForStatus(response.status),
+        `QuickBooks returned HTTP ${response.status}.`,
+        response.status,
+      );
+    }
+    try {
+      return await response.json();
+    } catch {
+      throw new QuickBooksError("bad_response", "QuickBooks returned malformed JSON.");
+    }
+  };
+
+  const query = async (sql: string, limit: number): Promise<unknown> =>
+    request(`/company/${config.realmId}/query`, { query: `${sql} MAXRESULTS ${limit}` });
+
+  return {
+    getCompany: () => request(`/company/${config.realmId}/companyinfo/${config.realmId}`),
+    listInvoices: (input = {}) =>
+      query(
+        `select * from Invoice${input.since ? ` where TxnDate >= '${input.since.replace(/'/g, "")}'` : ""}`,
+        input.limit ?? 50,
+      ),
+    listExpenses: (input = {}) =>
+      query(
+        `select * from Purchase${input.since ? ` where TxnDate >= '${input.since.replace(/'/g, "")}'` : ""}`,
+        input.limit ?? 50,
+      ),
+    getBalanceSheet: (input = {}) =>
+      request(`/company/${config.realmId}/reports/BalanceSheet`, input.asOf ? { date: input.asOf } : undefined),
+    getProfitLoss: (input) =>
+      request(`/company/${config.realmId}/reports/ProfitAndLoss`, {
+        start_date: input.start,
+        end_date: input.end,
+      }),
+  };
+}
