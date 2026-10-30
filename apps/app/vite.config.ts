@@ -142,6 +142,7 @@ export default defineConfig(({ command, isPreview }) => {
           calc: resolve(appRoot, "calc-receipt.html"),
           bankRec: resolve(appRoot, "bank-rec.html"),
           pilot: resolve(appRoot, "pilot.html"),
+          copilot: resolve(appRoot, "finance-copilot.html"),
         },
       },
     },

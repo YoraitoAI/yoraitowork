@@ -1,0 +1,201 @@
+"use client"
+
+import { useEffect, useMemo, useState, type ReactElement } from "react"
+import type { DynamicToolUIPart } from "ai"
+import { Calculator, ChevronRight, ShieldCheck } from "lucide-react"
+
+import { EvidenceChip, Money, ProvenanceLine, StatusPill } from "@/brand"
+import { cn } from "@/lib/utils"
+
+const FINANCE_PREFIX = /^yoraito[-_]finance_/
+
+const LABELS: Record<string, string> = {
+  "finance.analysis.ratios": "Ratio analysis",
+  "finance.analysis.working_capital": "Working capital",
+  "finance.analysis.quality_of_earnings": "Quality of earnings",
+  "finance.analysis.valuation": "Valuation",
+  "finance.analysis.concentration": "Concentration",
+  "finance.analysis.synergy": "Synergy model",
+  "finance.analysis.trend": "Trend analysis",
+  "finance.bank_rec.match": "Bank reconciliation",
+  "finance.statement.parse": "Statement parse",
+  "finance.calculation.receipt": "Calculation receipt",
+  "finance.quickbooks.company": "QuickBooks company",
+  "finance.quickbooks.invoices": "QuickBooks invoices",
+  "finance.quickbooks.expenses": "QuickBooks expenses",
+  "finance.quickbooks.balance_sheet": "QuickBooks balance sheet",
+  "finance.quickbooks.profit_loss": "QuickBooks P&L",
+  "finance.recipe.run": "Recipe run",
+  "finance.recipe.freeze": "Recipe freeze",
+}
+
+const MONEY_KEYS = /(value|amount|revenue|income|cash|assets|liabilities|equity|debt|cost|npv|ebitda|price|balance|capital)/i
+
+export function isYoraitoFinanceTool(part: Pick<DynamicToolUIPart, "toolName">): boolean {
+  return FINANCE_PREFIX.test(part.toolName)
+}
+
+const BY_PROJECTED = Object.fromEntries(
+  Object.keys(LABELS).map((name) => [name.replace(/[^a-zA-Z0-9_-]/g, "_"), name]),
+)
+
+export function financeToolName(projected: string): string {
+  const withoutServer = projected.replace(FINANCE_PREFIX, "")
+  return BY_PROJECTED[withoutServer] ?? withoutServer.replaceAll("_", ".")
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+export function financeToolOutput(part: DynamicToolUIPart): unknown {
+  if (part.state !== "output-available") return null
+  const output = (part as { output?: unknown }).output
+  if (typeof output === "string") {
+    try {
+      return JSON.parse(output)
+    } catch {
+      return output
+    }
+  }
+  const record = asRecord(output)
+  const content = record?.content
+  if (Array.isArray(content)) {
+    const text = content.find((entry) => asRecord(entry)?.type === "text")
+    const value = asRecord(text)?.text
+    if (typeof value === "string") {
+      try {
+        return JSON.parse(value)
+      } catch {
+        return value
+      }
+    }
+  }
+  return output
+}
+
+type Metric = { label: string; value: number; money: boolean }
+
+function metricsFrom(value: unknown): Metric[] {
+  const record = asRecord(value)
+  if (!record) return []
+  const source = { ...record, ...(asRecord(record.summary) ?? {}) }
+  return Object.entries(source)
+    .filter(([, entry]) => typeof entry === "number" && Number.isFinite(entry))
+    .slice(0, 6)
+    .map(([key, entry]) => ({
+      label: key.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
+      value: entry as number,
+      money: MONEY_KEYS.test(key) && Math.abs(entry as number) >= 1000,
+    }))
+}
+
+async function fingerprint(value: unknown): Promise<string> {
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)))
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+  } catch {
+    return ""
+  }
+}
+
+export function financeToolCard(part: DynamicToolUIPart): ReactElement | null {
+  return part.type === "dynamic-tool" && isYoraitoFinanceTool(part)
+    ? <FinanceEvidenceCard part={part} />
+    : null
+}
+
+export function FinanceEvidenceCard({ part, className }: { part: DynamicToolUIPart; className?: string }) {
+  const [hash, setHash] = useState("")
+  const [open, setOpen] = useState(false)
+  const output = useMemo(() => financeToolOutput(part), [part])
+  const metrics = useMemo(() => metricsFrom(output), [output])
+  const tool = financeToolName(part.toolName)
+  const label = LABELS[tool] ?? tool.replaceAll(".", " ").replaceAll("_", " ")
+  const failed = part.state === "output-error"
+  const running = part.state === "input-streaming" || part.state === "input-available"
+
+  useEffect(() => {
+    if (output === null) return
+    let current = true
+    void fingerprint(output).then((value) => {
+      if (current) setHash(value)
+    })
+    return () => {
+      current = false
+    }
+  }, [output])
+
+  return (
+    <div
+      className={cn("my-2 rounded-lg border border-[var(--dls-border)] bg-[var(--dls-surface)] p-3.5", className)}
+      data-testid="finance-evidence-card"
+      data-finance-tool={tool}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 rounded-md bg-[var(--yoraito-cream)] p-1.5 text-[var(--yoraito-gold-ink)]">
+            <Calculator aria-hidden="true" size={15} strokeWidth={1.75} />
+          </span>
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--yoraito-gold-ink)]">
+              Yoraito finance · {label}
+            </p>
+            <p className="mt-0.5 text-[13px] font-medium">{tool}</p>
+          </div>
+        </div>
+        <StatusPill
+          status={failed ? "blocked" : running ? "in_progress" : "completed"}
+          label={failed ? "Failed" : running ? "Running" : "Verified tool result"}
+        />
+      </div>
+
+      {failed ? (
+        <p className="mt-3 text-[12px] text-[var(--yoraito-rust)]" data-testid="finance-evidence-error">
+          {part.state === "output-error" ? part.errorText : "The tool failed."}
+        </p>
+      ) : metrics.length > 0 ? (
+        <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {metrics.map((metric) => (
+            <div key={metric.label} className="rounded-md border border-[var(--dls-border)] px-2.5 py-2">
+              <dt className="font-mono text-[9px] uppercase tracking-[0.05em] text-[var(--dls-text-secondary)]">{metric.label}</dt>
+              <dd className="mt-0.5 text-[15px] font-semibold">
+                {metric.money ? <Money value={metric.value} /> : metric.value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+
+      {!failed && output !== null ? (
+        <div className="mt-3">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--dls-text-secondary)]"
+            onClick={() => setOpen((value) => !value)}
+            data-testid="finance-evidence-toggle"
+          >
+            <ChevronRight aria-hidden="true" size={12} className={cn("transition-transform", open && "rotate-90")} />
+            Raw result
+          </button>
+          {open ? (
+            <pre className="mt-2 max-h-56 overflow-auto rounded-md bg-[var(--dls-surface-muted)] p-2.5 font-mono text-[10px]" data-testid="finance-evidence-raw">
+              {JSON.stringify(output, null, 2)}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--dls-border)] pt-2.5">
+        <ProvenanceLine actor="Yoraito tool" at="now" source={tool} verb="produced by" />
+        <span className="inline-flex items-center gap-2">
+          {hash ? <span className="font-mono text-[9px] text-[var(--dls-text-secondary)]" data-testid="finance-evidence-hash">{hash.slice(0, 16)}</span> : null}
+          <ShieldCheck aria-hidden="true" size={12} className="text-[var(--yoraito-green-ink)]" />
+          <EvidenceChip artefacts={1} exceptions={failed ? 1 : 0} />
+        </span>
+      </div>
+    </div>
+  )
+}
