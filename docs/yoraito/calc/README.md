@@ -7,7 +7,7 @@ Recorded from `apps/app/calc-receipt.html` by Playwright, with a deterministic f
 | `matched.png` | Cached total matches the recalculated total |
 | `stale.png` | Workbook saved with an old total; receipt shows a mismatch |
 | `local-model.png` | Fake local model connected; it explains the stale receipt |
-| `real-local-model.png` | **Real MLX** `Qwen3.5-4B-MLX-4bit` selected via the MLX preset, explaining the stale receipt |
+| `real-local-model.png` | **Real MLX** `Qwen3.5-4B-MLX-4bit` selected via the MLX preset (now the default), explaining the stale receipt |
 | `verified.png` | Engine switched to LibreOffice headless; receipt verified |
 | `demo.webm` | Deterministic fake-model recording |
 | `real-local-model.webm` | Real MLX recording, including the model explanation |

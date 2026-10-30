@@ -48,8 +48,12 @@ export function CalcReceiptPreview({ initialScenario = "match" }: { initialScena
   const [receipt, setReceipt] = React.useState<CalculationReceipt | null>(null);
   const [verified, setVerified] = React.useState<boolean | null>(null);
   const params = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
-  const [modelBaseUrl, setModelBaseUrl] = React.useState(params?.get("modelBaseUrl") ?? "http://localhost:11434");
-  const [modelName, setModelName] = React.useState(params?.get("model") ?? "yoraito-essential-v1");
+  const [modelBaseUrl, setModelBaseUrl] = React.useState(
+    params?.get("modelBaseUrl") ?? MLX_PRESET.baseUrl,
+  );
+  const [modelName, setModelName] = React.useState(
+    params?.get("model") ?? MLX_PRESET.model,
+  );
   const [modelStatus, setModelStatus] = React.useState<"idle" | "testing" | "ready" | "error">("idle");
   const [modelMessage, setModelMessage] = React.useState("");
   const [explanation, setExplanation] = React.useState("");
