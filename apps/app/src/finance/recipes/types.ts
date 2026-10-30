@@ -75,6 +75,12 @@ export type RecipeCache = {
   set(key: string, receipt: RecipeStepReceipt): Promise<void> | void;
 };
 
+export interface RecipeStore {
+  save(recipe: Recipe): Promise<Recipe>;
+  get(id: string, version?: number): Promise<Recipe | null>;
+  list(): Promise<Recipe[]>;
+}
+
 export class MemoryRecipeCache implements RecipeCache {
   private readonly entries = new Map<string, RecipeStepReceipt>();
 

@@ -1914,10 +1914,12 @@ export function createRuntimeManager({
     process.env.YORAITO_FINANCE_MCP_SERVER = candidate;
     if (candidate === packaged) {
       process.env.YORAITO_FINANCE_MCP_RUNTIME = "electron";
+      process.env.YORAITO_RECIPE_DIR = process.env.YORAITO_RECIPE_DIR ?? path.join(app.getPath("userData"), "recipes");
       delete process.env.YORAITO_FINANCE_MCP_COMMAND;
       return;
     }
     process.env.YORAITO_FINANCE_MCP_RUNTIME = "bun";
+    process.env.YORAITO_RECIPE_DIR = process.env.YORAITO_RECIPE_DIR ?? path.join(app.getPath("userData"), "recipes");
     if (!process.env.YORAITO_FINANCE_MCP_COMMAND?.trim()) {
       // The managed engine may start with a narrower PATH than the desktop.
       const resolved = spawnSync(process.platform === "win32" ? "where" : "which", ["bun"], { encoding: "utf8" });

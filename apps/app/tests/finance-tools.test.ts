@@ -36,11 +36,15 @@ describe("finance tool registry", () => {
       "finance.quickbooks.invoices",
       "finance.quickbooks.profit_loss",
       "finance.recipe.freeze",
+      "finance.recipe.get",
+      "finance.recipe.list",
       "finance.recipe.run",
+      "finance.recipe.run_stored",
+      "finance.recipe.save",
       "finance.statement.parse",
     ]);
     const mcp = financeTools.mcpTools();
-    expect(mcp).toHaveLength(23);
+    expect(mcp).toHaveLength(27);
     expect(mcp[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("finance.bank_rec.match")?.sideEffect).toBe("read");
   });

@@ -2,7 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-import { financeTools } from "../tools";
+import { createFinanceToolRegistry } from "../tools";
+import { MemoryRecipeStore } from "../recipes/memory-store";
+import { FileRecipeStore } from "../recipes/file-store";
 
 const SERVER = { name: "yoraito-finance", version: "0.1.0" } as const;
 
@@ -12,6 +14,10 @@ const SERVER = { name: "yoraito-finance", version: "0.1.0" } as const;
  */
 export function createFinanceMcpServer(): McpServer {
   const server = new McpServer(SERVER);
+  const recipeDir = process.env.YORAITO_RECIPE_DIR?.trim();
+  const financeTools = createFinanceToolRegistry({
+    recipeStore: recipeDir ? new FileRecipeStore(recipeDir) : new MemoryRecipeStore(),
+  });
   for (const descriptor of financeTools.list()) {
     const tool = financeTools.get(descriptor.name);
     if (!tool) continue;
