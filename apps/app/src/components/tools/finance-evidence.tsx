@@ -26,7 +26,11 @@ const LABELS: Record<string, string> = {
   "finance.quickbooks.balance_sheet": "QuickBooks balance sheet",
   "finance.quickbooks.profit_loss": "QuickBooks P&L",
   "finance.recipe.run": "Recipe run",
+  "finance.recipe.run_stored": "Saved recipe run",
   "finance.recipe.freeze": "Recipe freeze",
+  "finance.recipe.save": "Recipe saved",
+  "finance.recipe.list": "Recipe library",
+  "finance.recipe.get": "Recipe",
 }
 
 const MONEY_KEYS = /(value|amount|revenue|income|cash|assets|liabilities|equity|debt|cost|npv|ebitda|price|balance|capital)/i
