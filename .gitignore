@@ -91,3 +91,7 @@ evals/results/
 
 # Playwright demo artifacts (videos/traces are local evidence)
 apps/app/demo-artifacts/
+
+# Local pilot bundle output
+apps/app/pilot-dist/
+apps/app/yoraito-pilot-v0.zip

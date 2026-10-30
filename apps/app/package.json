@@ -39,7 +39,10 @@
     "demo:calc:live": "playwright test --config playwright.local-model.config.ts",
     "fixtures:bank-rec": "bun scripts/generate-bank-rec-fixtures.mjs",
     "test:bank-rec": "bun test tests/bank-rec-parse.test.ts tests/bank-rec-matcher.test.ts tests/bank-rec-scenario.test.ts tests/bank-rec-fixtures.test.ts tests/bank-rec-preview.test.tsx tests/finance-tools.test.ts",
-    "demo:bank-rec": "playwright test --config playwright.bank-rec.config.ts"
+    "demo:bank-rec": "playwright test --config playwright.bank-rec.config.ts",
+    "test:pilot": "bun test tests/pilot.test.ts tests/pilot-preview.test.tsx",
+    "demo:pilot": "playwright test --config playwright.pilot.config.ts",
+    "pilot:pack": "node scripts/pilot-pack.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
