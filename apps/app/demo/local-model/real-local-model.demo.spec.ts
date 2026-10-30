@@ -6,11 +6,10 @@ const MODEL = "mlx-community/Qwen3.5-4B-MLX-4bit";
 test("real MLX local model explains a stale receipt", async ({ page }) => {
   test.setTimeout(180_000);
 
-  await page.goto(
-    `/calc-receipt.html?scenario=stale&modelBaseUrl=${encodeURIComponent(BASE)}&model=${encodeURIComponent(MODEL)}`,
-  );
+  await page.goto("/calc-receipt.html?scenario=stale");
 
   await expect(page.getByTestId("receipt-panel")).toContainText("Mismatch");
+  await page.getByTestId("preset-mlx").click();
   await expect(page.getByTestId("local-model-base")).toHaveValue(BASE);
   await expect(page.getByTestId("local-model-name")).toHaveValue(MODEL);
 

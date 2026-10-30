@@ -26,6 +26,11 @@ const ENGINE_LABEL: Record<CalculationEngine, string> = {
   graph: "Microsoft Graph",
 };
 
+const MLX_PRESET = {
+  baseUrl: "http://127.0.0.1:11500",
+  model: "mlx-community/Qwen3.5-4B-MLX-4bit",
+};
+
 const STATUS: Record<CalculationStatus, { status: "completed" | "blocked" | "changes_requested"; label: string }> = {
   match: { status: "completed", label: "Matched" },
   mismatch: { status: "blocked", label: "Mismatch" },
@@ -76,7 +81,7 @@ export function CalcReceiptPreview({ initialScenario = "match" }: { initialScena
   const testLocalModel = async () => {
     setModelStatus("testing");
     setModelMessage("");
-    const probe = await probeLocalModel({ baseUrl: modelBaseUrl, model: modelName, timeoutMs: 2_000 });
+    const probe = await probeLocalModel({ baseUrl: modelBaseUrl, model: modelName, timeoutMs: 10_000 });
     if (probe.ok) {
       setModelStatus("ready");
       setModelMessage(`Connected · ${probe.model}`);
@@ -92,7 +97,7 @@ export function CalcReceiptPreview({ initialScenario = "match" }: { initialScena
     setExplanation("");
     try {
       const reply = await chatLocalModel(
-        { baseUrl: modelBaseUrl, model: modelName, timeoutMs: 8_000 },
+        { baseUrl: modelBaseUrl, model: modelName, timeoutMs: 60_000 },
         [
           {
             role: "system",
@@ -311,6 +316,29 @@ export function CalcReceiptPreview({ initialScenario = "match" }: { initialScena
             </div>
             <span className="rounded-full border border-[var(--dls-border)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--dls-text-secondary)]">
               Local only
+            </span>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--dls-text-secondary)]">
+              Preset
+            </span>
+            <button
+              type="button"
+              data-testid="preset-mlx"
+              onClick={() => {
+                setModelBaseUrl(MLX_PRESET.baseUrl);
+                setModelName(MLX_PRESET.model);
+                setModelStatus("idle");
+                setModelMessage("");
+                setExplanation("");
+              }}
+              className="rounded-md border border-[var(--dls-border)] bg-[var(--dls-surface)] px-2.5 py-1.5 text-[12px] font-medium"
+            >
+              MLX · Qwen3.5-4B
+            </button>
+            <span className="text-[11px] text-[var(--dls-text-secondary)]">
+              Or enter any OpenAI-compatible endpoint. Ollama is optional, not required.
             </span>
           </div>
 

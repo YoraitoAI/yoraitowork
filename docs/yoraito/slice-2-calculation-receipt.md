@@ -15,7 +15,7 @@
 - `apps/app/src/finance/local-model/` — OpenAI-compatible probe/chat client, typed failures, and ready/missing/unreachable/slow/bad-response scenarios.
 - `apps/app/test-support/fake-local-model.mjs` — deterministic local model for tests and demos.
 - `apps/app/tests/local-model.live.test.ts` — optional live Ollama/MLX/vLLM test, skipped unless configured.
-- `apps/app/demo/local-model/real-local-model.demo.spec.ts` — real MLX demo (requires `:11500`).
+- `apps/app/demo/local-model/real-local-model.demo.spec.ts` — real MLX demo (requires `:11500`); the UI has a one-click **MLX · Qwen3.5-4B** preset.
 - `apps/app/src/calc-receipt-preview.tsx` + `calc-receipt.html` — receipt board: click a total, see formula, sources, cached/recalculated, difference, engine, hash, verify.
 - `apps/app/demo/calc/calc-receipt.demo.spec.ts` + `playwright.calc.config.ts` — recorded demo.
 - Vite second/third entries remain additive; existing app entry untouched.
@@ -31,7 +31,7 @@ pnpm --filter @openwork/app demo:calc
 
 - Unit tests: 28 pass; 2 live tests skipped by default, **both pass against the local MLX server** (`Qwen3.5-4B-MLX-4bit`, `:11500`).
 - Typecheck: pass.
-- Playwright: deterministic fake-model demo pass, plus a **real MLX** demo pass (`demo:calc:real`). Videos/screenshots/traces in `docs/yoraito/calc/`.
+- Playwright: deterministic fake-model demo pass, plus a **real MLX** demo pass (`demo:calc:live`). Videos/screenshots/traces in `docs/yoraito/calc/`.
 - No OpenWork route, provider, tool, or automation removed. This is a new finance module and demo page.
 
 ## What this proves
@@ -54,7 +54,7 @@ The stale scenario is the important one: the file says `1,200,000`, the recalcul
 - UI: endpoint/model fields, test connection, explain receipt, local-only badge; no cloud fallback.
 - The model explains the receipt; it does not compute or change the numbers.
 - Qwen3-class reasoning is disabled by default (`enable_thinking: false`) so the answer is the message content, not a reasoning trace.
-- Local Ollama is running, but its `qwen2.5:3b` tag is listed without the blob; chat returns 404 until it is pulled. The MLX path is verified.
+- Ollama is **not required**. It is optional; the local client speaks the same OpenAI-compatible API. The verified path is MLX. Ollama’s `qwen2.5:3b` is listed without the blob and returns 404 until pulled.
 
 ## Next
 

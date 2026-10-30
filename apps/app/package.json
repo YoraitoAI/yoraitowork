@@ -35,7 +35,8 @@
     "test:calc": "bun test tests/calc-formula.test.ts tests/calc-receipt.test.ts tests/calc-scenario.test.ts tests/calc-preview.test.tsx tests/local-model.test.ts tests/local-model.live.test.ts",
     "demo:calc": "playwright test --config playwright.calc.config.ts",
     "test:local-model": "bun test tests/local-model.test.ts tests/local-model.live.test.ts",
-    "demo:calc:real": "playwright test --config playwright.local-model.config.ts"
+    "demo:calc:real": "playwright test --config playwright.local-model.config.ts",
+    "demo:calc:live": "playwright test --config playwright.local-model.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
