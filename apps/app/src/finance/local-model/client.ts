@@ -3,6 +3,10 @@ export type LocalModelConfig = {
   model: string;
   apiKey?: string;
   timeoutMs?: number;
+  /** Qwen3-class models default to visible reasoning; "off" keeps the answer clean. */
+  thinking?: "auto" | "off" | "on";
+  /** Escape hatch for provider-specific body fields (for example chat_template_kwargs). */
+  extraBody?: Record<string, unknown>;
 };
 
 export type LocalModelFailure =
@@ -125,6 +129,9 @@ export async function chatLocalModel(
   messages: LocalModelMessage[],
   fetchImpl: FetchLike = fetch,
 ): Promise<LocalModelReply> {
+  const thinkingOff =
+    config.thinking === "off" ||
+    ((config.thinking ?? "auto") === "auto" && /qwen3/i.test(config.model));
   const response = await request(
     config,
     "/chat/completions",
@@ -136,6 +143,8 @@ export async function chatLocalModel(
         temperature: 0,
         stream: false,
         max_tokens: 400,
+        ...(thinkingOff ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+        ...(config.extraBody ?? {}),
       }),
     },
     fetchImpl,

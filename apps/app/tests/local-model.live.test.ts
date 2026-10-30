@@ -12,7 +12,7 @@ describe("live local model", () => {
   live("probes the configured model", async () => {
     const probe = await probeLocalModel({ baseUrl: baseUrl!, model: model! });
     expect(probe.ok).toBe(true);
-  });
+  }, 30_000);
 
   live("returns a short answer", async () => {
     const reply = await chatLocalModel(
@@ -20,5 +20,5 @@ describe("live local model", () => {
       [{ role: "user", content: "Reply with the word ready." }],
     );
     expect(reply.content.length).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });

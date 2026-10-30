@@ -36,8 +36,8 @@ function cellNumber(value: number | string | null | undefined): number {
   return typeof value === "number" ? value : 0;
 }
 
-export function CalcReceiptPreview() {
-  const [kind, setKind] = React.useState<CalcScenarioKind>("match");
+export function CalcReceiptPreview({ initialScenario = "match" }: { initialScenario?: CalcScenarioKind }) {
+  const [kind, setKind] = React.useState<CalcScenarioKind>(initialScenario);
   const [engine, setEngine] = React.useState<CalculationEngine>("builtin");
   const [target, setTarget] = React.useState("D9");
   const [receipt, setReceipt] = React.useState<CalculationReceipt | null>(null);
@@ -382,8 +382,9 @@ export function CalcReceiptPreview() {
 if (typeof document !== "undefined") {
   const root = document.getElementById("calc-root");
   if (root) {
-    const kind = new URLSearchParams(window.location.search).get("scenario");
-    const valid = kind === "stale" || kind === "missing" ? kind : "match";
-    createRoot(root).render(<CalcReceiptPreview key={valid} />);
+    const params = new URLSearchParams(window.location.search);
+    const scenario = params.get("scenario");
+    const initialScenario = scenario === "stale" || scenario === "missing" ? scenario : "match";
+    createRoot(root).render(<CalcReceiptPreview key={initialScenario} initialScenario={initialScenario} />);
   }
 }
