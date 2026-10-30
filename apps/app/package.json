@@ -30,7 +30,7 @@
     "test:fs-engine": "node scripts/fs-engine.mjs",
     "test:browser-entry": "node scripts/browser-entry.mjs",
     "test:e2e": "node scripts/e2e.mjs && node scripts/session-switch.mjs && node scripts/fs-engine.mjs && node scripts/browser-entry.mjs",
-    "test:brand": "bun test tests/brand-components.test.tsx tests/brand-preview.test.tsx",
+    "test:brand": "bun test tests/brand-components.test.tsx tests/brand-preview.test.tsx tests/brand-scenario.test.ts",
     "demo:brand": "playwright test --config playwright.brand.config.ts"
   },
   "dependencies": {

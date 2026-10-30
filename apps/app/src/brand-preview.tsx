@@ -10,6 +10,9 @@ import {
   Money,
   ProvenanceLine,
   StatusPill,
+  createBrandFailureScenario,
+  createBrandScenario,
+  type BrandScenario,
   type TaskStatus,
 } from "./brand";
 
@@ -35,13 +38,6 @@ const STATUSES: TaskStatus[] = [
   "waived",
 ];
 
-const MOVEMENTS = [
-  { label: "Cash at bank", current: 1240500, prior: 1102300 },
-  { label: "Accounts receivable", current: 482300.5, prior: 511200 },
-  { label: "Accrued liabilities", current: -184900, prior: -160000 },
-  { label: "Foreign exchange", current: 0, prior: 0 },
-];
-
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border-t border-[var(--dls-border)] py-8">
@@ -51,8 +47,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function BrandPreview() {
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+export function BrandPreview({ scenario = createBrandScenario() }: { scenario?: BrandScenario }) {
+  const [theme, setTheme] = useState<"light" | "dark">(scenario.theme);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -68,7 +64,7 @@ export function BrandPreview() {
           <BrandMark />
           <div className="flex items-center gap-2">
             <p className="mr-2 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--dls-text-secondary)]">
-              Brand system · v1 · 30 Oct 2026
+              Brand system · v1 · {scenario.date}
             </p>
             <button
               type="button"
@@ -93,14 +89,13 @@ export function BrandPreview() {
 
         <div className="mt-14 max-w-3xl" data-testid="brand-hero">
           <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--yoraito-gold-ink)]">
-            The finance team's agent workspace
+            {scenario.eyebrow}
           </p>
           <h1 className="mt-4 text-[42px] leading-[1.08] font-semibold tracking-[-0.03em]">
-            Every number has a receipt.
+            {scenario.title}
           </h1>
           <p className="mt-5 max-w-2xl text-[16px] leading-7 text-[var(--dls-text-secondary)]">
-            Close, cash, AP/AR, FP&A, and audit in one chat-first workspace on top of the ERP you
-            already use. The agent does the work; you approve; the rail proves it.
+            {scenario.tagline}
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-3">
             <button className="rounded-lg bg-[var(--dls-accent)] px-4 py-2 text-[13px] font-semibold text-[var(--dls-accent-fg)]">
@@ -144,7 +139,7 @@ export function BrandPreview() {
                 <span className="text-right">Current</span>
                 <span className="text-right">Prior</span>
               </div>
-              {MOVEMENTS.map((row) => (
+              {scenario.movements.map((row) => (
                 <div
                   key={row.label}
                   className="grid grid-cols-[1fr_auto_auto] items-baseline gap-4 border-b border-[var(--dls-border)] px-4 py-2.5 text-[13px] last:border-b-0"
@@ -175,18 +170,14 @@ export function BrandPreview() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="font-mono text-[11px] uppercase tracking-[0.05em] text-[var(--yoraito-gold-ink)]">
-                  Run · 2026-09 · HDFC
+                  Run · {scenario.run.period} · {scenario.run.entity}
                 </p>
-                <h3 className="mt-1 text-[19px] font-semibold">Bank reconciliation</h3>
+                <h3 className="mt-1 text-[19px] font-semibold">{scenario.run.title}</h3>
               </div>
-              <StatusPill status="in_review" />
+              <StatusPill status={scenario.run.status} />
             </div>
             <ol className="mt-5 space-y-3">
-              {[
-                ["Read statement", "HDFC-Sep.csv · 1,204 rows"],
-                ["Matched to ledger", "1,136 matched · 68 exceptions"],
-                ["Proposed journals", "3 entries · 2 approved · 1 needs review"],
-              ].map(([title, detail], index) => (
+              {scenario.run.steps.map(({ title, detail }, index) => (
                 <li key={title} className="flex items-start gap-3">
                   <span className="mt-0.5 grid size-6 place-items-center rounded-full bg-[var(--yoraito-cream)] font-mono text-[11px] text-[var(--yoraito-gold-ink)]">
                     {index + 1}
@@ -199,9 +190,16 @@ export function BrandPreview() {
               ))}
             </ol>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--dls-border)] pt-4">
-              <ProvenanceLine actor="J. Adeyemi" at="14 Oct 26" source="Xero TB v4" />
+              <ProvenanceLine
+                actor={scenario.run.actor}
+                at={scenario.run.at}
+                source={scenario.run.source}
+              />
               <div className="flex items-center gap-2">
-                <EvidenceChip artefacts={3} exceptions={1} />
+                <EvidenceChip
+                  artefacts={scenario.run.artefacts}
+                  exceptions={scenario.run.exceptions}
+                />
                 <button className="rounded-lg bg-[var(--dls-accent)] px-3 py-1.5 text-[12px] font-semibold text-[var(--dls-accent-fg)]">
                   Approve
                 </button>
@@ -217,6 +215,9 @@ export function BrandPreview() {
 if (typeof document !== "undefined") {
   const root = document.getElementById("brand-root");
   if (root) {
-    createRoot(root).render(<BrandPreview />);
+    const failure = new URLSearchParams(window.location.search).get("scenario") === "failure";
+    createRoot(root).render(
+      <BrandPreview scenario={failure ? createBrandFailureScenario() : createBrandScenario()} />,
+    );
   }
 }

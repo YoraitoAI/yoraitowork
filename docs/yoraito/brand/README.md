@@ -6,6 +6,7 @@ Recorded from `apps/app/brand.html` by Playwright.
 |---|---|
 | `light.png` | Full-page light theme |
 | `dark.png` | Full-page dark theme |
+| `failure.png` | Blocked drift scenario from the scenario factory |
 | `demo.webm` | 1440×1000 recording of the brand board |
 | `trace.zip` | Playwright trace (steps, DOM snapshots, network) |
 

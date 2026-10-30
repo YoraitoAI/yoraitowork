@@ -19,4 +19,11 @@ test("Yoraito brand system — light and dark", async ({ page }) => {
 
   await page.getByTestId("theme-light").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  await page.goto("/brand.html?scenario=failure");
+  await expect(page.getByText("A blocked close still shows its work.")).toBeVisible();
+  await expect(page.locator('[data-status="blocked"]').first()).toBeVisible();
+  await expect(page.getByText("Mapping needed")).toBeVisible();
+  await page.screenshot({ path: "demo-artifacts/brand/failure.png", fullPage: true });
+  await page.waitForTimeout(1200);
 });

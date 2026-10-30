@@ -13,6 +13,7 @@
 - `apps/app/src/brand/` — `BrandMark`, `Money`, `StatusPill`, `EvidenceChip`, `ProvenanceLine`, `formatMoney`.
 - `apps/app/src/brand-preview.tsx` + `brand.html` — a standalone brand board, light and dark.
 - `apps/app/index.html` + `public/manifest.webmanifest` — Yoraito title, name, description, theme colour.
+- `apps/app/src/brand/scenario.ts` — scenario factory (happy path, blocked/drift, overrides).
 - `apps/app/playwright.brand.config.ts` + `demo/brand.demo.spec.ts` — recorded demo with video, screenshots, trace.
 - Existing OpenWork tokens and routes remain; the brand file overrides by specificity and can be removed to revert.
 
@@ -25,10 +26,10 @@ pnpm --filter @openwork/app build
 pnpm --filter @openwork/app demo:brand
 ```
 
-- Unit tests: 14 pass (`brand-components`, `brand-preview`).
+- Unit tests: 21 pass (`brand-components`, `brand-preview`, `brand-scenario`).
 - Typecheck: pass.
 - App build: pass (including the second `brand.html` entry).
-- Playwright: 1 pass; video/screenshots/trace in `docs/yoraito/brand/`.
+- Playwright: 1 pass, covering light, dark, and blocked-drift; video/screenshots/trace in `docs/yoraito/brand/`.
 
 ## Capability check
 
