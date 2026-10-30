@@ -4,14 +4,16 @@ export type ProvenanceLineProps = {
   actor: string;
   at: string;
   source: string;
+  /** Use "produced by" for read-only tool output; default is the approval line. */
+  verb?: string;
   className?: string;
 };
 
 /** Permanent provenance strip for system/AI-produced figures. */
-export function ProvenanceLine({ actor, at, source, className }: ProvenanceLineProps) {
+export function ProvenanceLine({ actor, at, source, verb = "approved by", className }: ProvenanceLineProps) {
   return (
     <p className={cn("yp-provenance", className)} data-testid="provenance-line">
-      approved by {actor} · {at} · src: {source}
+      {verb} {actor} · {at} · src: {source}
     </p>
   );
 }

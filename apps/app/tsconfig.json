@@ -41,6 +41,7 @@
     "src/calc-receipt-preview.tsx",
     "src/bank-rec-preview.tsx",
     "src/pilot-preview.tsx",
+    "src/finance-copilot-preview.tsx",
     "vite.config.ts"
   ]
 }

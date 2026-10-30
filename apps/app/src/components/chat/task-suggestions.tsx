@@ -8,6 +8,7 @@ import {
   DescriptiveButtonTitle,
 } from "@/components/descriptive-button"
 import { useMessageList } from "@/components/chat/message-list-provider"
+import { FinanceQuickStart } from "@/components/chat/finance-quick-start"
 import { cn } from "@/lib/utils"
 import { useOrgRestrictions } from "@/react-app/domains/cloud/desktop-config-provider"
 import { BoltIcon, CubeIcon, DocumentChartBarIcon, GlobeAltIcon, SparklesIcon } from "@heroicons/react/24/solid"
@@ -52,6 +53,7 @@ export function TaskSuggestions({ className }: TaskSuggestionsProps) {
 
   return (
     <div className={cn("@container flex flex-col gap-4 pt-1", className)}>
+      {!noProviders ? <FinanceQuickStart onPrompt={setPrompt} /> : null}
       <p className="text-muted-foreground font-medium select-none">
         {noProviders
           ? "Connect a model provider to get started:"
