@@ -139,6 +139,7 @@ export default defineConfig(({ command, isPreview }) => {
         input: {
           app: resolve(appRoot, "index.html"),
           brand: resolve(appRoot, "brand.html"),
+          calc: resolve(appRoot, "calc-receipt.html"),
         },
       },
     },

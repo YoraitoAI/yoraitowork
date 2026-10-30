@@ -37,6 +37,8 @@
     "src/app/mcp.ts",
     "src/brand/**/*",
     "src/brand-preview.tsx",
+    "src/finance/**/*",
+    "src/calc-receipt-preview.tsx",
     "vite.config.ts"
   ]
 }

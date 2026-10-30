@@ -31,7 +31,9 @@
     "test:browser-entry": "node scripts/browser-entry.mjs",
     "test:e2e": "node scripts/e2e.mjs && node scripts/session-switch.mjs && node scripts/fs-engine.mjs && node scripts/browser-entry.mjs",
     "test:brand": "bun test tests/brand-components.test.tsx tests/brand-preview.test.tsx tests/brand-scenario.test.ts",
-    "demo:brand": "playwright test --config playwright.brand.config.ts"
+    "demo:brand": "playwright test --config playwright.brand.config.ts",
+    "test:calc": "bun test tests/calc-formula.test.ts tests/calc-receipt.test.ts tests/calc-scenario.test.ts tests/calc-preview.test.tsx",
+    "demo:calc": "playwright test --config playwright.calc.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
