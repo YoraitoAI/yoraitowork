@@ -25,10 +25,10 @@ async function connect() {
 }
 
 describe("finance MCP server", () => {
-  test("lists the same 19 finance tools", async () => {
+  test("lists the same 23 finance tools", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(23);
     const names = tools.map((tool) => tool.name);
     expect(names).toContain("finance.analysis.working_capital");
     expect(names).toContain("finance.quickbooks.profit_loss");
@@ -87,6 +87,6 @@ describe("finance MCP server", () => {
     });
     expect(result.isError).toBe(true);
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(23);
   });
 });
