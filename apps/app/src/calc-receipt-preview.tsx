@@ -13,6 +13,11 @@ import {
   type CalculationReceipt,
   type CalculationStatus,
 } from "./finance/calc";
+import {
+  LocalModelError,
+  chatLocalModel,
+  probeLocalModel,
+} from "./finance/local-model";
 
 const ENGINE_LABEL: Record<CalculationEngine, string> = {
   builtin: "Built-in workbook",
@@ -37,6 +42,13 @@ export function CalcReceiptPreview() {
   const [target, setTarget] = React.useState("D9");
   const [receipt, setReceipt] = React.useState<CalculationReceipt | null>(null);
   const [verified, setVerified] = React.useState<boolean | null>(null);
+  const params = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
+  const [modelBaseUrl, setModelBaseUrl] = React.useState(params?.get("modelBaseUrl") ?? "http://localhost:11434");
+  const [modelName, setModelName] = React.useState(params?.get("model") ?? "yoraito-essential-v1");
+  const [modelStatus, setModelStatus] = React.useState<"idle" | "testing" | "ready" | "error">("idle");
+  const [modelMessage, setModelMessage] = React.useState("");
+  const [explanation, setExplanation] = React.useState("");
+  const [explaining, setExplaining] = React.useState(false);
   const scenario = React.useMemo(() => createCalcScenario(kind, engine), [kind, engine]);
   const sheet = scenario.workbook.sheets[0]!;
 
@@ -59,6 +71,46 @@ export function CalcReceiptPreview() {
     if (!receipt) return;
     const result = await verifyCalculationReceipt(receipt, scenario.workbook);
     setVerified(result.ok);
+  };
+
+  const testLocalModel = async () => {
+    setModelStatus("testing");
+    setModelMessage("");
+    const probe = await probeLocalModel({ baseUrl: modelBaseUrl, model: modelName, timeoutMs: 2_000 });
+    if (probe.ok) {
+      setModelStatus("ready");
+      setModelMessage(`Connected · ${probe.model}`);
+    } else {
+      setModelStatus("error");
+      setModelMessage(probe.message);
+    }
+  };
+
+  const explainWithLocalModel = async () => {
+    if (!receipt || modelStatus !== "ready") return;
+    setExplaining(true);
+    setExplanation("");
+    try {
+      const reply = await chatLocalModel(
+        { baseUrl: modelBaseUrl, model: modelName, timeoutMs: 8_000 },
+        [
+          {
+            role: "system",
+            content:
+              "You are a finance audit assistant. Explain a calculation receipt in two short sentences. Do not invent numbers.",
+          },
+          {
+            role: "user",
+            content: `Receipt ${receipt.cell}: formula ${receipt.formula}; source cells ${receipt.sourceCells.join(", ")}; cached ${receipt.cachedValue}; recalculated ${receipt.recalculatedValue}; status ${receipt.status}. Explain what happened and what the reviewer should do.`,
+          },
+        ],
+      );
+      setExplanation(reply.content);
+    } catch (error) {
+      setExplanation(error instanceof LocalModelError ? error.message : "Local model failed.");
+    } finally {
+      setExplaining(false);
+    }
   };
 
   return (
@@ -242,6 +294,86 @@ export function CalcReceiptPreview() {
             )}
           </aside>
         </div>
+
+        <section
+          className="mt-6 rounded-xl border border-[var(--dls-border)] bg-[var(--dls-surface)] p-5 shadow-[var(--dls-card-shadow)]"
+          data-testid="local-model-panel"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--yoraito-gold-ink)]">
+                Local model · no cloud fallback
+              </p>
+              <h2 className="mt-1 text-[19px] font-semibold">Ask a local model to explain the receipt</h2>
+              <p className="mt-1 text-[13px] text-[var(--dls-text-secondary)]">
+                OpenAI-compatible: Ollama, MLX, vLLM, or LM Studio. The receipt is unchanged; the model only explains it.
+              </p>
+            </div>
+            <span className="rounded-full border border-[var(--dls-border)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--dls-text-secondary)]">
+              Local only
+            </span>
+          </div>
+
+          <div className="mt-4 grid gap-3 lg:grid-cols-[1.2fr_1fr_auto_auto] lg:items-end">
+            <label className="text-[12px]">
+              <span className="mb-1 block text-[var(--dls-text-secondary)]">Endpoint</span>
+              <input
+                data-testid="local-model-base"
+                value={modelBaseUrl}
+                onChange={(event) => setModelBaseUrl(event.target.value)}
+                className="w-full rounded-md border border-[var(--dls-border)] bg-[var(--dls-surface)] px-2.5 py-2 font-mono text-[12px]"
+              />
+            </label>
+            <label className="text-[12px]">
+              <span className="mb-1 block text-[var(--dls-text-secondary)]">Model</span>
+              <input
+                data-testid="local-model-name"
+                value={modelName}
+                onChange={(event) => setModelName(event.target.value)}
+                className="w-full rounded-md border border-[var(--dls-border)] bg-[var(--dls-surface)] px-2.5 py-2 font-mono text-[12px]"
+              />
+            </label>
+            <button
+              type="button"
+              data-testid="test-local-model"
+              onClick={testLocalModel}
+              className="rounded-md border border-[var(--dls-border)] bg-[var(--dls-surface)] px-3 py-2 text-[12px] font-medium"
+            >
+              {modelStatus === "testing" ? "Testing…" : "Test connection"}
+            </button>
+            <button
+              type="button"
+              data-testid="explain-local-model"
+              onClick={explainWithLocalModel}
+              disabled={modelStatus !== "ready" || explaining}
+              className="rounded-md bg-[var(--dls-accent)] px-3 py-2 text-[12px] font-semibold text-[var(--dls-accent-fg)] disabled:opacity-50"
+            >
+              {explaining ? "Asking…" : "Explain receipt"}
+            </button>
+          </div>
+
+          <p
+            className={`mt-3 text-[12px] ${
+              modelStatus === "error" ? "text-[var(--yoraito-rust)]" : "text-[var(--dls-text-secondary)]"
+            }`}
+            data-testid="local-model-status"
+          >
+            {modelStatus === "idle"
+              ? "Not tested yet."
+              : modelStatus === "testing"
+                ? "Testing the local endpoint…"
+                : modelMessage}
+          </p>
+
+          {explanation ? (
+            <div className="mt-4 rounded-lg border border-[var(--dls-border)] bg-[var(--yoraito-cream)] p-3" data-testid="local-model-answer">
+              <p className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--yoraito-gold-ink)]">
+                Local explanation
+              </p>
+              <p className="mt-1 text-[13px] leading-6">{explanation}</p>
+            </div>
+          ) : null}
+        </section>
       </div>
     </main>
   );

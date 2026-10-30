@@ -12,11 +12,19 @@ export default defineConfig({
     recordVideo: { dir: "./demo-artifacts/calc/video", size: { width: 1440, height: 1000 } },
     trace: "on",
   },
-  webServer: {
-    command: "pnpm exec vite --port 5200 --strictPort",
-    url: "http://localhost:5200/calc-receipt.html",
-    reuseExistingServer: true,
-    timeout: 120_000,
-    env: { OPENWORK_DEV_MODE: "1" },
-  },
+  webServer: [
+    {
+      command: "node test-support/fake-local-model.mjs",
+      url: "http://127.0.0.1:5301/health",
+      reuseExistingServer: true,
+      timeout: 30_000,
+    },
+    {
+      command: "pnpm exec vite --port 5200 --strictPort",
+      url: "http://localhost:5200/calc-receipt.html",
+      reuseExistingServer: true,
+      timeout: 120_000,
+      env: { OPENWORK_DEV_MODE: "1" },
+    },
+  ],
 });

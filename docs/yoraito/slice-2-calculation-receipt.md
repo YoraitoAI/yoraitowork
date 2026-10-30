@@ -4,7 +4,7 @@
 |---|---|
 | Branch | `yoraito/slice-1-brand` (Slice 2 continues on the same product branch) |
 | Status | Built; unit tests, typecheck, app build, and Playwright demo pass |
-| Scope | Bounded formula evaluator, calculation receipt, cell anchors, cached vs recalculated, engine switch, stale/missing scenarios |
+| Scope | Bounded formula evaluator, calculation receipt, cell anchors, cached vs recalculated, engine switch, stale/missing scenarios, local-model explanation |
 | Not in scope (next) | Real `.xlsx` parsing through `packages/workbook`, real LibreOffice recalculation, app route integration |
 
 ## What changed
@@ -12,6 +12,9 @@
 - `apps/app/src/finance/calc/formula.ts` — bounded evaluator: numbers, cell refs, ranges in `SUM`, `+ - * /`, parentheses, `ABS`; cycle and unknown-cell errors.
 - `apps/app/src/finance/calc/receipt.ts` — `buildCalculationReceipt` / `verifyCalculationReceipt`; formula, source cells, cached value, recalculated value, difference, tolerance, engine, SHA-256 hash.
 - `apps/app/src/finance/calc/scenario.ts` — deterministic match/stale/missing scenarios (5-account trial balance).
+- `apps/app/src/finance/local-model/` — OpenAI-compatible probe/chat client, typed failures, and ready/missing/unreachable/slow/bad-response scenarios.
+- `apps/app/test-support/fake-local-model.mjs` — deterministic local model for tests and demos.
+- `apps/app/tests/local-model.live.test.ts` — optional live Ollama/MLX/vLLM test, skipped unless configured.
 - `apps/app/src/calc-receipt-preview.tsx` + `calc-receipt.html` — receipt board: click a total, see formula, sources, cached/recalculated, difference, engine, hash, verify.
 - `apps/app/demo/calc/calc-receipt.demo.spec.ts` + `playwright.calc.config.ts` — recorded demo.
 - Vite second/third entries remain additive; existing app entry untouched.
@@ -25,9 +28,9 @@ pnpm --filter @openwork/app build
 pnpm --filter @openwork/app demo:calc
 ```
 
-- Unit tests: 16 pass (`calc-formula`, `calc-receipt`, `calc-scenario`, `calc-preview`).
+- Unit tests: 28 pass, 2 skipped (`calc-formula`, `calc-receipt`, `calc-scenario`, `calc-preview`, `local-model`, `local-model.live`).
 - Typecheck: pass.
-- Playwright: 1 pass; video/screenshots/trace in `docs/yoraito/calc/`.
+- Playwright: 1 pass, including a fake local-model connection and explanation; video/screenshots/trace in `docs/yoraito/calc/`.
 - No OpenWork route, provider, tool, or automation removed. This is a new finance module and demo page.
 
 ## What this proves
@@ -42,6 +45,13 @@ A total is not “trusted” because it is displayed. It carries:
 - a stable hash and a verify action.
 
 The stale scenario is the important one: the file says `1,200,000`, the recalculation says `1,240,500`, and the receipt refuses to call it matched.
+
+## Local model coverage
+
+- Fake OpenAI-compatible endpoint: ready, missing model, HTTP 500, timeout, malformed response.
+- Live test: set `OPENWORK_LOCAL_MODEL_BASE_URL` and `OPENWORK_LOCAL_MODEL_MODEL`; otherwise skipped, never silently passed.
+- UI: endpoint/model fields, test connection, explain receipt, local-only badge; no cloud fallback.
+- The model explains the receipt; it does not compute or change the numbers.
 
 ## Next
 

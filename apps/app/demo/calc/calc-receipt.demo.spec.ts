@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("calculation receipt — match, stale, engine switch, verify", async ({ page }) => {
-  await page.goto("/calc-receipt.html");
+  await page.goto("/calc-receipt.html?modelBaseUrl=http://127.0.0.1:5301&model=yoraito-essential-v1");
 
   await expect(page.getByTestId("calc-preview")).toBeVisible();
   await expect(page.getByTestId("receipt-panel")).toContainText("Matched");
@@ -17,6 +17,13 @@ test("calculation receipt — match, stale, engine switch, verify", async ({ pag
   await expect(page.getByTestId("receipt-recalculated")).toContainText("1,240,500.00");
   await expect(page.getByTestId("receipt-difference")).toContainText("40,500.00");
   await page.screenshot({ path: "demo-artifacts/calc/stale.png", fullPage: true });
+
+  await page.getByTestId("test-local-model").click();
+  await expect(page.getByTestId("local-model-status")).toContainText("Connected");
+  await page.getByTestId("explain-local-model").click();
+  await expect(page.getByTestId("local-model-answer")).toContainText("1,200,000.00");
+  await expect(page.getByTestId("local-model-answer")).toContainText("1,240,500.00");
+  await page.screenshot({ path: "demo-artifacts/calc/local-model.png", fullPage: true });
 
   await page.getByTestId("engine-select").selectOption("libreoffice");
   await expect(page.getByTestId("receipt-panel")).toContainText("LibreOffice headless");

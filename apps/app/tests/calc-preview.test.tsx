@@ -20,4 +20,11 @@ describe("CalcReceiptPreview", () => {
     const html = renderToStaticMarkup(<CalcReceiptPreview />);
     expect(html).toContain("Building receipt");
   });
+
+  test("offers a local model panel with no cloud fallback", () => {
+    const html = renderToStaticMarkup(<CalcReceiptPreview />);
+    expect(html).toContain("Local only");
+    expect(html).toContain("Not tested yet.");
+    expect(html).toContain('data-testid="test-local-model"');
+  });
 });
