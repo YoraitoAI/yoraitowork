@@ -57,6 +57,12 @@ describe("brand components", () => {
     expect(html).toContain("yp-brand-mark");
   });
 
+  test("brand mark can carry an organisation wordmark", () => {
+    const html = renderToStaticMarkup(<BrandMark wordmark="Acme Finance" />);
+    expect(html).toContain("Acme Finance");
+    expect(html).not.toContain(">Yoraito<");
+  });
+
   test("status pill carries icon, text, and status data", () => {
     const html = renderToStaticMarkup(<StatusPill status="completed" />);
     expect(html).toContain('data-status="completed"');
