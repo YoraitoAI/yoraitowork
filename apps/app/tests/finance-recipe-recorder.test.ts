@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import { freezeRecipe, recordRecipe, runRecipe, validateRecipe } from "../src/finance/recipes";
+import { financeTools } from "../src/finance/tools";
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dir, "../test-fixtures/bank-rec", name), "utf8");
 const bank = fixture("bank-hdfc-sep-2026.csv");
@@ -34,11 +35,11 @@ describe("recipe recorder and validator", () => {
     const recipe = recorded();
     expect(recipe.steps[0]?.input.content).toBe("{{bankFile}}");
     expect(JSON.stringify(recipe)).not.toContain("MONAHAN AND SONS");
-    const validation = await validateRecipe(recipe);
+    const validation = await validateRecipe(recipe, financeTools.get.bind(financeTools));
     expect(validation).toMatchObject({ ok: true, errors: [] });
 
     const frozen = await freezeRecipe(recipe);
-    const run = await runRecipe(frozen, { bankFile: bank, ledgerFile: ledger });
+    const run = await runRecipe(frozen, { bankFile: bank, ledgerFile: ledger }, { tools: financeTools });
     expect(run.status).toBe("ok");
     expect((run.output as { stats: { matched: number } }).stats.matched).toBe(21);
   });
@@ -53,7 +54,7 @@ describe("recipe recorder and validator", () => {
         { id: "match", tool: "finance.analysis.trend", input: { series: "{{match.changes}}" } },
       ],
     };
-    const validation = await validateRecipe(broken);
+    const validation = await validateRecipe(broken, financeTools.get.bind(financeTools));
     expect(validation.ok).toBe(false);
     expect(validation.errors.join(" ")).toContain("Unknown tool: finance.not_real");
     expect(validation.errors.join(" ")).toContain("read-only");
@@ -68,7 +69,7 @@ describe("recipe recorder and validator", () => {
   test("fails a mutated frozen recipe at validation", async () => {
     const frozen = await freezeRecipe(recorded());
     const changed = { ...frozen, name: "Changed after freeze" };
-    const validation = await validateRecipe(changed);
+    const validation = await validateRecipe(changed, financeTools.get.bind(financeTools));
     expect(validation.ok).toBe(false);
     expect(validation.errors.join(" ")).toContain("Frozen hash");
   });

@@ -10,22 +10,7 @@ import type {
 
 type ToolCaller = (name: string, input: unknown) => Promise<unknown>;
 
-function stable(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stable);
-  if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort().map((key) => [key, stable((value as Record<string, unknown>)[key])]));
-  }
-  return value;
-}
-
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(stable(value));
-}
-
-async function sha256(value: unknown): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(value)));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
+import { canonicalJson, sha256 } from "../hash";
 
 export async function hashRecipe(recipe: Recipe): Promise<string> {
   const { frozenHash: _ignored, ...body } = recipe;
@@ -101,14 +86,14 @@ export async function runRecipe(
   recipe: Recipe,
   inputs: RecipeInputs,
   options: {
+    tools: { get(name: string): { sideEffect: string } | undefined; call(name: string, input: unknown): Promise<unknown> };
     cache?: RecipeCache;
     call?: ToolCaller;
     now?: () => Date;
-    tools?: { get(name: string): { sideEffect: string } | undefined; call(name: string, input: unknown): Promise<unknown> };
-  } = {},
+  },
 ): Promise<RecipeRunResult> {
   const now = options.now ?? (() => new Date());
-  const registry = options.tools ?? (await import("../tools")).financeTools;
+  const registry = options.tools;
   const call = options.call ?? ((name, input) => registry.call(name, input));
   const startedAt = now().toISOString();
   const hash = await hashRecipe(recipe);

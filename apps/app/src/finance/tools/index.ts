@@ -5,7 +5,7 @@ import { calculationReceiptTool } from "./calc-tool";
 import { localModelChatTool, localModelProbeTool } from "./local-model-tool";
 import { analysisTools } from "./analysis-tools";
 import { quickBooksTools } from "./quickbooks-tools";
-import { recipeTools } from "./recipe-tools";
+import { createRecipeTools } from "./recipe-tools";
 
 export function createFinanceToolRegistry(): FinanceToolRegistry {
   const registry = new FinanceToolRegistry();
@@ -16,7 +16,7 @@ export function createFinanceToolRegistry(): FinanceToolRegistry {
   registry.register(localModelChatTool);
   for (const tool of analysisTools) registry.register(tool);
   for (const tool of quickBooksTools) registry.register(tool);
-  for (const tool of recipeTools) registry.register(tool);
+  for (const tool of createRecipeTools(registry)) registry.register(tool);
   return registry;
 }
 

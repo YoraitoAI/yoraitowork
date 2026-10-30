@@ -42,7 +42,7 @@ describe("recipe replay", () => {
       return financeTools.call(name, input);
     };
 
-    const first = await runRecipe(frozen, { bankFile: bank, ledgerFile: ledger, __shape: shape }, { cache, call });
+    const first = await runRecipe(frozen, { bankFile: bank, ledgerFile: ledger, __shape: shape }, { cache, call, tools: financeTools });
     expect(first.status).toBe("ok");
     expect(first.mode).toBe("plan");
     expect(first.steps.map((step) => step.mode)).toEqual(["executed", "executed", "executed"]);
@@ -50,7 +50,7 @@ describe("recipe replay", () => {
     expect(calls).toBe(3);
 
     calls = 0;
-    const second = await runRecipe(frozen, { bankFile: bank, ledgerFile: ledger, __shape: shape }, { cache, call });
+    const second = await runRecipe(frozen, { bankFile: bank, ledgerFile: ledger, __shape: shape }, { cache, call, tools: financeTools });
     expect(second.status).toBe("ok");
     expect(second.mode).toBe("cached");
     expect(second.steps.map((step) => step.mode)).toEqual(["cached", "cached", "cached"]);
@@ -59,7 +59,7 @@ describe("recipe replay", () => {
     expect(second.manifest?.runHash).toBe(first.manifest?.runHash);
 
     const changedBank = bank.replace("MONAHAN AND SONS", "MONAHAN AND SONS LTD");
-    const third = await runRecipe(frozen, { bankFile: changedBank, ledgerFile: ledger, __shape: shape }, { cache, call });
+    const third = await runRecipe(frozen, { bankFile: changedBank, ledgerFile: ledger, __shape: shape }, { cache, call, tools: financeTools });
     expect(third.status).toBe("ok");
     expect(third.mode).toBe("plan");
     expect(calls).toBeGreaterThan(0);
@@ -68,7 +68,7 @@ describe("recipe replay", () => {
       bankFile: bank,
       ledgerFile: ledger,
       __shape: { bankFile: ["Date", "Narration", "Withdrawal", "Deposit"], ledgerFile: shape.ledgerFile },
-    }, { cache, call });
+    }, { cache, call, tools: financeTools });
     expect(drifted.status).toBe("paused");
     expect(drifted.paused?.reason).toBe("shape_drift");
     expect(drifted.paused?.actual).toEqual(["Date", "Deposit", "Narration", "Withdrawal"]);
@@ -77,7 +77,7 @@ describe("recipe replay", () => {
   test("pauses when a frozen recipe changes", async () => {
     const frozen = await freezeRecipe(recipe());
     const changed = { ...frozen, steps: [...frozen.steps, { id: "extra", tool: "finance.analysis.trend", input: {} }] };
-    const result = await runRecipe(changed, { bankFile: bank, ledgerFile: ledger, __shape: shape });
+    const result = await runRecipe(changed, { bankFile: bank, ledgerFile: ledger, __shape: shape }, { tools: financeTools });
     expect(result.status).toBe("paused");
     expect(result.paused?.reason).toBe("frozen_hash_mismatch");
     expect(await hashRecipe(frozen)).not.toBe(await hashRecipe(changed));
@@ -85,7 +85,7 @@ describe("recipe replay", () => {
 
   test("pauses when a required input is missing", async () => {
     const frozen = await freezeRecipe(recipe());
-    const result = await runRecipe(frozen, { bankFile: bank });
+    const result = await runRecipe(frozen, { bankFile: bank }, { tools: financeTools });
     expect(result.status).toBe("paused");
     expect(result.paused?.reason).toBe("missing_input");
   });

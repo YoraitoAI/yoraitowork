@@ -85,11 +85,11 @@ export type RecipeValidation = {
 /** Editor-time validation: schema, tool existence, read-only policy, and step references. */
 export async function validateRecipe(
   recipe: Recipe,
-  toolLookup?: (name: string) => { sideEffect: string } | undefined,
+  toolLookup: (name: string) => { sideEffect: string } | undefined,
 ): Promise<RecipeValidation> {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const lookup = toolLookup ?? (await import("../tools")).financeTools.get.bind((await import("../tools")).financeTools);
+  const lookup = toolLookup;
   const parsed = recipeSchema.safeParse(recipe);
   if (!parsed.success) {
     return { ok: false, errors: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`), warnings };
