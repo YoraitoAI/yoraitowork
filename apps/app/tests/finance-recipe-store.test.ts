@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { FileRecipeStore, MemoryRecipeStore } from "../src/finance/recipes/store";
+import { FileRecipeStore } from "../src/finance/recipes/file-store";
+import { MemoryRecipeStore } from "../src/finance/recipes/memory-store";
 import type { Recipe } from "../src/finance/recipes";
 
 const dirs: string[] = [];

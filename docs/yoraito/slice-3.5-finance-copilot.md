@@ -70,7 +70,7 @@ The next step is to move the router and evidence card into the main OpenWork cha
 ```bash
 pnpm --filter openwork-server test:finance-mcp   # 4 pass
 pnpm --filter @openwork/app typecheck
-pnpm --filter @openwork/app test:finance      # 45 pass (44 + Electron test)
+pnpm --filter @openwork/app test:finance      # 55 pass (54 + Electron test)
 pnpm --filter @openwork/app test:copilot      # 4 pass
 pnpm --filter @openwork/app build
 pnpm --filter @openwork/app demo:copilot      # 1 pass

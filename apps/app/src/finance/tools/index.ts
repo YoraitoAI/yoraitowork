@@ -8,8 +8,12 @@ import { quickBooksTools } from "./quickbooks-tools";
 import { createRecipeTools } from "./recipe-tools";
 import { journalTools } from "./journal-tools";
 
-export function createFinanceToolRegistry(): FinanceToolRegistry {
+import { MemoryRecipeStore } from "../recipes/memory-store";
+import type { RecipeStore } from "../recipes/types";
+
+export function createFinanceToolRegistry(options: { recipeStore?: RecipeStore } = {}): FinanceToolRegistry {
   const registry = new FinanceToolRegistry();
+  const recipeStore = options.recipeStore ?? new MemoryRecipeStore();
   registry.register(statementParseTool);
   registry.register(bankRecMatchTool);
   registry.register(calculationReceiptTool);
@@ -17,7 +21,7 @@ export function createFinanceToolRegistry(): FinanceToolRegistry {
   registry.register(localModelChatTool);
   for (const tool of analysisTools) registry.register(tool);
   for (const tool of quickBooksTools) registry.register(tool);
-  for (const tool of createRecipeTools(registry)) registry.register(tool);
+  for (const tool of createRecipeTools(registry, recipeStore)) registry.register(tool);
   for (const tool of journalTools) registry.register(tool);
   return registry;
 }
