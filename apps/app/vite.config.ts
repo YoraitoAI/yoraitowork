@@ -138,6 +138,7 @@ export default defineConfig(({ command, isPreview }) => {
       rollupOptions: {
         input: {
           app: resolve(appRoot, "index.html"),
+          brand: resolve(appRoot, "brand.html"),
         },
       },
     },

@@ -1,11 +1,11 @@
 {
-  "name": "OpenWork",
-  "short_name": "OpenWork",
-  "description": "Local-first agent workspace",
+  "name": "Yoraito",
+  "short_name": "Yoraito",
+  "description": "The finance team's agent workspace",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#f8fafc",
+  "background_color": "#f7f8fa",
+  "theme_color": "#0b1e3d",
   "icons": [
     {
       "src": "/apple-touch-icon.png",

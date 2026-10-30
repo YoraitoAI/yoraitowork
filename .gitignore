@@ -88,3 +88,6 @@ evals/results/
 # API contracts are generated from source for builds and CI.
 /packages/docs/openapi.json
 /packages/sdk/src/gen/
+
+# Playwright demo artifacts (videos/traces are local evidence)
+apps/app/demo-artifacts/
