@@ -36,7 +36,10 @@
     "demo:calc": "playwright test --config playwright.calc.config.ts",
     "test:local-model": "bun test tests/local-model.test.ts tests/local-model.live.test.ts",
     "demo:calc:real": "playwright test --config playwright.local-model.config.ts",
-    "demo:calc:live": "playwright test --config playwright.local-model.config.ts"
+    "demo:calc:live": "playwright test --config playwright.local-model.config.ts",
+    "fixtures:bank-rec": "bun scripts/generate-bank-rec-fixtures.mjs",
+    "test:bank-rec": "bun test tests/bank-rec-parse.test.ts tests/bank-rec-matcher.test.ts tests/bank-rec-scenario.test.ts tests/bank-rec-fixtures.test.ts tests/bank-rec-preview.test.tsx tests/finance-tools.test.ts",
+    "demo:bank-rec": "playwright test --config playwright.bank-rec.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
@@ -97,6 +100,7 @@
     "zustand": "^5.0.12"
   },
   "devDependencies": {
+    "@faker-js/faker": "^10.6.0",
     "@happy-dom/global-registrator": "21.0.4",
     "@playwright/test": "^1.64.1",
     "@tailwindcss/vite": "^4.3.3",
