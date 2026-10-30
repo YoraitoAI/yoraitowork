@@ -1,0 +1,278 @@
+/*
+ * Yoraito brand layer.
+ *
+ * Additive: this file only overrides design tokens and adds utilities. It does
+ * not remove or rename OpenWork tokens, so every existing surface keeps
+ * working and can be rolled back by removing the import.
+ *
+ * Specificity note: `:root:root` and `[data-theme="dark"][data-theme="dark"]`
+ * intentionally outrank the later `:root` / `[data-theme="dark"]` blocks in
+ * app/index.css without editing them.
+ */
+
+:root:root {
+  /* Brand primitives */
+  --yoraito-ink: #0b1e3d;
+  --yoraito-structure: #1c2b4a;
+  --yoraito-gold: #c9a24b;
+  --yoraito-gold-light: #dfb65e;
+  --yoraito-gold-ink: #92701f;
+  --yoraito-paper: #f7f8fa;
+  --yoraito-cream: #f7f3ea;
+  --yoraito-sand: #eee6d3;
+  --yoraito-body: #5b6472;
+  --yoraito-slate-500: #93a2bc;
+  --yoraito-slate-300: #c5cfdf;
+  --yoraito-slate-200: #d1d9e5;
+  --yoraito-slate-100: #e6e9ef;
+  --yoraito-green: #2f6b4f;
+  --yoraito-rust: #b24a38;
+  --yoraito-line: rgba(11, 30, 61, 0.14);
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, "Liberation Mono", monospace;
+
+  /* DLS semantic tokens */
+  --dls-surface: #ffffff;
+  --dls-sidebar: var(--yoraito-paper);
+  --dls-app-bg: var(--yoraito-paper);
+  --dls-background: var(--yoraito-paper);
+  --dls-canvas: #ffffff;
+  --dls-surface-muted: #eef1f6;
+  --dls-border: var(--yoraito-line);
+  --dls-accent: var(--yoraito-ink);
+  --dls-accent-hover: var(--yoraito-structure);
+  --dls-accent-fg: #ffffff;
+  --dls-accent-rgb: 11 30 61;
+  --dls-secondary-rgb: 91 100 114;
+  --dls-text-primary: var(--yoraito-ink);
+  --dls-text-secondary: var(--yoraito-body);
+  --dls-hover: #eef1f6;
+  --dls-active: var(--yoraito-slate-100);
+  --dls-radius: 8px;
+  --dls-radius-lg: 12px;
+  --dls-shell-shadow: 0 10px 30px rgba(11, 30, 61, 0.06);
+  --dls-card-shadow: 0 8px 24px rgba(11, 30, 61, 0.05);
+
+  /* shadcn semantic tokens */
+  --background: var(--yoraito-paper);
+  --foreground: var(--yoraito-ink);
+  --card: #ffffff;
+  --card-foreground: var(--yoraito-ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--yoraito-ink);
+  --popover-border: var(--yoraito-slate-200);
+  --primary: var(--yoraito-ink);
+  --primary-foreground: #ffffff;
+  --secondary: var(--yoraito-cream);
+  --secondary-foreground: var(--yoraito-ink);
+  --muted: #eef1f6;
+  --muted-foreground: var(--yoraito-body);
+  --accent: var(--yoraito-cream);
+  --accent-foreground: var(--yoraito-ink);
+  --destructive: var(--yoraito-rust);
+  --warning: var(--yoraito-gold-ink);
+  --border: var(--yoraito-slate-200);
+  --input: var(--yoraito-slate-300);
+  --ring: var(--yoraito-gold-ink);
+  --radius: 0.5rem;
+
+  --chart-1: #0b1e3d;
+  --chart-2: #c9a24b;
+  --chart-3: #2f6b4f;
+  --chart-4: #b24a38;
+  --chart-5: #5b6472;
+  --chart-6: #93a2bc;
+
+  --sidebar: var(--yoraito-paper);
+  --sidebar-foreground: var(--yoraito-ink);
+  --sidebar-primary: var(--yoraito-ink);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--yoraito-cream);
+  --sidebar-accent-foreground: var(--yoraito-ink);
+  --sidebar-border: var(--yoraito-slate-200);
+  --sidebar-ring: var(--yoraito-gold-ink);
+}
+
+[data-theme="dark"][data-theme="dark"],
+.dark.dark {
+  --dls-surface: #0f1726;
+  --dls-sidebar: #0b1424;
+  --dls-app-bg: #0b1424;
+  --dls-background: #0b1424;
+  --dls-canvas: #101b2e;
+  --dls-surface-muted: #16233a;
+  --dls-border: rgba(197, 207, 223, 0.18);
+  --dls-accent: var(--yoraito-gold);
+  --dls-accent-hover: var(--yoraito-gold-light);
+  --dls-accent-fg: var(--yoraito-ink);
+  --dls-accent-rgb: 201 162 75;
+  --dls-secondary-rgb: 168 179 199;
+  --dls-text-primary: #f4f6fa;
+  --dls-text-secondary: #a8b3c7;
+  --dls-hover: #16233a;
+  --dls-active: #1c2b4a;
+  --dls-shell-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  --dls-card-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+
+  --background: #0b1424;
+  --foreground: #f4f6fa;
+  --card: #101b2e;
+  --card-foreground: #f4f6fa;
+  --popover: #101b2e;
+  --popover-foreground: #f4f6fa;
+  --popover-border: rgba(197, 207, 223, 0.2);
+  --primary: var(--yoraito-gold);
+  --primary-foreground: var(--yoraito-ink);
+  --secondary: #16233a;
+  --secondary-foreground: #f4f6fa;
+  --muted: #16233a;
+  --muted-foreground: #a8b3c7;
+  --accent: #16233a;
+  --accent-foreground: #f4f6fa;
+  --destructive: #e58373;
+  --warning: var(--yoraito-gold-light);
+  --border: rgba(197, 207, 223, 0.2);
+  --input: rgba(197, 207, 223, 0.28);
+  --ring: var(--yoraito-gold);
+  --chart-1: #dfe7f4;
+  --chart-2: #c9a24b;
+  --chart-3: #8dc7a5;
+  --chart-4: #e58373;
+  --chart-5: #a8b3c7;
+  --chart-6: #5b6472;
+  --sidebar: #0b1424;
+  --sidebar-foreground: #f4f6fa;
+  --sidebar-primary: var(--yoraito-gold);
+  --sidebar-primary-foreground: var(--yoraito-ink);
+  --sidebar-accent: #16233a;
+  --sidebar-accent-foreground: #f4f6fa;
+  --sidebar-border: rgba(197, 207, 223, 0.2);
+  --sidebar-ring: var(--yoraito-gold);
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+}
+
+/* Every financial figure: monospaced, tabular, right-aligned. */
+.amount {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings:
+    "tnum" 1,
+    "zero" 1;
+  text-align: right;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.amount-negative {
+  color: var(--yoraito-rust);
+}
+
+/* Brand components */
+.yp-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dls-text-primary);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.yp-brand-mark__glyph {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--yoraito-ink);
+  color: var(--yoraito-gold);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1;
+}
+.yp-brand-mark__word {
+  font-size: 15px;
+}
+.yp-brand-mark--compact .yp-brand-mark__glyph {
+  width: 22px;
+  height: 22px;
+}
+
+.yp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 8px 2px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--yoraito-body);
+  background: color-mix(in oklab, var(--yoraito-slate-500) 12%, var(--dls-surface));
+  border-color: color-mix(in oklab, var(--yoraito-slate-500) 22%, transparent);
+}
+.yp-status[data-status="completed"],
+.yp-status[data-status="waived"] {
+  color: var(--yoraito-green);
+  background: color-mix(in oklab, var(--yoraito-green) 11%, var(--dls-surface));
+  border-color: color-mix(in oklab, var(--yoraito-green) 24%, transparent);
+}
+.yp-status[data-status="in_progress"],
+.yp-status[data-status="submitted"],
+.yp-status[data-status="in_review"] {
+  color: var(--yoraito-gold-ink);
+  background: color-mix(in oklab, var(--yoraito-gold) 14%, var(--dls-surface));
+  border-color: color-mix(in oklab, var(--yoraito-gold) 32%, transparent);
+}
+.yp-status[data-status="blocked"] {
+  color: var(--yoraito-rust);
+  background: color-mix(in oklab, var(--yoraito-rust) 10%, var(--dls-surface));
+  border-color: color-mix(in oklab, var(--yoraito-rust) 24%, transparent);
+}
+.yp-status[data-status="changes_requested"] {
+  color: var(--yoraito-gold-ink);
+  background: color-mix(in oklab, var(--yoraito-sand) 55%, var(--dls-surface));
+  border-color: color-mix(in oklab, var(--yoraito-gold) 28%, transparent);
+}
+
+.yp-evidence-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--dls-border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dls-text-secondary);
+  background: var(--dls-surface);
+  white-space: nowrap;
+}
+
+.yp-provenance {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.01em;
+  color: var(--dls-text-secondary);
+}
+
+[data-theme="dark"][data-theme="dark"],
+.dark.dark {
+  --yoraito-green: #8dc7a5;
+  --yoraito-rust: #e58373;
+  --yoraito-gold-ink: #dfb65e;
+  --yoraito-body: #a8b3c7;
+  --yoraito-slate-100: #1c2b4a;
+  --yoraito-slate-200: #2a3a5c;
+  --yoraito-cream: #1a2438;
+  --yoraito-sand: #2a2b23;
+}

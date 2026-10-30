@@ -35,6 +35,8 @@
     "src/app/types.ts",
     "src/app/theme.ts",
     "src/app/mcp.ts",
+    "src/brand/**/*",
+    "src/brand-preview.tsx",
     "vite.config.ts"
   ]
 }
