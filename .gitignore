@@ -15,7 +15,9 @@ out/
 dist/
 packages/*/dist/
 apps/*/dist/
+apps/app/dist-finance-mcp/
 ee/apps/*/dist/
+apps/app/dist-finance-mcp/
 ee/packages/*/dist/
 ee/apps/gateway/models-site/models/api.json
 # Generated catalog left by pre-Gateway builds, not an active app path.
@@ -31,6 +33,7 @@ _worktrees/
 # Desktop sidecars
 apps/desktop/resources/sidecars/
 apps/desktop/server/
+apps/desktop/resources/finance-mcp/
 
 # Env
 .env

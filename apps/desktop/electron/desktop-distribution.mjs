@@ -16,6 +16,15 @@ export const CLOUD_DESKTOP_DISTRIBUTION = Object.freeze({
   requireActivation: false,
 });
 
+export const YORAITO_DESKTOP_DISTRIBUTION = Object.freeze({
+  flavor: "yoraito",
+  appName: "YoraitoWork",
+  appIdentifier: "com.yoraito.work",
+  protocolScheme: "yoraitowork",
+  requireSignin: false,
+  requireActivation: false,
+});
+
 export const ENTERPRISE_DESKTOP_DISTRIBUTION = Object.freeze({
   flavor: "enterprise",
   appName: "OpenWork Enterprise",
@@ -27,7 +36,7 @@ export const ENTERPRISE_DESKTOP_DISTRIBUTION = Object.freeze({
 
 function normalizeFlavor(value) {
   const flavor = value?.trim().toLowerCase();
-  return flavor === "cloud" || flavor === "enterprise" ? flavor : "public";
+  return flavor === "cloud" || flavor === "enterprise" || flavor === "yoraito" ? flavor : "public";
 }
 
 /**
@@ -43,6 +52,7 @@ export function resolveDesktopDistribution({
   const flavor = normalizeFlavor(
     isPackaged ? packageFlavor : (environmentFlavor || packageFlavor),
   );
+  if (flavor === "yoraito") return YORAITO_DESKTOP_DISTRIBUTION;
   if (flavor === "cloud") return CLOUD_DESKTOP_DISTRIBUTION;
   if (flavor === "enterprise") return ENTERPRISE_DESKTOP_DISTRIBUTION;
   return PUBLIC_DESKTOP_DISTRIBUTION;

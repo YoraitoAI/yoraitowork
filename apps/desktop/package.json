@@ -24,7 +24,9 @@
     "check:electron": "node ./scripts/check-electron-bridge.mjs",
     "typecheck:electron": "pnpm --filter @openwork/computer-use build && pnpm --filter @openwork/remote-sessions build && pnpm --dir ../server exec tsc -p ../desktop/tsconfig.electron.json --noEmit",
     "test:session-runner": "node --test ./test/session-runner.test.mjs ./test/remote-session-transcript.test.mjs",
-    "prepare:sidecar": "node ./scripts/prepare-sidecar.mjs"
+    "prepare:sidecar": "node ./scripts/prepare-sidecar.mjs",
+    "package:yoraito": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yoraito.yml",
+    "package:yoraito:dir": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yoraito.yml --dir"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.3.1",
