@@ -156,3 +156,16 @@ export const localModelReplySchema = z.object({
   content: z.string(),
   model: z.string(),
 });
+
+export const quickBooksConnectionSchema = z.object({
+  realmId: z.string().min(1),
+  sandbox: z.boolean().optional(),
+  apiBaseUrl: z.string().url().optional(),
+  oauthBaseUrl: z.string().url().optional(),
+  timeoutMs: z.number().int().positive().max(60_000).optional(),
+  envPrefix: z.string().regex(/^[A-Z0-9_]+$/).optional(),
+});
+
+export const quickBooksResultSchema = z.object({
+  data: z.unknown(),
+});
