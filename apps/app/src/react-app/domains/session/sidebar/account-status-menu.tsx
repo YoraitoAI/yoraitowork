@@ -24,7 +24,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils"
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { t } from "@/i18n";
 import { usePlatform } from "../../../kernel/platform";
 import { isDenSessionRestoring, useDenAuth } from "../../cloud/den-auth-provider";
@@ -281,6 +282,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
   }), [openSettings, props.showSettingsButton]);
   useControlAction(settingsControlAction);
 
+  const yoraito = isYoraitoDistribution();
   const user = denAuth.user;
   const signedIn = denAuth.isSignedIn && user !== null;
   // A retained session still restores in the background; never flash "Sign
@@ -296,14 +298,18 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
   const serverLabel = isDefaultControlPlaneUrl(denBaseUrl, HOSTED_DEFAULT_DEN_BASE_URL)
     ? "OpenWork Cloud"
     : formatControlPlaneHost(denBaseUrl);
-  const accountLabel = signedIn
-    ? user.name?.trim() || user.email
-    : restoringSession ? serverLabel : "Sign in";
+  const accountLabel = yoraito
+    ? "Local"
+    : signedIn
+      ? user.name?.trim() || user.email
+      : restoringSession ? serverLabel : "Sign in";
   // The sidebar row shows the name only; the email stays inside the account
   // menu so it is not permanently on screen (matches Claude Code and Codex).
-  const accountDetail = signedIn
-    ? serverLabel
-    : restoringSession ? "Restoring your session" : "Sync with OpenWork Cloud";
+  const accountDetail = yoraito
+    ? "This computer"
+    : signedIn
+      ? serverLabel
+      : restoringSession ? "Restoring your session" : "Sync with OpenWork Cloud";
 
   const runtimeStatus = props.showConnectionStatus
     ? resolveRuntimeStatus({
@@ -507,7 +513,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
             {t("status.feedback")}
           </DropdownMenuItem>
         ) : null}
-        {signedIn ? (
+        {yoraito ? null : signedIn ? (
           <DropdownMenuItem onClick={logOut}>
             <LogOut className="size-3.5" />
             Log out

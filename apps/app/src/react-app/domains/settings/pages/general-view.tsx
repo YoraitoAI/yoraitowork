@@ -18,6 +18,7 @@ import {
 import { t } from "../../../../i18n";
 import type { SettingsTab } from "../../../../app/types";
 import { Button } from "@/components/ui/button";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 
 export type GeneralSettingsViewProps = {
   onNavigateTab: (tab: SettingsTab) => void;
@@ -80,6 +81,8 @@ function SettingsCard(props: {
 }
 
 export function GeneralSettingsView(props: GeneralSettingsViewProps) {
+  const visibleGlobalCards = isYoraitoDistribution() ? globalCards.filter((card) => card.tab !== "cloud-account") : globalCards;
+
   return (
     <div className="w-full max-w-3xl space-y-8">
       {/* Workspace settings */}
@@ -106,7 +109,7 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
           Global
         </div>
         <div className="grid grid-cols-2 gap-2">
-          {globalCards.map((card) => (
+          {visibleGlobalCards.map((card) => (
             <SettingsCard
               key={card.tab}
               icon={card.icon}

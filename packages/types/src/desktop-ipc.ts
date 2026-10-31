@@ -183,7 +183,7 @@ export type DesktopStartupTimings = {
 };
 
 export type DesktopDistributionInfo = {
-  flavor: "public" | "enterprise";
+  flavor: "public" | "enterprise" | "yoraito";
   appName: string;
   appIdentifier: string;
   protocolScheme: string;
