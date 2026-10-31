@@ -30,16 +30,17 @@ describe("finance MCP server", () => {
     const { tools } = await client.listTools();
     expect(tools).toHaveLength(34);
     const names = tools.map((tool) => tool.name);
-    expect(names).toContain("finance.analysis.working_capital");
-    expect(names).toContain("finance.quickbooks.profit_loss");
-    expect(names).toContain("finance.statement.parse");
+    expect(names).toContain("finance_analysis_working_capital");
+    expect(names).toContain("finance_quickbooks_profit_loss");
+    expect(names).toContain("finance_statement_parse");
+    expect(names.every((name) => /^[A-Za-z0-9_-]+$/.test(name))).toBe(true);
     expect(tools.every((tool) => tool.inputSchema.type === "object")).toBe(true);
   });
 
   test("calls an analysis tool and returns JSON", async () => {
     const client = await connect();
     const result = await client.callTool({
-      name: "finance.analysis.working_capital",
+      name: "finance_analysis_working_capital",
       arguments: {
         revenue: 1_000_000,
         cogs: 600_000,
@@ -57,7 +58,7 @@ describe("finance MCP server", () => {
     const fixture = (name: string) => readFileSync(resolve(import.meta.dir, "../test-fixtures/bank-rec", name), "utf8");
     const parse = async (kind: "bank" | "ledger", name: string) => {
       const result = await client.callTool({
-        name: "finance.statement.parse",
+        name: "finance_statement_parse",
         arguments: { kind, format: "csv", content: fixture(name) },
       });
       const text = result.content[0];
@@ -67,7 +68,7 @@ describe("finance MCP server", () => {
     const bank = await parse("bank", "bank-hdfc-sep-2026.csv");
     const ledger = await parse("ledger", "gl-qbo-sep-2026.csv");
     const matched = await client.callTool({
-      name: "finance.bank_rec.match",
+      name: "finance_bank_rec_match",
       arguments: { bank: bank.rows, ledger: ledger.rows },
     });
     const text = matched.content[0];
@@ -82,7 +83,7 @@ describe("finance MCP server", () => {
   test("returns a tool error without killing the server", async () => {
     const client = await connect();
     const result = await client.callTool({
-      name: "finance.analysis.working_capital",
+      name: "finance_analysis_working_capital",
       arguments: { revenue: 1 },
     });
     expect(result.isError).toBe(true);
