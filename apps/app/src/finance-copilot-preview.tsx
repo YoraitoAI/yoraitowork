@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { BrandMark, EvidenceChip, Money, ProvenanceLine, StatusPill } from "./brand";
 import { routeFinanceQuestion, type CopilotRoute } from "./finance/copilot";
 import { financeTools } from "./finance/tools";
+import { chatLocalModel, probeLocalModel } from "./finance/local-model";
 
 const MLX = {
   baseUrl: "http://127.0.0.1:11500",
@@ -194,9 +195,7 @@ export function FinanceCopilotPreview() {
   };
 
   const testModel = async () => {
-    const probe = (await financeTools.call("finance.local_model.probe", {
-      config: { baseUrl: MLX.baseUrl, model: MLX.model, timeoutMs: 10_000 },
-    })) as { ok: boolean; message?: string };
+    const probe = await probeLocalModel({ baseUrl: MLX.baseUrl, model: MLX.model, timeoutMs: 10_000 });
     setModelStatus(probe.ok ? "ready" : "error");
     if (!probe.ok) setError(probe.message ?? "Local model unavailable.");
   };
@@ -205,13 +204,10 @@ export function FinanceCopilotPreview() {
     if (!result) return;
     setExplaining(true);
     try {
-      const reply = (await financeTools.call("finance.local_model.chat", {
-        config: { baseUrl: MLX.baseUrl, model: MLX.model, timeoutMs: 60_000 },
-        messages: [
-          { role: "system", content: "You are a finance analyst. Explain the tool result in two short sentences. Do not invent numbers." },
-          { role: "user", content: `Question: ${question}\nTool: ${result.route.tool}\nResult: ${JSON.stringify(result.data)}` },
-        ],
-      })) as { content: string };
+      const reply = await chatLocalModel({ baseUrl: MLX.baseUrl, model: MLX.model, timeoutMs: 60_000 }, [
+        { role: "system", content: "You are a finance analyst. Explain the tool result in two short sentences. Do not invent numbers." },
+        { role: "user", content: `Question: ${question}\nTool: ${result.route.tool}\nResult: ${JSON.stringify(result.data)}` },
+      ]);
       setAnswer(reply.content);
     } catch (cause) {
       setAnswer(cause instanceof Error ? cause.message : "Local model failed.");

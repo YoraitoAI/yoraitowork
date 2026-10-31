@@ -11,7 +11,7 @@ describe("finance quick start", () => {
   test("offers the three first-run finance questions", () => {
     const html = renderToStaticMarkup(<FinanceQuickStart onPrompt={() => undefined} />);
     expect(html).toContain('data-testid="finance-quick-start"');
-    expect(html).toContain("Reconcile a bank statement");
+    expect(html).toContain("Build a close flow");
     expect(html).toContain("Working capital");
     expect(html).toContain("Earnings quality");
     expect(FINANCE_QUICK_START).toHaveLength(3);

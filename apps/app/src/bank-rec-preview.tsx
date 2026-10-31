@@ -12,8 +12,8 @@ import {
   type ParsedStatement,
   type ParsedTable,
 } from "./finance/bank-rec";
-import { parseDelimited, parseXlsx } from "./finance/bank-rec/parse";
-import { financeTools } from "./finance/tools";
+import { parseDelimited, parseStatement, parseXlsx, runBankReconciliation } from "./finance/bank-rec";
+import { chatLocalModel, probeLocalModel } from "./finance/local-model";
 
 const MLX_PRESET = {
   baseUrl: "http://127.0.0.1:11500",
@@ -97,26 +97,11 @@ export function BankRecPreview() {
     setRunning(true);
     setError("");
     try {
-      const parsedBank = (await financeTools.call("finance.statement.parse", {
-        kind: "bank",
-        format: "table",
-        headers: bankTable.headers,
-        rows: bankTable.rows,
-        settings,
-      })) as ParsedStatement;
-      const parsedLedger = (await financeTools.call("finance.statement.parse", {
-        kind: "ledger",
-        format: "table",
-        headers: ledgerTable.headers,
-        rows: ledgerTable.rows,
-        settings,
-      })) as ParsedStatement;
-      const result = (await financeTools.call("finance.bank_rec.match", {
-        bank: parsedBank.rows,
-        ledger: parsedLedger.rows,
-        settings,
+      const parsedBank = parseStatement("bank", bankTable, settings);
+      const parsedLedger = parseStatement("ledger", ledgerTable, settings);
+      const result = await runBankReconciliation(parsedBank.rows, parsedLedger.rows, settings, {
         createdAt: "2026-10-30T00:00:00.000Z",
-      })) as BankRecRun;
+      });
       setBank(parsedBank);
       setLedger(parsedLedger);
       setRun(result);
@@ -133,9 +118,7 @@ export function BankRecPreview() {
   const testLocalModel = async () => {
     setModelStatus("testing");
     setModelMessage("");
-    const probe = (await financeTools.call("finance.local_model.probe", {
-      config: { baseUrl: modelBaseUrl, model: modelName, timeoutMs: 10_000 },
-    })) as { ok: boolean; model?: string; message?: string };
+    const probe = await probeLocalModel({ baseUrl: modelBaseUrl, model: modelName, timeoutMs: 10_000 });
     if (probe.ok) {
       setModelStatus("ready");
       setModelMessage(`Connected · ${probe.model}`);
@@ -153,17 +136,14 @@ export function BankRecPreview() {
       ? `Match: bank ${selectedMatch.bank.date} ${selectedMatch.bank.description} ${selectedMatch.bank.amount}; ledger ${selectedMatch.ledger.date} ${selectedMatch.ledger.description} ${selectedMatch.ledger.amount}; rule ${selectedMatch.rule}; score ${selectedMatch.score.toFixed(2)}.`
       : `Exception ${selectedException?.kind}: ${selectedException?.message} Bank ${selectedException?.bank?.description ?? "none"} ${selectedException?.bank?.amount ?? ""}; ledger ${selectedException?.ledger?.description ?? "none"} ${selectedException?.ledger?.amount ?? ""}.`;
     try {
-      const reply = (await financeTools.call("finance.local_model.chat", {
-        config: { baseUrl: modelBaseUrl, model: modelName, timeoutMs: 60_000 },
-        messages: [
-          {
-            role: "system",
-            content:
-              "You are a finance reconciliation assistant. Explain the match or exception in two short sentences. Do not invent numbers.",
-          },
-          { role: "user", content: `${detail} What should the reviewer check next?` },
-        ],
-      })) as { content: string };
+      const reply = await chatLocalModel({ baseUrl: modelBaseUrl, model: modelName, timeoutMs: 60_000 }, [
+        {
+          role: "system",
+          content:
+            "You are a finance reconciliation assistant. Explain the match or exception in two short sentences. Do not invent numbers.",
+        },
+        { role: "user", content: `${detail} What should the reviewer check next?` },
+      ]);
       setExplanation(reply.content);
     } catch (cause) {
       setExplanation(cause instanceof Error ? cause.message : "Local model failed.");
