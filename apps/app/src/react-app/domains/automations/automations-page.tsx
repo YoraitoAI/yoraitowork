@@ -20,6 +20,7 @@ import {
   Square,
 } from "lucide-react"
 import { useNavigate, useSearchParams } from "react-router"
+import { isYoraitoDistribution } from "@/app/lib/distribution"
 import { globalSettingsRoute, workspaceSettingsRoute } from "@/react-app/shell/workspace-routes"
 import type {
   AutomationDetail,
@@ -248,6 +249,19 @@ export function AutomationsPage(props: {
   }
 
   if (denAuth.status === "checking") return <LoadingState />
+  if (!denAuth.isSignedIn && isYoraitoDistribution()) {
+    return (
+      <div className="mx-auto w-full max-w-5xl space-y-5 px-6 py-8 sm:px-8" data-automations-local>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><CalendarClock /></EmptyMedia>
+            <EmptyTitle>Automations are not connected</EmptyTitle>
+            <EmptyDescription>This build is local-first. Local automations remain available through desktop workflows.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </div>
+    )
+  }
   if (!denAuth.isSignedIn) {
     // Automations live in OpenWork Cloud: signed out, nothing here calls Den,
     // and the page leads with the same sign-in banner as Library.

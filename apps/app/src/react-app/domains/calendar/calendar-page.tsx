@@ -25,6 +25,7 @@ import {
 import { resolveExtensionIconSrc } from "@/react-app/design-system/extension-icon-src"
 import { useOrgMcpConnections } from "@/react-app/domains/connections/use-org-mcp-connections"
 import { usePlatform } from "@/react-app/kernel/platform"
+import { isYoraitoDistribution } from "@/app/lib/distribution"
 import {
   buildAutomationCalendarItems,
   CALENDAR_PROVIDER_LABEL,
@@ -216,6 +217,19 @@ export function CalendarPage(props: {
   }
 
   if (denAuth.status === "checking") return <CalendarSkeleton />
+  if (!denAuth.isSignedIn && isYoraitoDistribution()) {
+    return (
+      <div className="mx-auto w-full max-w-5xl space-y-5 px-6 py-8 sm:px-8" data-calendar-local>
+        <Empty className="pt-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><CalendarDays /></EmptyMedia>
+            <EmptyTitle>Calendar is not connected</EmptyTitle>
+            <EmptyDescription>This build is local-first. Connect a calendar through a connector when it is available.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </div>
+    )
+  }
   if (!denAuth.isSignedIn) {
     return (
       <div className="mx-auto w-full max-w-5xl space-y-5 px-6 py-8 sm:px-8" data-calendar-signed-out>
