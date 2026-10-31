@@ -38,7 +38,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function FinanceFlowsPage() {
+export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
@@ -121,6 +121,7 @@ export function FinanceFlowsPage() {
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={Boolean(busy)}>
             <RefreshCw className="size-3.5" /> Refresh
           </Button>
+          {onClose ? <Button variant="ghost" size="sm" onClick={onClose}>Back to chat</Button> : null}
         </div>
       </header>
 

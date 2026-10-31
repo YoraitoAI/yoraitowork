@@ -59,10 +59,6 @@ export function dashboardRoute() {
   return "/dashboard";
 }
 
-export function flowsRoute() {
-  return "/flows";
-}
-
 export function globalSettingsRoute(tab: SettingsTab) {
   return `/settings/${tab}`;
 }
