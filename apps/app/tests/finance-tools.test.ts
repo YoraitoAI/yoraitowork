@@ -24,6 +24,11 @@ describe("finance tool registry", () => {
       "finance.analysis.working_capital",
       "finance.bank_rec.match",
       "finance.calculation.receipt",
+      "finance.drive.read",
+      "finance.drive.search",
+      "finance.email.attachment",
+      "finance.email.read",
+      "finance.email.search",
       "finance.journal.approve",
       "finance.journal.commit",
       "finance.journal.list",
@@ -46,7 +51,7 @@ describe("finance tool registry", () => {
       "finance.statement.parse",
     ]);
     const mcp = financeTools.mcpTools();
-    expect(mcp).toHaveLength(29);
+    expect(mcp).toHaveLength(34);
     expect(mcp[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("finance.bank_rec.match")?.sideEffect).toBe("read");
   });
