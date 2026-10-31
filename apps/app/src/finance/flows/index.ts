@@ -1,4 +1,6 @@
 export { createFlowTools } from "./tools";
+export { recordFlow } from "./recorder";
+export type { FlowRecordedCall, FlowSlotBinding, RecordFlowInput } from "./recorder";
 export { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
 export { FileFlowApprovalStore, MemoryFlowApprovalStore } from "./approvals";
 export { FileFlowLedger, MemoryFlowLedger, verifyEvents } from "./ledger";
