@@ -52,7 +52,8 @@
     "test:finance-chat": "bun scripts/finance-chat-e2e.mjs",
     "test:finance-live": "node scripts/finance-live-model-e2e.mjs",
     "test:flows": "bun test tests/finance-flows.test.ts tests/finance-flow-scenarios.test.ts tests/finance-flow-recorder.test.ts tests/finance-flows-page.test.tsx tests/finance-operations.test.ts",
-    "test:flows-e2e": "node scripts/finance-flows-e2e.mjs"
+    "test:flows-e2e": "node scripts/finance-flows-e2e.mjs",
+    "test:flow-chat": "bun scripts/finance-flow-chat-e2e.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",
