@@ -8,6 +8,7 @@ import { exists } from "./utils.js";
 import { validateDescription, validateSkillName } from "./validators.js";
 import { ApiError } from "./errors.js";
 import { projectSkillsDir } from "./workspace-files.js";
+import { globalOpencodeConfigDir } from "@openwork/paths";
 
 const INVALID_SKILL_DESCRIPTION = "ERROR: Invalid skill frontmatter";
 
@@ -189,7 +190,7 @@ async function listSkillsInDir(dir: string, scope: "project" | "global"): Promis
 export function globalSkillDirectories() {
   const home = homedir();
   return {
-    openwork: join(home, ".config", "opencode", "skills"),
+    openwork: join(globalOpencodeConfigDir({ env: process.env }), "skills"),
     claude: join(home, ".claude", "skills"),
     agents: join(home, ".agents", "skills"),
     agentLegacy: join(home, ".agent", "skills"),
