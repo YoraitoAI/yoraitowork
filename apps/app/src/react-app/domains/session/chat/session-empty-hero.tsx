@@ -37,24 +37,24 @@ type HeroSuggestion = {
 
 const DEFAULT_SUGGESTIONS: HeroSuggestion[] = [
   {
-    title: "Summarize my week",
-    description: "Pull highlights from email and calendar.",
-    prompt: "Summarize my week: pull the highlights from my connected email and calendar and give me a short digest of what happened and what needs my attention.",
+    title: "Reconcile a bank statement",
+    description: "Drop a bank file and GL; get matches and exceptions.",
+    prompt: "Reconcile my bank statement against the general ledger. Ask me for the two files, then show matches, exceptions, and evidence.",
   },
   {
-    title: "Clean up a spreadsheet",
-    description: "Drop in a CSV and describe the result you want.",
-    prompt: "Create a sample CSV file with 20 rows of fake customer data (name, email, company, revenue). Then show me a summary of the data.",
+    title: "Working capital",
+    description: "DSO, DIO, DPO, and the cash conversion cycle.",
+    prompt: "Calculate our working capital: DSO, DIO, DPO, and the cash conversion cycle. Ask for the period figures you need.",
   },
   {
-    title: "Draft a document",
-    description: "Reports, emails, or briefs from a few bullet points.",
-    prompt: "Draft a one-page project brief. Ask me for the bullet points you need, then turn them into a clear, well-structured document.",
+    title: "Chase a payment",
+    description: "Find the invoice email and draft a follow-up.",
+    prompt: "Find the outstanding invoice emails in my connected mailbox, summarize what is unpaid, and draft a polite follow-up for approval. Do not send it.",
   },
   {
-    title: "Automate a web task",
-    description: "Use the built-in browser for repetitive steps.",
-    prompt: "Open craigslist.org in the browser and search for couches for sale. Show me the top 5 results with prices.",
+    title: "Prepare a journal",
+    description: "Build a balanced entry and send it for review.",
+    prompt: "Help me prepare a balanced journal entry. Ask for the entity, period, accounts, amounts, and memo, then propose it for approval.",
   },
 ];
 
