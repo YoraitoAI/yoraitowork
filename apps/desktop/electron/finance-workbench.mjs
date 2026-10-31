@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { app } from "electron";
@@ -19,6 +20,18 @@ function sidecarCommand() {
     args: [server],
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
   };
+}
+
+function stable(value) {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])]));
+  }
+  return value;
+}
+
+function sha256(value) {
+  return createHash("sha256").update(JSON.stringify(stable(value))).digest("hex");
 }
 
 function financeEnv() {
@@ -65,8 +78,25 @@ export function financeFlowApprovals(runId) {
   return call("finance_flow_approvals", runId ? { runId } : {});
 }
 
-export function financeFlowApprove(approvalId, approver) {
-  return call("finance_flow_approve", { approvalId, approver });
+export async function financeFlowApprove(approvalId, approver) {
+  const id = String(approvalId ?? "").trim();
+  const actor = String(approver ?? "").trim();
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid approval id.");
+  if (!actor) throw new Error("An approver name is required.");
+  const dir = financeEnv().YORAITO_APPROVAL_DIR;
+  const file = path.join(dir, `${id}.json`);
+  const { readFile, writeFile, mkdir, rename } = await import("node:fs/promises");
+  const approval = JSON.parse(await readFile(file, "utf8"));
+  if (approval.status !== "pending") throw new Error(`Approval ${id} is ${approval.status}.`);
+  if (approval.proposedBy === actor) throw new Error("The proposer cannot approve their own action.");
+  const at = new Date().toISOString();
+  const decisionHash = sha256({ approval: approval.payloadHash, approver: actor, at, decision: "approved" });
+  const next = { ...approval, status: "approved", approvedBy: actor, approvedAt: at, decisionHash };
+  await mkdir(dir, { recursive: true });
+  const temporary = `${file}.${process.pid}.tmp`;
+  await writeFile(temporary, JSON.stringify(next, null, 2), { mode: 0o600 });
+  await rename(temporary, file);
+  return next;
 }
 
 export function financeFlowResume(runId, approvalId) {

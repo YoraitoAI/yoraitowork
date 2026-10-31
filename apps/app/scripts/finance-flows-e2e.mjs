@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,9 +23,16 @@ const env = {
   YORAITO_JOURNAL_APPROVAL_DIR: join(root, "journal-approvals"),
   YORAITO_LEDGER_PATH: join(root, "ledger.jsonl"),
 };
-const transport = new StdioClientTransport({ command: process.execPath, args: [sidecar], env });
-const client = new Client({ name: "flows-e2e", version: "1.0.0" });
+let transport;
+let client;
 let connected = false;
+
+const connect = async () => {
+  transport = new StdioClientTransport({ command: process.execPath, args: [sidecar], env });
+  client = new Client({ name: "flows-e2e", version: "1.0.0" });
+  await client.connect(transport);
+  connected = true;
+};
 
 const call = async (name, args = {}) => {
   const result = await client.callTool({ name, arguments: args });
@@ -99,8 +107,7 @@ const journalFlow = {
 };
 
 try {
-  await client.connect(transport);
-  connected = true;
+  await connect();
   await call("finance_flow_freeze", { flow: revenueFlow });
   await call("finance_flow_freeze", { flow: payrollFlow });
   await call("finance_flow_freeze", { flow: journalFlow });
@@ -115,7 +122,17 @@ try {
   const state = await call("finance_flow_run_state", { runId: paused.paused.runId });
   const journalProposal = state.steps.propose.proposal.id;
   await call("finance_journal_approve", { proposalId: journalProposal, approver: "reviewer" });
-  await call("finance_flow_approve", { approvalId: paused.paused.approvalId, approver: "reviewer" });
+  await client.close();
+  connected = false;
+  const approvalPath = join(env.YORAITO_APPROVAL_DIR, `${paused.paused.approvalId}.json`);
+  const approval = JSON.parse(readFileSync(approvalPath, "utf8"));
+  const at = new Date().toISOString();
+  const stable = (value) => Array.isArray(value) ? value.map(stable) : value && typeof value === "object"
+    ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])]))
+    : value;
+  const decisionHash = createHash("sha256").update(JSON.stringify(stable({ approval: approval.payloadHash, approver: "reviewer", at, decision: "approved" }))).digest("hex");
+  writeFileSync(approvalPath, JSON.stringify({ ...approval, status: "approved", approvedBy: "reviewer", approvedAt: at, decisionHash }, null, 2));
+  await connect();
   const resumed = await call("finance_flow_resume", { runId: paused.paused.runId, approvalId: paused.paused.approvalId });
   if (resumed.status !== "ok") throw new Error(`Resume failed: ${JSON.stringify(resumed)}`);
 

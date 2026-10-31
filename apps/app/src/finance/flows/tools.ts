@@ -185,7 +185,7 @@ export function createFlowTools(
     description: "Record a local human approval for the exact payload of a paused flow run. Never call without the user's explicit approval and their approver name.",
     category: "workflow",
     sideEffect: "write",
-    exposure: "agent",
+    exposure: "internal",
     inputSchema: z.object({
       approvalId: z.string().min(1),
       approver: z.string().min(1),
