@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { stopTaskRecovery } from "./task-recovery.js";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import { assertYoraitoIsolationEnv } from "./yoraito-isolation-guard.js";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import constants from "../../../constants.json" with { type: "json" };
@@ -257,6 +258,7 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
     }
     // Where engine v1 keeps a database or global config of its own when a
     // standalone OpenCode v2 install owns the shared ones.
+    assertYoraitoIsolationEnv();
     const engineStateDir = join(runtimeStorageDir(config), "opencode-v1", "state");
     if (process.env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito") await mkdir(engineStateDir, { recursive: true });
     // Shared by the first spawn and by any later rollover standby, so a

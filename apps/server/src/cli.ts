@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
+import { assertYoraitoIsolationEnv } from "./yoraito-isolation-guard.js";
 import { join } from "node:path";
 
 import { parseCliArgs, printHelp, resolveServerConfig } from "./config.js";
@@ -136,6 +137,7 @@ const workerActivityHeartbeat = startWorkerActivityHeartbeat(config, logger, {
 });
 
 if (manageEngine) {
+  assertYoraitoIsolationEnv();
   // Reap engines recorded by servers that died without cleanup. Best
   // effort: a failed reap must never block startup.
   await reapOrphanEngineInstances(config, { logger }).catch(() => undefined);

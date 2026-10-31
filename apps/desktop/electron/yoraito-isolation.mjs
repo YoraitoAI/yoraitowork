@@ -12,6 +12,7 @@ export function yoraitoIsolationEnv(userDataPath) {
   const xdg = path.join(root, "xdg");
   return {
     OPENWORK_DESKTOP_DISTRIBUTION: "yoraito",
+    OPENWORK_ELECTRON_USERDATA: root,
     OPENWORK_SERVER_CONFIG: path.join(openwork, "server.json"),
     OPENWORK_ENV_STORE: path.join(openwork, "env.json"),
     OPENWORK_DATA_DIR: path.join(openwork, "data"),
