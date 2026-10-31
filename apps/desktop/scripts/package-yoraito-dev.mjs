@@ -8,7 +8,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(__dirname, "..");
 const repoRoot = resolve(desktopRoot, "../..");
 const appPath = join(desktopRoot, "dist-electron", "mac-arm64", "YoraitoWork.app");
-let identity = process.env.YORAITO_SIGN_IDENTITY?.trim() || "-";
+let identity = process.env.YORAITO_SIGN_IDENTITY?.trim() || "";
+if (!identity) {
+  const available = spawnSync("security", ["find-identity", "-p", "codesigning", "-v"], { encoding: "utf8" }).stdout ?? "";
+  identity = /"([^"]*Apple Development:[^"]*)"/.exec(available)?.[1] ?? "-";
+}
 const skipBuild = process.env.YORAITO_DEV_SKIP_BUILD === "1";
 const noLaunch = process.env.YORAITO_DEV_NO_LAUNCH === "1";
 const userData = process.env.YORAITO_DEV_USERDATA?.trim() || join(desktopRoot, "dist-electron", "dev-userdata");
