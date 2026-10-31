@@ -51,7 +51,7 @@
     "test:finance-engine": "bun scripts/finance-engine-e2e.mjs",
     "test:finance-chat": "bun scripts/finance-chat-e2e.mjs",
     "test:finance-live": "node scripts/finance-live-model-e2e.mjs",
-    "test:flows": "bun test tests/finance-flows.test.ts tests/finance-flow-scenarios.test.ts tests/finance-operations.test.ts",
+    "test:flows": "bun test tests/finance-flows.test.ts tests/finance-flow-scenarios.test.ts tests/finance-flows-page.test.tsx tests/finance-operations.test.ts",
     "test:flows-e2e": "node scripts/finance-flows-e2e.mjs"
   },
   "dependencies": {

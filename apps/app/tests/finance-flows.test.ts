@@ -262,3 +262,20 @@ describe("flow ledger", () => {
     }
   });
 });
+
+import { MemoryFlowReplayStore } from "../src/finance/flows/replay";
+
+describe("flow replay cache", () => {
+  test("reuses deterministic step outputs and never replays writes", async () => {
+    const registry = createFinanceToolRegistry();
+    const replay = new MemoryFlowReplayStore();
+    const definition = flow();
+    const first = await runFlow(definition, { orders }, { tools: registry, replay, randomId: () => "cache-a" });
+    const second = await runFlow(definition, { orders }, { tools: registry, replay, randomId: () => "cache-b" });
+    expect(first.status).toBe("ok");
+    expect(second.status).toBe("ok");
+    expect(first.manifest?.steps.every((step) => step.mode === "executed")).toBe(true);
+    expect(second.manifest?.steps.every((step) => step.mode === "cached")).toBe(true);
+    expect(first.manifest?.runHash).not.toBe(second.manifest?.runHash);
+  });
+});
