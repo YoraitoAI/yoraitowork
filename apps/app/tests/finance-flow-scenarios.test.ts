@@ -38,3 +38,19 @@ describe("flow scenario factory", () => {
     }
   });
 });
+
+import { createFinanceToolRegistry as createRegistryForDraft } from "../src/finance/tools";
+
+describe("flow draft", () => {
+  test("validates without saving and reports errors", async () => {
+    const registry = createRegistryForDraft();
+    const valid = await registry.call("finance.flow.draft", { flow: revenueFlowScenario() }) as { ok: boolean; hash: string };
+    expect(valid.ok).toBe(true);
+    expect(valid.hash).toHaveLength(64);
+    const invalid = await registry.call("finance.flow.draft", {
+      flow: { ...revenueFlowScenario(), steps: [{ id: "bad", op: "missing.op", input: {} }] },
+    }) as { ok: boolean; errors: string[] };
+    expect(invalid.ok).toBe(false);
+    expect(invalid.errors.join(" ")).toContain("Unknown operation");
+  });
+});

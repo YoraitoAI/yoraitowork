@@ -13,6 +13,7 @@ import {
 } from "./schema";
 import type { FlowApprovalStore } from "./approvals";
 import type { FlowLedger } from "./ledger";
+import type { FlowReplayStore } from "./replay";
 import type { FlowRunStateStore, FlowRunStore } from "./store";
 
 type ToolLookup = {
@@ -190,6 +191,7 @@ export async function runFlow(
     stateStore?: FlowRunStateStore;
     approvals?: FlowApprovalStore;
     ledger?: FlowLedger;
+    replay?: FlowReplayStore;
     now?: () => Date;
     randomId?: () => string;
     resume?: { state: FlowRunState; approval: FlowApproval };
@@ -302,6 +304,21 @@ export async function runFlow(
     const stepStartedAt = now().toISOString();
     const input = resolveValue(step.input, inputs, steps);
     const stepInputHash = await sha256(input);
+    const cacheable = !step.approval && tool.sideEffect !== "write" && tool.sideEffect !== "propose" && tool.sideEffect !== "network";
+    const cacheKey = cacheable ? await sha256({ flowHash: state.flowHash, stepId: step.id, op: step.op, inputHash: stepInputHash }) : "";
+    if (cacheable && options.replay) {
+      const cached = await options.replay.get(cacheKey);
+      if (cached) {
+        steps.set(step.id, cached.output);
+        receipts.push({ ...cached, mode: "cached", startedAt: stepStartedAt, finishedAt: now().toISOString() });
+        state.nextIndex = index + 1;
+        state.steps = Object.fromEntries(steps);
+        state.receipts = receipts;
+        await options.stateStore?.save(state);
+        await options.ledger?.append({ runId: state.runId, type: "step.cached", data: { stepId: step.id, op: step.op, outputHash: cached.outputHash } });
+        continue;
+      }
+    }
 
     if (step.approval || tool.sideEffect === "write") {
       if (approvedStep?.stepId !== step.id) {
@@ -359,6 +376,10 @@ export async function runFlow(
       state.receipts = receipts;
       delete state.pending;
       await options.stateStore?.save(state);
+      if (cacheable && options.replay) await options.replay.set(cacheKey, {
+        stepId: step.id, op: step.op, mode: "executed", inputHash: stepInputHash, outputHash, output,
+        startedAt: stepStartedAt, finishedAt: now().toISOString(),
+      });
       await options.ledger?.append({ runId: state.runId, type: "step.completed", data: { stepId: step.id, op: step.op, inputHash: stepInputHash, outputHash } });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -390,6 +411,7 @@ export async function resumeFlow(
     stateStore?: FlowRunStateStore;
     approvals?: FlowApprovalStore;
     ledger?: FlowLedger;
+    replay?: FlowReplayStore;
     now?: () => Date;
     randomId?: () => string;
   },

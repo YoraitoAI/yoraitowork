@@ -1920,6 +1920,7 @@ export function createRuntimeManager({
       process.env.YORAITO_APPROVAL_DIR = process.env.YORAITO_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "approvals");
       process.env.YORAITO_JOURNAL_APPROVAL_DIR = process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "journal-approvals");
       process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "ledger.jsonl");
+      process.env.YORAITO_REPLAY_DIR = process.env.YORAITO_REPLAY_DIR ?? path.join(app.getPath("userData"), "finance", "replay");
       delete process.env.YORAITO_FINANCE_MCP_COMMAND;
       return;
     }
@@ -1930,6 +1931,7 @@ export function createRuntimeManager({
     process.env.YORAITO_APPROVAL_DIR = process.env.YORAITO_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "approvals");
     process.env.YORAITO_JOURNAL_APPROVAL_DIR = process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "journal-approvals");
     process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "ledger.jsonl");
+    process.env.YORAITO_REPLAY_DIR = process.env.YORAITO_REPLAY_DIR ?? path.join(app.getPath("userData"), "finance", "replay");
     if (!process.env.YORAITO_FINANCE_MCP_COMMAND?.trim()) {
       // The managed engine may start with a narrower PATH than the desktop.
       const resolved = spawnSync(process.platform === "win32" ? "where" : "which", ["bun"], { encoding: "utf8" });

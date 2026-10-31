@@ -5,6 +5,7 @@ import { flowApprovalSchema, flowDefinitionSchema, flowInputsSchema, flowRunMani
 import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
 import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
 import type { FlowLedger } from "./ledger";
+import type { FlowReplayStore } from "./replay";
 import { MemoryFlowRunStateStore, MemoryFlowRunStore, MemoryFlowStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "./store";
 
 export function createFlowTools(
@@ -15,6 +16,7 @@ export function createFlowTools(
     stateStore?: FlowRunStateStore;
     approvals?: FlowApprovalStore;
     ledger?: FlowLedger;
+    replay?: FlowReplayStore;
   } = {},
 ) {
   const flowStore = options.flowStore ?? new MemoryFlowStore();
@@ -38,6 +40,26 @@ export function createFlowTools(
       const frozen: FlowDefinition = { ...input.flow, frozenHash: hash };
       await flowStore.save(frozen);
       return { id: frozen.id, version: frozen.version, hash };
+    },
+  });
+
+
+  const draft = defineFinanceTool({
+    name: "finance.flow.draft",
+    title: "Draft a finance flow",
+    description: "Validate a proposed flow without saving or running it. Returns field errors and the would-be frozen hash for review.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "flow",
+    inputSchema: z.object({ flow: flowDefinitionSchema }),
+    outputSchema: z.object({
+      ok: z.boolean(),
+      errors: z.array(z.string()),
+      hash: z.string(),
+    }),
+    async run(input) {
+      const errors = validateFlowDefinition(input.flow, registry);
+      return { ok: errors.length === 0, errors, hash: await hashFlow(input.flow) };
     },
   });
 
@@ -79,7 +101,7 @@ export function createFlowTools(
     inputSchema: z.object({ flow: flowDefinitionSchema, inputs: flowInputsSchema.default({}) }),
     outputSchema: flowRunResultSchema,
     async run(input) {
-      return runFlow(input.flow, input.inputs, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger });
+      return runFlow(input.flow, input.inputs, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger, replay: options.replay });
     },
   });
 
@@ -99,7 +121,7 @@ export function createFlowTools(
     async run(input) {
       const flow = await flowStore.get(input.id, input.version);
       if (!flow) throw new Error(`Unknown flow: ${input.id}`);
-      return runFlow(flow, input.inputs, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger });
+      return runFlow(flow, input.inputs, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger, replay: options.replay });
     },
   });
 
@@ -118,7 +140,7 @@ export function createFlowTools(
     async run(input) {
       const state = await stateStore.get(input.runId);
       if (!state) throw new Error(`Unknown paused run: ${input.runId}`);
-      return resumeFlow(state, input.approvalId, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger });
+      return resumeFlow(state, input.approvalId, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger, replay: options.replay });
     },
   });
 
@@ -198,5 +220,5 @@ export function createFlowTools(
     },
   });
 
-  return [freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState] satisfies FinanceTool[];
+  return [draft, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState] satisfies FinanceTool[];
 }

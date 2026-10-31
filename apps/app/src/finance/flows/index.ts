@@ -2,6 +2,8 @@ export { createFlowTools } from "./tools";
 export { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
 export { FileFlowApprovalStore, MemoryFlowApprovalStore } from "./approvals";
 export { FileFlowLedger, MemoryFlowLedger, verifyEvents } from "./ledger";
+export { FileFlowReplayStore, MemoryFlowReplayStore } from "./replay";
+export type { FlowReplayStore } from "./replay";
 export type { FlowLedger, FlowLedgerEvent } from "./ledger";
 export type { FlowApprovalStore } from "./approvals";
 export { flowDefinitionSchema, flowInputsSchema, flowRunResultSchema } from "./schema";

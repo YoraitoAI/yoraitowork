@@ -1,0 +1,62 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+
+import { FinanceFlowsPage } from "../src/react-app/domains/finance-flows/finance-flows-page";
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "https://web.example/" });
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+afterAll(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  GlobalRegistrator.unregister();
+});
+
+describe("finance flows page", () => {
+  test("renders a pending approval and calls the desktop approval bridge", async () => {
+    const calls: string[] = [];
+    let status: "pending" | "approved" = "pending";
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string, ...args: unknown[]) => {
+        calls.push(`${command}:${args.join(",")}`);
+        if (command === "financeFlowList") return [{ id: "revenue-scenario", name: "Revenue scenario", version: 1, pack: "close", frozenHash: "a".repeat(64) }];
+        if (command === "financeFlowRuns") return [];
+        if (command === "financeLocalActor") return { username: "reviewer" };
+        if (command === "financeFlowApprove") { status = "approved"; return { id: args[0], status: "approved" }; }
+        if (command === "financeFlowApprovals") return [{
+          id: "fap_1", runId: "run_1", stepId: "commit", action: "journal.commit",
+          summary: "Commit approved journal", payloadHash: "b".repeat(64), status,
+          proposedAt: "2026-10-31T00:00:00.000Z", approvedBy: status === "approved" ? "reviewer" : undefined,
+        }];
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(<FinanceFlowsPage />);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(container.textContent).toContain("Waiting for approval");
+      expect(container.textContent).toContain("Commit approved journal");
+      const approve = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Approve"));
+      expect(approve).toBeTruthy();
+      await act(async () => {
+        approve?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(calls.some((call) => call.startsWith("financeFlowApprove:fap_1,reviewer"))).toBe(true);
+    } finally {
+      await act(async () => {
+        root.unmount();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      container.remove();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+});
