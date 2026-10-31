@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Status | Core built and tested; no ERP write yet |
-| Scope | Hash-bound approval, four-eyes, journal validation, local commit receipt |
-| Not in scope | QuickBooks/Xero posting, persistence, UI approval card |
+| Scope | Hash-bound approval, four-eyes, journal validation, local commit receipt, fake QuickBooks post/read-back/void |
+| Not in scope | Real QuickBooks sandbox posting, Xero posting, approval persistence, UI approval card |
 
 ## Approval rail
 
@@ -41,8 +41,16 @@ The receipt says `target: "local"` and explicitly notes that ERP posting still r
 - period/date mismatch refused
 - commit receipt carries payload, decision, and journal hashes
 
+## QuickBooks write path
+
+- `finance.quickbooks.journal_post` requires a prior human approval of the exact journal hash.
+- Posts `JournalEntry`, reads it back, compares the total, then marks the approval committed.
+- `finance.quickbooks.journal_void` voids with `Id` + `SyncToken` and returns a receipt.
+- Tested against a fake QuickBooks server, including the posted line shape and void body.
+- Not yet tested against a real QuickBooks sandbox.
+
 ## Next
 
 1. Persist approvals and at least one approver identity.
 2. Add journal proposal UI (preparer vs reviewer).
-3. Add QuickBooks journal-entry write behind propose → approve → post → read-back → receipt.
+3. Test the QuickBooks write path against a sandbox realm.

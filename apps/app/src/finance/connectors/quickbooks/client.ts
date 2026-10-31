@@ -89,12 +89,37 @@ export function quickBooksConfigFromEnv(
   };
 }
 
+export type QuickBooksJournalLine = {
+  accountId: string;
+  amount: number;
+  postingType: "Debit" | "Credit";
+  description?: string;
+};
+
+export type QuickBooksJournalInput = {
+  date: string;
+  memo: string;
+  docNumber?: string;
+  currency?: string;
+  lines: QuickBooksJournalLine[];
+};
+
+export type QuickBooksJournal = {
+  id: string;
+  syncToken: string;
+  totalAmt: number;
+  raw: unknown;
+};
+
 export type QuickBooksClient = {
   getCompany(): Promise<unknown>;
   listInvoices(input?: { since?: string; limit?: number }): Promise<unknown>;
   listExpenses(input?: { since?: string; limit?: number }): Promise<unknown>;
   getBalanceSheet(input?: { asOf?: string }): Promise<unknown>;
   getProfitLoss(input: { start: string; end: string }): Promise<unknown>;
+  createJournalEntry(input: QuickBooksJournalInput): Promise<QuickBooksJournal>;
+  getJournalEntry(id: string): Promise<QuickBooksJournal>;
+  voidJournalEntry(input: { id: string; syncToken: string }): Promise<QuickBooksJournal>;
 };
 
 export function createQuickBooksClient(
@@ -188,6 +213,44 @@ export function createQuickBooksClient(
   const query = async (sql: string, limit: number): Promise<unknown> =>
     request(`/company/${config.realmId}/query`, { query: `${sql} MAXRESULTS ${limit}` });
 
+  const writeJson = async (path: string, body: unknown): Promise<unknown> => {
+    const accessToken = await refresh();
+    const response = await withTimeout(`${apiBase}${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Request-Id": crypto.randomUUID(),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      throw new QuickBooksError(
+        failureForStatus(response.status),
+        `QuickBooks returned HTTP ${response.status}.`,
+        response.status,
+      );
+    }
+    try {
+      return await response.json();
+    } catch {
+      throw new QuickBooksError("bad_response", "QuickBooks returned malformed JSON.");
+    }
+  };
+
+  const journalFrom = (value: unknown): QuickBooksJournal => {
+    const record = value as { JournalEntry?: { Id?: string; SyncToken?: string; TotalAmt?: number } };
+    const entry = record.JournalEntry;
+    if (!entry?.Id) throw new QuickBooksError("bad_response", "QuickBooks returned no journal entry id.");
+    return {
+      id: String(entry.Id),
+      syncToken: String(entry.SyncToken ?? "0"),
+      totalAmt: Number(entry.TotalAmt ?? 0),
+      raw: value,
+    };
+  };
+
   return {
     getCompany: () => request(`/company/${config.realmId}/companyinfo/${config.realmId}`),
     listInvoices: (input = {}) =>
@@ -207,5 +270,32 @@ export function createQuickBooksClient(
         start_date: input.start,
         end_date: input.end,
       }),
+    async createJournalEntry(input) {
+      const body = {
+        TxnDate: input.date,
+        PrivateNote: input.memo,
+        ...(input.docNumber ? { DocNumber: input.docNumber } : {}),
+        ...(input.currency ? { CurrencyRef: { value: input.currency } } : {}),
+        Line: input.lines.map((line) => ({
+          DetailType: "JournalEntryLineDetail",
+          Amount: line.amount,
+          Description: line.description,
+          JournalEntryLineDetail: {
+            PostingType: line.postingType,
+            AccountRef: { value: line.accountId },
+          },
+        })),
+      };
+      return journalFrom(await writeJson(`/company/${config.realmId}/journalentry`, body));
+    },
+    async getJournalEntry(id) {
+      return journalFrom(await request(`/company/${config.realmId}/journalentry/${encodeURIComponent(id)}`));
+    },
+    async voidJournalEntry(input) {
+      return journalFrom(await writeJson(`/company/${config.realmId}/journalentry?operation=void`, {
+        Id: input.id,
+        SyncToken: input.syncToken,
+      }));
+    },
   };
 }

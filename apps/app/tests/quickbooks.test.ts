@@ -83,6 +83,57 @@ describe("QuickBooks read connector", () => {
     await expect(client.getCompany()).rejects.toMatchObject({ code: "rate_limited" });
   });
 
+  test("journal post requires approval, reads back, and voids with a receipt", async () => {
+    const server = await fake();
+    process.env.YORAITO_QB_CLIENT_ID = "client";
+    process.env.YORAITO_QB_CLIENT_SECRET = "secret";
+    process.env.YORAITO_QB_REFRESH_TOKEN = "refresh";
+    try {
+      const journal = {
+        entity: "design partner",
+        period: "2026-09",
+        date: "2026-09-30",
+        currency: "INR",
+        memo: "QBO journal write test",
+        lines: [
+          { account: "1100", debit: 25_000, credit: 0 },
+          { account: "6100", debit: 0, credit: 25_000 },
+        ],
+      };
+      const proposed = (await financeTools.call("finance.journal.propose", { journal, proposedBy: "preparer" })) as {
+        ok: boolean;
+        proposal: { id: string };
+        journal: typeof journal & { totals: unknown };
+      };
+      expect(proposed.ok).toBe(true);
+      await financeTools.call("finance.journal.approve", { proposalId: proposed.proposal.id, approver: "reviewer" });
+      const config = { realmId: "realm-1", apiBaseUrl: `${server.url}/v3`, oauthBaseUrl: `${server.url}/oauth2/v1/tokens/bearer` };
+      const receipt = (await financeTools.call("finance.quickbooks.journal_post", {
+        config,
+        proposalId: proposed.proposal.id,
+        journal: proposed.journal,
+      })) as { status: string; quickbooksId: string; totalAmt: number; readBackTotal: number; receiptHash: string };
+      expect(receipt).toMatchObject({ status: "posted", quickbooksId: "je-1", totalAmt: 25_000, readBackTotal: 25_000 });
+      expect(receipt.receiptHash).toHaveLength(64);
+      expect(server.state.journalRequests).toBe(1);
+      expect(server.state.lastJournalBody.Line).toHaveLength(2);
+      expect(server.state.lastJournalBody.Line[0]).toMatchObject({ Amount: 25_000, JournalEntryLineDetail: { PostingType: "Debit", AccountRef: { value: "1100" } } });
+
+      const voided = (await financeTools.call("finance.quickbooks.journal_void", {
+        config,
+        id: "je-1",
+        syncToken: "1",
+      })) as { status: string; receiptHash: string };
+      expect(voided.status).toBe("voided");
+      expect(voided.receiptHash).toHaveLength(64);
+      expect(server.state.lastVoidBody).toEqual({ Id: "je-1", SyncToken: "1" });
+    } finally {
+      delete process.env.YORAITO_QB_CLIENT_ID;
+      delete process.env.YORAITO_QB_CLIENT_SECRET;
+      delete process.env.YORAITO_QB_REFRESH_TOKEN;
+    }
+  });
+
   test("fails closed when credentials are absent from the environment", async () => {
     const server = await fake();
     await expect(
