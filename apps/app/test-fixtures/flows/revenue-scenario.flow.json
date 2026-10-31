@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "id": "elite-revenue",
-  "name": "Elite Research revenue working",
+  "id": "revenue-scenario",
+  "name": "Revenue working scenario",
   "version": 1,
   "createdAt": "2026-10-31T00:00:00.000Z",
   "pack": "close",
