@@ -1915,11 +1915,23 @@ export function createRuntimeManager({
     if (candidate === packaged) {
       process.env.YORAITO_FINANCE_MCP_RUNTIME = "electron";
       process.env.YORAITO_RECIPE_DIR = process.env.YORAITO_RECIPE_DIR ?? path.join(app.getPath("userData"), "recipes");
+      process.env.YORAITO_FLOW_DIR = process.env.YORAITO_FLOW_DIR ?? path.join(app.getPath("userData"), "finance", "flows");
+      process.env.YORAITO_RUN_DIR = process.env.YORAITO_RUN_DIR ?? path.join(app.getPath("userData"), "finance", "runs");
+      process.env.YORAITO_RUN_STATE_DIR = process.env.YORAITO_RUN_STATE_DIR ?? path.join(app.getPath("userData"), "finance", "run-states");
+      process.env.YORAITO_APPROVAL_DIR = process.env.YORAITO_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "approvals");
+      process.env.YORAITO_JOURNAL_APPROVAL_DIR = process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "journal-approvals");
+      process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "ledger.jsonl");
       delete process.env.YORAITO_FINANCE_MCP_COMMAND;
       return;
     }
     process.env.YORAITO_FINANCE_MCP_RUNTIME = "bun";
     process.env.YORAITO_RECIPE_DIR = process.env.YORAITO_RECIPE_DIR ?? path.join(app.getPath("userData"), "recipes");
+    process.env.YORAITO_FLOW_DIR = process.env.YORAITO_FLOW_DIR ?? path.join(app.getPath("userData"), "finance", "flows");
+    process.env.YORAITO_RUN_DIR = process.env.YORAITO_RUN_DIR ?? path.join(app.getPath("userData"), "finance", "runs");
+    process.env.YORAITO_RUN_STATE_DIR = process.env.YORAITO_RUN_STATE_DIR ?? path.join(app.getPath("userData"), "finance", "run-states");
+    process.env.YORAITO_APPROVAL_DIR = process.env.YORAITO_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "approvals");
+    process.env.YORAITO_JOURNAL_APPROVAL_DIR = process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "journal-approvals");
+    process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "ledger.jsonl");
     if (!process.env.YORAITO_FINANCE_MCP_COMMAND?.trim()) {
       // The managed engine may start with a narrower PATH than the desktop.
       const resolved = spawnSync(process.platform === "win32" ? "where" : "which", ["bun"], { encoding: "utf8" });

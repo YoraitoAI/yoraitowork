@@ -1,10 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { join } from "node:path";
 import { z } from "zod";
 
 import { createFinanceToolRegistry } from "../tools";
 import { MemoryRecipeStore } from "../recipes/memory-store";
 import { FileRecipeStore } from "../recipes/file-store";
+import { FileFlowApprovalStore, FileFlowLedger, FileFlowRunStateStore, FileFlowRunStore, FileFlowStore } from "../flows";
+import { FileApprovalStore } from "../approvals/file-store";
 
 const SERVER = { name: "yoraito-finance", version: "0.1.0" } as const;
 
@@ -15,10 +18,22 @@ const SERVER = { name: "yoraito-finance", version: "0.1.0" } as const;
 export function createFinanceMcpServer(): McpServer {
   const server = new McpServer(SERVER);
   const recipeDir = process.env.YORAITO_RECIPE_DIR?.trim();
+  const flowDir = process.env.YORAITO_FLOW_DIR?.trim();
+  const runDir = process.env.YORAITO_RUN_DIR?.trim();
+  const stateDir = process.env.YORAITO_RUN_STATE_DIR?.trim();
+  const approvalDir = process.env.YORAITO_APPROVAL_DIR?.trim();
+  const journalApprovalDir = process.env.YORAITO_JOURNAL_APPROVAL_DIR?.trim();
+  const ledgerPath = process.env.YORAITO_LEDGER_PATH?.trim();
   const financeTools = createFinanceToolRegistry({
     recipeStore: recipeDir ? new FileRecipeStore(recipeDir) : new MemoryRecipeStore(),
+    flowStore: flowDir ? new FileFlowStore(flowDir) : undefined,
+    flowRunStore: runDir ? new FileFlowRunStore(runDir) : undefined,
+    flowRunStateStore: stateDir ? new FileFlowRunStateStore(stateDir) : undefined,
+    flowApprovalStore: approvalDir ? new FileFlowApprovalStore(approvalDir) : undefined,
+    journalApprovalStore: journalApprovalDir ? new FileApprovalStore(journalApprovalDir) : undefined,
+    flowLedger: ledgerPath ? new FileFlowLedger(ledgerPath) : undefined,
   });
-  for (const descriptor of financeTools.list()) {
+  for (const descriptor of financeTools.modelFacingTools()) {
     const tool = financeTools.get(descriptor.name);
     if (!tool) continue;
     const inputSchema = tool.inputSchema instanceof z.ZodObject ? tool.inputSchema.shape : {};

@@ -199,6 +199,8 @@ export type SessionPageSidebarProps = {
   automationsActive?: boolean;
   automationsNeedAttention?: boolean;
   onOpenAutomations?: () => void;
+  flowsActive?: boolean;
+  onOpenFlows?: () => void;
   calendarActive?: boolean;
   onOpenCalendar?: () => void;
   dashboardActive?: boolean;
@@ -1479,6 +1481,8 @@ export function SessionPage(props: SessionPageProps) {
           automationsActive={props.sidebar.automationsActive}
           automationsNeedAttention={props.sidebar.automationsNeedAttention}
           onOpenAutomations={props.sidebar.onOpenAutomations}
+          flowsActive={props.sidebar.flowsActive}
+          onOpenFlows={props.sidebar.onOpenFlows}
           calendarActive={props.sidebar.calendarActive}
           onOpenCalendar={props.sidebar.onOpenCalendar}
           dashboardActive={props.sidebar.dashboardActive}

@@ -431,6 +431,14 @@ export type DesktopCommandMap = {
   __stopSpeechDictation: { args: [requestId: string]; result: boolean };
   __abortSpeechDictation: { args: [requestId: string]; result: boolean };
   // Workspace state
+  // Finance flows (Yoraito)
+  financeFlowList: { args: []; result: unknown[] };
+  financeFlowRuns: { args: [flowId?: string]; result: unknown[] };
+  financeFlowApprovals: { args: [runId?: string]; result: unknown[] };
+  financeFlowApprove: { args: [approvalId: string, approver: string]; result: unknown };
+  financeFlowResume: { args: [runId: string, approvalId: string]; result: unknown };
+  financeLocalActor: { args: []; result: { username: string } };
+
   workspaceBootstrap: { args: []; result: WorkspaceList };
   workspaceSetSelected: { args: [workspaceId: string]; result: WorkspaceList };
   workspaceSetRuntimeActive: { args: [workspaceId: string | null]; result: WorkspaceList };

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "elite-revenue",
+  "name": "Elite Research revenue working",
+  "version": 1,
+  "createdAt": "2026-10-31T00:00:00.000Z",
+  "pack": "close",
+  "inputSlots": [
+    { "name": "orders", "label": "Orders export", "required": true, "shape": ["Order ID", "Paid At", "Payment Method", "Subtotal", "Delivery Status"] },
+    { "name": "outputPath", "label": "Workbook output path", "required": true }
+  ],
+  "steps": [
+    { "id": "read", "op": "table.read", "input": { "content": "{{inputs.orders}}", "headerRow": 3 } },
+    { "id": "mapped", "op": "table.map", "needs": ["read"], "input": { "table": "{{steps.read}}", "mapping": { "Order ID": "order_id", "Paid At": "paid_at", "Payment Method": "method", "Subtotal": "subtotal", "Delivery Status": "status" } } },
+    { "id": "deduped", "op": "table.dedupe", "needs": ["mapped"], "input": { "table": "{{steps.mapped}}", "key": "order_id" } },
+    { "id": "grouped", "op": "table.group", "needs": ["deduped"], "input": { "table": "{{steps.deduped.table}}", "by": ["method"], "aggregates": [{ "column": "subtotal", "op": "sum", "as": "revenue" }] } },
+    { "id": "total", "op": "table.group", "needs": ["grouped"], "input": { "table": "{{steps.grouped}}", "by": [], "aggregates": [{ "column": "revenue", "op": "sum", "as": "revenue" }] } },
+    { "id": "check", "op": "check.equals", "needs": ["total"], "input": { "label": "revenue total", "actual": "{{steps.total.rows.0.revenue}}", "expected": 300 } },
+    { "id": "sheet", "op": "table.to_rows", "needs": ["grouped"], "input": { "table": "{{steps.grouped}}" } },
+    { "id": "workbook", "op": "workbook.write", "needs": ["sheet"], "input": { "path": "{{inputs.outputPath}}", "sheets": [{ "name": "Revenue", "header": true, "rows": "{{steps.sheet.rows}}" }] } }
+  ],
+  "outputs": [
+    { "name": "workbook", "from": "steps.workbook" },
+    { "name": "revenue", "from": "steps.grouped" }
+  ]
+}

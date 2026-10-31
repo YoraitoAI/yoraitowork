@@ -6,7 +6,9 @@ import { normalizedJournalSchema } from "../journal/schema";
 import { journalApprovalStore } from "../journal/store";
 import { quickBooksConnectionSchema } from "./schemas";
 import { defineFinanceTool } from "./registry";
+import type { ApprovalStoreLike } from "../approvals";
 
+export function createQuickBooksJournalTools(store: ApprovalStoreLike = journalApprovalStore) {
 const postJournalTool = defineFinanceTool({
   name: "finance.quickbooks.journal_post",
   title: "Post an approved journal to QuickBooks",
@@ -31,7 +33,7 @@ const postJournalTool = defineFinanceTool({
     status: z.literal("posted"),
   }),
   async run(input) {
-    await journalApprovalStore.verify(input.proposalId, { journal: input.journal });
+    await store.verify(input.proposalId, { journal: input.journal });
     const client = createQuickBooksClient(quickBooksConfigFromEnv(input.config));
     const journalHash = await sha256(input.journal);
     const posted = await client.createJournalEntry({
@@ -50,7 +52,7 @@ const postJournalTool = defineFinanceTool({
     if (Math.abs(readBack.totalAmt - input.journal.totals.debit) > 0.01) {
       throw new Error(`QuickBooks read-back total ${readBack.totalAmt} does not match approved total ${input.journal.totals.debit}.`);
     }
-    const committed = journalApprovalStore.markCommitted(input.proposalId);
+    const committed = await store.markCommitted(input.proposalId);
     return {
       target: "quickbooks",
       proposalId: input.proposalId,
@@ -104,4 +106,7 @@ const voidJournalTool = defineFinanceTool({
   },
 });
 
-export const quickBooksJournalTools = [postJournalTool, voidJournalTool];
+return [postJournalTool, voidJournalTool];
+}
+
+export const quickBooksJournalTools = createQuickBooksJournalTools();

@@ -108,13 +108,25 @@ function byteStream(data: Uint8Array): ReadableStream<BufferSource> {
 }
 
 async function inflateRaw(data: Uint8Array, limit: number, label: string): Promise<Uint8Array> {
-  const stream = byteStream(data).pipeThrough(new DecompressionStream("deflate-raw"));
-  return await readStreamBounded(stream, limit, label);
+  if (typeof DecompressionStream === "function") {
+    const stream = byteStream(data).pipeThrough(new DecompressionStream("deflate-raw"));
+    return await readStreamBounded(stream, limit, label);
+  }
+  const nodeZlib = "node:zlib";
+  const { inflateRawSync } = await import(nodeZlib) as { inflateRawSync(data: Uint8Array): Uint8Array };
+  const inflated = new Uint8Array(inflateRawSync(data));
+  if (inflated.byteLength > limit) throw new Error(`${label} exceeds the uncompressed limit.`);
+  return inflated;
 }
 
 async function deflateRaw(data: Uint8Array): Promise<Uint8Array> {
-  const stream = byteStream(data).pipeThrough(new CompressionStream("deflate-raw"));
-  return await readStreamBounded(stream, MAX_ENTRY_UNCOMPRESSED_BYTES + 1024, "(deflate)");
+  if (typeof CompressionStream === "function") {
+    const stream = byteStream(data).pipeThrough(new CompressionStream("deflate-raw"));
+    return await readStreamBounded(stream, MAX_ENTRY_UNCOMPRESSED_BYTES + 1024, "(deflate)");
+  }
+  const nodeZlib = "node:zlib";
+  const { deflateRawSync } = await import(nodeZlib) as { deflateRawSync(data: Uint8Array): Uint8Array };
+  return new Uint8Array(deflateRawSync(data));
 }
 
 function findEndOfCentralDirectory(bytes: Uint8Array): number {

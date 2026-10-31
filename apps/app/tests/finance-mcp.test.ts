@@ -25,14 +25,15 @@ async function connect() {
 }
 
 describe("finance MCP server", () => {
-  test("lists the same 34 finance tools", async () => {
+  test("lists the model-facing finance tools", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(34);
+    expect(tools).toHaveLength(45);
     const names = tools.map((tool) => tool.name);
     expect(names).toContain("finance_analysis_working_capital");
     expect(names).toContain("finance_quickbooks_profit_loss");
     expect(names).toContain("finance_statement_parse");
+    expect(names).toContain("finance_flow_run");
     expect(names.every((name) => /^[A-Za-z0-9_-]+$/.test(name))).toBe(true);
     expect(tools.every((tool) => tool.inputSchema.type === "object")).toBe(true);
   });
@@ -80,6 +81,30 @@ describe("finance MCP server", () => {
     expect(run.hash).toHaveLength(64);
   });
 
+
+  test("runs a flow through the model-facing MCP surface", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "finance_flow_run",
+      arguments: {
+        flow: {
+          schemaVersion: 1,
+          id: "mcp-smoke",
+          name: "MCP smoke",
+          version: 1,
+          createdAt: "2026-10-31T00:00:00.000Z",
+          inputSlots: [{ name: "content", label: "CSV", required: true }],
+          steps: [{ id: "read", op: "table.read", input: { content: "{{inputs.content}}" } }],
+        },
+        inputs: { content: "order_id,amount\n1,100" },
+      },
+    });
+    const text = result.content[0];
+    const run = JSON.parse(text && text.type === "text" ? text.text : "{}") as { status: string; manifest: { steps: unknown[] } };
+    expect(run.status).toBe("ok");
+    expect(run.manifest.steps).toHaveLength(1);
+  });
+
   test("returns a tool error without killing the server", async () => {
     const client = await connect();
     const result = await client.callTool({
@@ -88,6 +113,6 @@ describe("finance MCP server", () => {
     });
     expect(result.isError).toBe(true);
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(34);
+    expect(tools).toHaveLength(45);
   });
 });

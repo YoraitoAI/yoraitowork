@@ -1,0 +1,430 @@
+import { canonicalJson, sha256 } from "../hash";
+import type { FinanceTool } from "../tools/registry";
+import {
+  flowDefinitionSchema,
+  type FlowDefinition,
+  type FlowInputs,
+  type FlowApproval,
+  type FlowRunManifest,
+  type FlowRunResult,
+  type FlowRunState,
+  type FlowStep,
+  type FlowStepReceipt,
+} from "./schema";
+import type { FlowApprovalStore } from "./approvals";
+import type { FlowLedger } from "./ledger";
+import type { FlowRunStateStore, FlowRunStore } from "./store";
+
+type ToolLookup = {
+  get(name: string): Pick<FinanceTool, "sideEffect"> | undefined;
+  call(name: string, input: unknown): Promise<unknown>;
+};
+
+function getPath(value: unknown, path: string): unknown {
+  return path.split(".").reduce<unknown>((current, key) => {
+    if (typeof current !== "object" || current === null) return undefined;
+    return (current as Record<string, unknown>)[key];
+  }, value);
+}
+
+function resolveString(template: string, inputs: FlowInputs, steps: Map<string, unknown>): unknown {
+  const exact = /^\{\{([^}]+)\}\}$/.exec(template);
+  if (exact) {
+    const ref = exact[1]!.trim();
+    const stepRef = ref.startsWith("steps.") ? ref.slice("steps.".length) : ref;
+    const inputRef = stepRef.startsWith("inputs.") ? stepRef.slice("inputs.".length) : stepRef;
+    if (steps.has(stepRef)) return steps.get(stepRef);
+    const [head, ...rest] = inputRef.split(".");
+    if (head && head !== "__shape" && head in inputs) {
+      return rest.length === 0 ? inputs[head] : getPath(inputs[head], rest.join("."));
+    }
+    if (head && steps.has(head)) return getPath(steps.get(head), rest.join("."));
+    return undefined;
+  }
+  return template.replace(/\{\{([^}]+)\}\}/g, (_match, raw: string) => {
+    const original = raw.trim();
+    const stepRef = original.startsWith("steps.") ? original.slice("steps.".length) : original;
+    const ref = stepRef.startsWith("inputs.") ? stepRef.slice("inputs.".length) : stepRef;
+    const [head, ...rest] = ref.split(".");
+    const fromInput = head && head in inputs ? (rest.length ? getPath(inputs[head], rest.join(".")) : inputs[head]) : undefined;
+    const fromStep = head && steps.has(head) ? (rest.length ? getPath(steps.get(head), rest.join(".")) : steps.get(head)) : undefined;
+    const value = fromInput ?? fromStep;
+    return value === undefined || value === null ? "" : typeof value === "object" ? canonicalJson(value) : String(value);
+  });
+}
+
+function resolveValue(value: unknown, inputs: FlowInputs, steps: Map<string, unknown>): unknown {
+  if (typeof value === "string") return resolveString(value, inputs, steps);
+  if (Array.isArray(value)) return value.map((entry) => resolveValue(entry, inputs, steps));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, resolveValue(entry, inputs, steps)]));
+  }
+  return value;
+}
+
+function stepRefs(value: unknown): string[] {
+  const refs: string[] = [];
+  const visit = (entry: unknown) => {
+    if (typeof entry === "string") {
+      for (const match of entry.matchAll(/\{\{([^}]+)\}\}/g)) refs.push(match[1]!.trim());
+    } else if (Array.isArray(entry)) entry.forEach(visit);
+    else if (entry && typeof entry === "object") Object.values(entry).forEach(visit);
+  };
+  visit(value);
+  return refs;
+}
+
+export async function hashFlow(flow: FlowDefinition): Promise<string> {
+  const { frozenHash: _ignored, ...body } = flow;
+  return sha256(body);
+}
+
+export function topologicalOrder(steps: FlowStep[]): { order: string[]; errors: string[] } {
+  const ids = new Set(steps.map((step) => step.id));
+  const errors: string[] = [];
+  const dependencies = new Map<string, string[]>();
+  for (const step of steps) {
+    for (const need of step.needs ?? []) {
+      if (!ids.has(need)) errors.push(`${step.id}: unknown dependency: ${need}`);
+      if (need === step.id) errors.push(`${step.id}: cannot depend on itself`);
+    }
+    dependencies.set(step.id, [...(step.needs ?? [])]);
+  }
+  const order: string[] = [];
+  const remaining = new Set(ids);
+  while (remaining.size) {
+    const ready = steps.filter((step) => remaining.has(step.id) && dependencies.get(step.id)!.every((need) => !remaining.has(need)));
+    if (!ready.length) {
+      errors.push(`Cycle detected among: ${[...remaining].join(", ")}`);
+      break;
+    }
+    for (const step of ready) {
+      order.push(step.id);
+      remaining.delete(step.id);
+    }
+  }
+  return { order, errors };
+}
+
+export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLookup, "get">): string[] {
+  const parsed = flowDefinitionSchema.safeParse(flow);
+  if (!parsed.success) return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+  const errors: string[] = [];
+  const known = new Set(parsed.data.inputSlots.map((slot) => slot.name));
+  const seen = new Set<string>();
+  for (const step of parsed.data.steps) {
+    if (seen.has(step.id)) errors.push(`Duplicate step id: ${step.id}`);
+    seen.add(step.id);
+    const tool = tools.get(step.op);
+    if (!tool) errors.push(`Unknown operation: ${step.op}`);
+    if (tool?.sideEffect === "write" && !step.approval) errors.push(`${step.id}: write operations require an approval gate`);
+  }
+  const topology = topologicalOrder(parsed.data.steps as FlowStep[]);
+  errors.push(...topology.errors);
+  const orderIndex = new Map(topology.order.map((id, index) => [id, index]));
+  for (const step of parsed.data.steps) {
+    for (const ref of stepRefs(step.input)) {
+      const stepRef = ref.startsWith("steps.") ? ref.slice("steps.".length) : ref;
+      const normalized = stepRef.startsWith("inputs.") ? stepRef.slice("inputs.".length) : stepRef;
+      const [head] = normalized.split(".");
+      if (!head || head === "__shape") continue;
+      if (known.has(head)) continue;
+      if (!seen.has(head)) {
+        errors.push(`${step.id}: unknown input or step: ${ref}`);
+        continue;
+      }
+      if ((orderIndex.get(head) ?? -1) >= (orderIndex.get(step.id) ?? -1)) {
+        errors.push(`${step.id}: reference must resolve to an earlier step: ${ref}`);
+      }
+    }
+  }
+  for (const output of parsed.data.outputs ?? []) {
+    const [head, ...rest] = output.from.split(".");
+    if (!head || head !== "steps" || !rest[0] || !seen.has(rest[0])) {
+      errors.push(`output ${output.name}: from must reference a step, got ${output.from}`);
+    }
+  }
+  return errors;
+}
+
+function requiredInputs(flow: FlowDefinition, inputs: FlowInputs): string[] {
+  return flow.inputSlots
+    .filter((slot) => slot.required !== false)
+    .filter((slot) => {
+      const value = inputs[slot.name];
+      return value === undefined || value === null || value === "";
+    })
+    .map((slot) => slot.name);
+}
+
+function shapeDrift(flow: FlowDefinition, inputs: FlowInputs): { expected: string[]; actual: string[]; slot: string } | null {
+  const shapes = inputs.__shape;
+  if (!shapes || typeof shapes !== "object" || Array.isArray(shapes)) return null;
+  for (const slot of flow.inputSlots) {
+    if (!slot.shape?.length) continue;
+    const actual = (shapes as Record<string, string[]>)[slot.name];
+    if (!actual) continue;
+    const expected = [...slot.shape].sort();
+    const normalized = [...actual].sort();
+    if (canonicalJson(expected) !== canonicalJson(normalized)) {
+      return { slot: slot.name, expected, actual: normalized };
+    }
+  }
+  return null;
+}
+
+function outputValue(flow: FlowDefinition, steps: Map<string, unknown>): Record<string, unknown> {
+  if (!flow.outputs?.length) return Object.fromEntries(steps);
+  return Object.fromEntries(flow.outputs.map((output) => {
+    const [, stepId, ...rest] = output.from.split(".");
+    return [output.name, rest.length ? getPath(steps.get(stepId ?? ""), rest.join(".")) : steps.get(stepId ?? "")];
+  }));
+}
+
+export async function runFlow(
+  flow: FlowDefinition,
+  inputs: FlowInputs,
+  options: {
+    tools: ToolLookup;
+    runStore?: FlowRunStore;
+    stateStore?: FlowRunStateStore;
+    approvals?: FlowApprovalStore;
+    ledger?: FlowLedger;
+    now?: () => Date;
+    randomId?: () => string;
+    resume?: { state: FlowRunState; approval: FlowApproval };
+  },
+): Promise<FlowRunResult> {
+  const now = options.now ?? (() => new Date());
+  const flowHash = await hashFlow(flow);
+
+  if (flow.frozenHash && flow.frozenHash !== flowHash) {
+    return {
+      status: "paused",
+      manifest: null,
+      paused: {
+        reason: "frozen_hash_mismatch",
+        message: "The flow changed after it was frozen. Review the new version before running.",
+      },
+    };
+  }
+
+  const validation = validateFlowDefinition(flow, options.tools);
+  if (validation.length) return { status: "failed", manifest: null, error: validation.join("\n") };
+
+  let state: FlowRunState;
+  let steps: Map<string, unknown>;
+  let receipts: FlowStepReceipt[];
+  let startIndex: number;
+  let approvedStep: { stepId: string; approvalId: string; payloadHash: string } | null = null;
+
+  if (options.resume) {
+    state = structuredClone(options.resume.state);
+    if (state.flowHash !== flowHash || state.flow.id !== flow.id || state.flow.version !== flow.version) {
+      return { status: "failed", manifest: null, error: "The flow changed after this run was paused." };
+    }
+    if (!state.pending) return { status: "failed", manifest: null, error: "The paused run has no pending approval." };
+    const approval = options.resume.approval;
+    if (approval.status !== "approved" || approval.id !== state.pending.approvalId || approval.runId !== state.runId) {
+      return { status: "failed", manifest: null, error: "The approval does not match this paused run." };
+    }
+    if (approval.payloadHash !== state.pending.payloadHash) {
+      return { status: "failed", manifest: null, error: "The approved payload does not match the paused step." };
+    }
+    steps = new Map(Object.entries(state.steps));
+    receipts = [...state.receipts];
+    startIndex = state.nextIndex;
+    state.order = state.order ?? topologicalOrder(state.flow.steps as FlowStep[]).order;
+    approvedStep = { ...state.pending };
+  } else {
+    const missing = requiredInputs(flow, inputs);
+    if (missing.length) {
+      return {
+        status: "paused",
+        manifest: null,
+        paused: { reason: "missing_input", message: `Missing required input: ${missing.join(", ")}.` },
+      };
+    }
+    const drift = shapeDrift(flow, inputs);
+    if (drift) {
+      return {
+        status: "paused",
+        manifest: null,
+        paused: {
+          reason: "shape_drift",
+          message: `Input shape changed for ${drift.slot}. Confirm the new mapping before running.`,
+          expected: drift.expected,
+          actual: drift.actual,
+        },
+      };
+    }
+    const inputShape = Object.fromEntries(flow.inputSlots.map((slot) => {
+      const actual = inputs.__shape;
+      const shape = actual && typeof actual === "object" && !Array.isArray(actual)
+        ? (actual as Record<string, string[]>)[slot.name] ?? slot.shape ?? []
+        : slot.shape ?? [];
+      return [slot.name, shape];
+    }));
+    const topology = topologicalOrder(flow.steps as FlowStep[]);
+    if (topology.errors.length) return { status: "failed", manifest: null, error: topology.errors.join("\n") };
+    state = {
+      schemaVersion: 1,
+      runId: `run_${options.randomId?.() ?? crypto.randomUUID()}`,
+      flow,
+      inputs,
+      flowHash,
+      inputHash: await sha256({ inputs, shape: inputShape }),
+      inputShape,
+      startedAt: now().toISOString(),
+      order: topology.order,
+      nextIndex: 0,
+      steps: {},
+      receipts: [],
+    };
+    steps = new Map();
+    receipts = [];
+    startIndex = 0;
+  }
+
+  if (options.resume) {
+    await options.ledger?.append({ runId: state.runId, type: "run.resumed", data: { approvalId: options.resume.approval.id } });
+  } else {
+    await options.ledger?.append({ runId: state.runId, type: "run.started", data: { flowId: flow.id, flowVersion: flow.version, flowHash: state.flowHash, inputHash: state.inputHash } });
+  }
+  const order = state.order ?? topologicalOrder(flow.steps as FlowStep[]).order;
+  for (let index = startIndex; index < order.length; index += 1) {
+    const step = flow.steps.find((candidate) => candidate.id === order[index]) as FlowStep | undefined;
+    if (!step) return { status: "failed", manifest: null, error: `Flow step disappeared: ${order[index]}` };
+    const tool = options.tools.get(step.op);
+    if (!tool) {
+      return { status: "failed", manifest: null, error: `Unknown operation: ${step.op}` };
+    }
+    const stepStartedAt = now().toISOString();
+    const input = resolveValue(step.input, inputs, steps);
+    const stepInputHash = await sha256(input);
+
+    if (step.approval || tool.sideEffect === "write") {
+      if (approvedStep?.stepId !== step.id) {
+        if (!options.approvals) {
+          return { status: "failed", manifest: null, error: `${step.id}: approval store is unavailable` };
+        }
+        const approval = await options.approvals.create({
+          runId: state.runId,
+          stepId: step.id,
+          action: step.approval?.action ?? step.op,
+          summary: step.approval?.summary ?? `${step.id} requires approval before it can run.`,
+          payload: (input && typeof input === "object" && !Array.isArray(input) ? input : { value: input }) as Record<string, unknown>,
+          proposedBy: "agent",
+        });
+        state.nextIndex = index;
+        state.steps = Object.fromEntries(steps);
+        state.receipts = receipts;
+        state.pending = { stepId: step.id, approvalId: approval.id, payloadHash: approval.payloadHash };
+        await options.stateStore?.save(state);
+        await options.ledger?.append({ runId: state.runId, type: "run.paused", data: { stepId: step.id, approvalId: approval.id, payloadHash: approval.payloadHash } });
+        return {
+          status: "paused",
+          manifest: null,
+          paused: {
+            reason: "approval_required",
+            message: approval.summary,
+            stepId: step.id,
+            runId: state.runId,
+            approvalId: approval.id,
+          },
+        };
+      }
+      if (approvedStep.payloadHash !== stepInputHash) {
+        return { status: "failed", manifest: null, error: `${step.id}: approved payload changed before execution` };
+      }
+    }
+
+    try {
+      const output = await options.tools.call(step.op, input);
+      const outputHash = await sha256(output);
+      steps.set(step.id, output);
+      receipts.push({
+        stepId: step.id,
+        op: step.op,
+        mode: "executed",
+        inputHash: stepInputHash,
+        outputHash,
+        output,
+        startedAt: stepStartedAt,
+        finishedAt: now().toISOString(),
+      });
+      approvedStep = null;
+      state.nextIndex = index + 1;
+      state.steps = Object.fromEntries(steps);
+      state.receipts = receipts;
+      delete state.pending;
+      await options.stateStore?.save(state);
+      await options.ledger?.append({ runId: state.runId, type: "step.completed", data: { stepId: step.id, op: step.op, inputHash: stepInputHash, outputHash } });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const manifest = await buildManifest({
+        runId: state.runId, flow, flowHash: state.flowHash, inputHash: state.inputHash, inputShape: state.inputShape, steps, receipts, startedAt: state.startedAt, now,
+      });
+      await options.runStore?.save(manifest);
+      await options.stateStore?.delete(state.runId);
+      await options.ledger?.append({ runId: state.runId, type: "run.failed", data: { stepId: step.id, error: message, runHash: manifest.runHash } });
+      return { status: "failed", manifest, error: `${step.id}: ${message}` };
+    }
+  }
+
+  const manifest = await buildManifest({
+    runId: state.runId, flow, flowHash: state.flowHash, inputHash: state.inputHash, inputShape: state.inputShape, steps, receipts, startedAt: state.startedAt, now,
+  });
+  await options.runStore?.save(manifest);
+  await options.stateStore?.delete(state.runId);
+  await options.ledger?.append({ runId: state.runId, type: "run.completed", data: { runHash: manifest.runHash, flowHash: manifest.flowHash } });
+  return { status: "ok", manifest };
+}
+
+export async function resumeFlow(
+  state: FlowRunState,
+  approvalId: string,
+  options: {
+    tools: ToolLookup;
+    runStore?: FlowRunStore;
+    stateStore?: FlowRunStateStore;
+    approvals?: FlowApprovalStore;
+    ledger?: FlowLedger;
+    now?: () => Date;
+    randomId?: () => string;
+  },
+): Promise<FlowRunResult> {
+  if (!options.approvals) return { status: "failed", manifest: null, error: "Approval store is unavailable." };
+  const approval = await options.approvals.get(approvalId);
+  if (!approval) return { status: "failed", manifest: null, error: `Unknown approval: ${approvalId}` };
+  if (approval.status !== "approved") return { status: "paused", manifest: null, paused: { reason: "approval_required", message: "The approval is not approved.", approvalId } };
+  return runFlow(state.flow, state.inputs, { ...options, resume: { state, approval } });
+}
+
+async function buildManifest(input: {
+  runId: string;
+  flow: FlowDefinition;
+  flowHash: string;
+  inputHash: string;
+  inputShape: Record<string, string[]>;
+  steps: Map<string, unknown>;
+  receipts: FlowStepReceipt[];
+  startedAt: string;
+  now: () => Date;
+}): Promise<FlowRunManifest> {
+  const finishedAt = input.now().toISOString();
+  const base = {
+    schemaVersion: 1 as const,
+    runId: input.runId,
+    flowId: input.flow.id,
+    flowVersion: input.flow.version,
+    flowHash: input.flowHash,
+    inputHash: input.inputHash,
+    inputShape: input.inputShape,
+    steps: input.receipts,
+    outputs: outputValue(input.flow, input.steps),
+    startedAt: input.startedAt,
+    finishedAt,
+  };
+  return { ...base, runHash: await sha256(base) };
+}

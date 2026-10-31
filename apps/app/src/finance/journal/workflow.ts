@@ -1,4 +1,4 @@
-import type { ApprovalStore } from "../approvals";
+import type { ApprovalStoreLike } from "../approvals";
 import { sha256 } from "../hash";
 import type { JournalInput, NormalizedJournal } from "./types";
 import { validateJournal } from "./validate";
@@ -20,7 +20,7 @@ export type JournalCommitReceipt = {
 };
 
 export async function proposeJournal(
-  store: ApprovalStore,
+  store: ApprovalStoreLike,
   input: JournalInput,
   proposedBy: string,
 ): Promise<JournalProposalResult> {
@@ -36,18 +36,18 @@ export async function proposeJournal(
   return { ok: true, journal: validation.journal, proposalId: proposal.id, payloadHash: proposal.payloadHash };
 }
 
-export async function approveJournal(store: ApprovalStore, proposalId: string, approver: string) {
+export async function approveJournal(store: ApprovalStoreLike, proposalId: string, approver: string) {
   return store.approve(proposalId, approver);
 }
 
 /** Local commit only. No ERP write until the connector write path is approved. */
 export async function commitJournal(
-  store: ApprovalStore,
+  store: ApprovalStoreLike,
   proposalId: string,
   journal: NormalizedJournal,
 ): Promise<JournalCommitReceipt> {
-  const proposal = await store.verify(proposalId, { journal });
-  const committed = store.markCommitted(proposalId);
+  await store.verify(proposalId, { journal });
+  const committed = await store.markCommitted(proposalId);
   return {
     proposalId,
     payloadHash: committed.payloadHash,

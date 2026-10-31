@@ -99,6 +99,14 @@ import { createKeepAwake } from "./keep-awake.mjs";
 import { attachFloatingViewWindow, floatingViewWindowOptions } from "./floating-view-window.mjs";
 import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.mjs";
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
+import {
+  financeFlowApprovals,
+  financeFlowApprove,
+  financeFlowList,
+  financeFlowResume,
+  financeFlowRuns,
+  financeLocalActor,
+} from "./finance-workbench.mjs";
 import { createWindowStateStore } from "./window-state.mjs";
 
 // Startup milestones (epoch ms) for the renderer's one-per-launch startup
@@ -1950,6 +1958,12 @@ const desktopCommandHandlers = {
   "__startSpeechDictation": async (event, requestId, language) => speechDictation.start(event, mainWindow, requestId, language),
   "__stopSpeechDictation": async (event, requestId) => speechDictation.stop(event, requestId),
   "__abortSpeechDictation": async (event, requestId) => speechDictation.abort(event, requestId),
+  "financeFlowList": async () => financeFlowList(),
+  "financeFlowRuns": async (_event, flowId) => financeFlowRuns(flowId),
+  "financeFlowApprovals": async (_event, runId) => financeFlowApprovals(runId),
+  "financeFlowApprove": async (_event, approvalId, approver) => financeFlowApprove(approvalId, approver),
+  "financeFlowResume": async (_event, runId, approvalId) => financeFlowResume(runId, approvalId),
+  "financeLocalActor": async () => financeLocalActor(),
   "workspaceBootstrap": async (event, ...args) => {
       return workspaceStore.readWorkspaceState();
   },

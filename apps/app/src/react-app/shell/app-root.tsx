@@ -536,6 +536,7 @@ export function AppRoot() {
                   </DevProfiler>
                 }
               />
+              <Route path="/flows" element={<DevProfiler id="FlowsRoute"><SessionRoute /></DevProfiler>} />
               <Route path="/calendar" element={<DevProfiler id="CalendarRoute"><SessionRoute /></DevProfiler>} />
               <Route path="/activity" element={<DevProfiler id="ActivityRoute"><SessionRoute /></DevProfiler>} />
               <Route path="/apps" element={<DevProfiler id="AppsRoute"><SessionRoute /></DevProfiler>} />

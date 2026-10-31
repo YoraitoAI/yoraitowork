@@ -35,6 +35,7 @@ import {
   SquarePen,
   Tag,
   Undo2,
+  Workflow,
   X,
 } from "lucide-react";
 import { LazyMotion, MotionContext, Reorder, domMax, m, useDragControls } from "motion/react";
@@ -760,6 +761,8 @@ export type AppSidebarProps = {
   automationsActive?: boolean;
   automationsNeedAttention?: boolean;
   onOpenAutomations?: () => void;
+  flowsActive?: boolean;
+  onOpenFlows?: () => void;
   calendarActive?: boolean;
   onOpenCalendar?: () => void;
   dashboardActive?: boolean;
@@ -970,6 +973,14 @@ export function AppSidebar(props: AppSidebarProps) {
                   </span>
                 )}
                 onSelect={props.onOpenAutomations}
+              />
+            ) : null}
+            {props.onOpenFlows ? (
+              <SidebarDestination
+                active={props.flowsActive === true}
+                icon={Workflow}
+                label="Flows"
+                onSelect={props.onOpenFlows}
               />
             ) : null}
             {props.onOpenCalendar ? (
