@@ -4,7 +4,7 @@ import { createFinanceToolRegistry } from "../src/finance/tools";
 import { hashFlow, runFlow, validateFlowDefinition, type FlowDefinition } from "../src/finance/flows";
 
 const orders = [
-  "Elite Research",
+  "Acme Research",
   "February 2026",
   "",
   "Order ID,Paid At,Payment Method,Subtotal,Delivery Status",
@@ -114,15 +114,15 @@ describe("flow persistence", () => {
 describe("Elite revenue flow fixture", () => {
   test("runs the checked-in flow and produces a workbook", async () => {
     const { readFileSync } = await import("node:fs");
-    const definition = JSON.parse(readFileSync(join(import.meta.dir, "../test-fixtures/flows/elite-revenue.flow.json"), "utf8")) as FlowDefinition;
+    const definition = JSON.parse(readFileSync(join(import.meta.dir, "../test-fixtures/flows/revenue-scenario.flow.json"), "utf8")) as FlowDefinition;
     const dir = mkdtempSync(join(tmpdir(), "yoraito-elite-flow-"));
     try {
       const registry = createFinanceToolRegistry();
       const frozen = { ...definition, frozenHash: await hashFlow(definition) };
-      const result = await runFlow(frozen, { orders, outputPath: join(dir, "elite-revenue.xlsx") }, { tools: registry, randomId: () => "elite" });
+      const result = await runFlow(frozen, { orders, outputPath: join(dir, "revenue-scenario.xlsx") }, { tools: registry, randomId: () => "revenue" });
       expect(result.status).toBe("ok");
-      expect(result.manifest?.outputs.workbook).toMatchObject({ path: join(dir, "elite-revenue.xlsx") });
-      expect(readFileSync(join(dir, "elite-revenue.xlsx")).byteLength).toBeGreaterThan(0);
+      expect(result.manifest?.outputs.workbook).toMatchObject({ path: join(dir, "revenue-scenario.xlsx") });
+      expect(readFileSync(join(dir, "revenue-scenario.xlsx")).byteLength).toBeGreaterThan(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

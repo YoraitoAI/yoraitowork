@@ -8,7 +8,7 @@ import { artifactWriteTool, checkEqualsTool, tableDedupeTool, tableGroupTool, ta
 describe("generic finance operations", () => {
   test("reads a CSV with a title/blank/header preamble", async () => {
     const csv = [
-      "Elite Research",
+      "Acme Research",
       "February 2026",
       "",
       "Order ID,Paid At,Payment Method,Subtotal,Delivery Status",
@@ -87,7 +87,7 @@ describe("document extraction", () => {
     const dir = mkdtempSync(join(tmpdir(), "yoraito-document-"));
     try {
       const path = join(dir, "note.txt");
-      writeFileSync(path, "Elite Research\nFebruary close");
+      writeFileSync(path, "Acme Research\nFebruary close");
       const result = await documentExtractTool.run({ path }) as { text: string; sha256: string; format: string };
       expect(result.text).toContain("February close");
       expect(result.sha256).toHaveLength(64);
