@@ -98,6 +98,7 @@ import { createQuitSequencer } from "./quit-sequence.mjs";
 import { createKeepAwake } from "./keep-awake.mjs";
 import { attachFloatingViewWindow, floatingViewWindowOptions } from "./floating-view-window.mjs";
 import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.mjs";
+import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import { createWindowStateStore } from "./window-state.mjs";
 
 // Startup milestones (epoch ms) for the renderer's one-per-launch startup
@@ -143,6 +144,16 @@ const {
   session,
   shell,
 } = require("electron");
+
+// Test-only: never let a startup error or confirmation block an automated
+// isolation run behind a native modal. Normal builds keep their dialogs.
+if (process.env.YORAITO_TEST_SUPPRESS_DIALOGS === "1") {
+  dialog.showErrorBox = (title, content) => {
+    console.error(`[dialog suppressed] ${title}: ${content}`);
+  };
+  dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  dialog.showMessageBoxSync = () => 0;
+}
 const startNativeDictation = createNativeDictation({
   platform: process.platform, menu: Menu, processId: process.pid, systemRoot: process.env.SystemRoot,
 });
