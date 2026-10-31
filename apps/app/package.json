@@ -68,7 +68,6 @@
     "@modelcontextprotocol/ext-apps": "^1.7.5",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@opencode-ai/sdk": "^1.18.15",
-    "@openwork-ee/telemetry-contracts": "workspace:*",
     "@openwork/browser-tabs": "workspace:*",
     "@openwork/calendar": "workspace:*",
     "@openwork/install-config": "workspace:*",

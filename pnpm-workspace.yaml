@@ -18,8 +18,6 @@ minimumReleaseAgeExclude:
 packages:
   - "apps/*"
   - "packages/*"
-  - "ee/apps/*"
-  - "ee/packages/*"
 
 catalog:
   react: 19.2.8
@@ -148,7 +146,5 @@ allowBuilds:
   sharp: true
   # ESLint's resolver ships prebuilt bindings; do not run its fallback installer.
   unrs-resolver: false
-patchedDependencies:
-  '@better-auth/sso@1.7.7': patches/@better-auth__sso@1.7.7.patch
   '@modelcontextprotocol/client@2.3.1': patches/@modelcontextprotocol__client@2.3.1.patch
   '@modelcontextprotocol/sdk': patches/@modelcontextprotocol__sdk.patch

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelsAnalyticsEventSchema, modelsAnalyticsSettingsSchema, type ModelsAnalyticsEvent } from "@openwork-ee/telemetry-contracts";
+import { modelsAnalyticsEventSchema, modelsAnalyticsSettingsSchema, type ModelsAnalyticsEvent } from "./models-task-analytics-contracts";
 import { readDenSettings, resolveDenBaseUrls } from "./den";
 import { desktopFetchViaMain } from "./desktop";
 import { isDesktopRuntime } from "./runtime-env";
