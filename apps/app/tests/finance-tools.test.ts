@@ -74,7 +74,7 @@ describe("finance tool registry", () => {
       "workbook.write",
     ]);
     const mcp = financeTools.mcpTools();
-    expect(mcp).toHaveLength(45);
+    expect(mcp).toHaveLength(34);
     expect(mcp[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("finance.bank_rec.match")?.sideEffect).toBe("read");
   });
