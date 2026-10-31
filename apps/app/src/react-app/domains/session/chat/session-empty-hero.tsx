@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, X, Zap } from "lucide-react";
 
 import { DEFAULT_MODEL } from "@/app/constants";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DescriptiveButton, DescriptiveButtonTitle } from "@/components/descriptive-button";
 import type { ComposerAttachment } from "@/app/types";
@@ -158,6 +159,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
   // (the built-in `opencode` provider) and the hosted offering applies.
   const onFreeStarterModel = props.composer?.selectedModel.providerID === DEFAULT_MODEL.providerID;
   const showModelsHint =
+    !isYoraitoDistribution() &&
     openWorkModelsPromoEligible &&
     !modelsPromoHidden &&
     !props.composer?.openWorkModelsEntitled &&

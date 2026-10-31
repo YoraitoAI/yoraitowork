@@ -9,6 +9,7 @@ import {
 import type { Agent } from "@opencode-ai/sdk/v2/client";
 
 import type { OpenworkServerClient } from "@/app/lib/openwork-server";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { useOpencodeEngineControls } from "./opencode-engine-controls";
 import { t } from "@/i18n";
 import {
@@ -434,7 +435,7 @@ export function CommandPalette(props: CommandPaletteProps) {
           },
         }]
       : []),
-    {
+    ...(isYoraitoDistribution() ? [] : [{
       id: "cloud.sign_in",
       title: "Sign in to OpenWork Cloud",
       keywords: ["login", "account", "organization", "org", "den", "cloud"],
@@ -443,7 +444,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         props.onClose();
         props.onOpenSettings("/settings/cloud-account");
       },
-    },
+    }]),
   ], [props]);
 
   const allRootItems = useMemo(
