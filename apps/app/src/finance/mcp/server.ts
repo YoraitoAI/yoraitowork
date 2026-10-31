@@ -22,8 +22,12 @@ export function createFinanceMcpServer(): McpServer {
     const tool = financeTools.get(descriptor.name);
     if (!tool) continue;
     const inputSchema = tool.inputSchema instanceof z.ZodObject ? tool.inputSchema.shape : {};
+    // MCP tool names are projected to the portable [A-Za-z0-9_-] alphabet.
+    // Dots stay the registry's internal identity; the UI maps projected names
+    // back with financeToolName().
+    const mcpName = descriptor.name.replace(/[^a-zA-Z0-9_-]/g, "_");
     server.registerTool(
-      descriptor.name,
+      mcpName,
       { description: descriptor.description, inputSchema },
       async (args: unknown) => {
         try {
