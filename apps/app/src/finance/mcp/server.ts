@@ -4,20 +4,17 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import { createFinanceToolRegistry } from "../tools";
-import { MemoryRecipeStore } from "../recipes/memory-store";
-import { FileRecipeStore } from "../recipes/file-store";
 import { FileFlowApprovalStore, FileFlowLedger, FileFlowRunStateStore, FileFlowRunStore, FileFlowStore } from "../flows";
 import { FileApprovalStore } from "../approvals/file-store";
 
 const SERVER = { name: "yoraito-finance", version: "0.1.0" } as const;
 
 /**
- * The same registry the UI, recipes, and copilot use, exposed as MCP tools.
+ * The same registry the UI, flows, and copilot use, exposed as MCP tools.
  * Read tools are safe by default; write tools must carry a propose/approve label.
  */
 export function createFinanceMcpServer(): McpServer {
   const server = new McpServer(SERVER);
-  const recipeDir = process.env.YORAITO_RECIPE_DIR?.trim();
   const flowDir = process.env.YORAITO_FLOW_DIR?.trim();
   const runDir = process.env.YORAITO_RUN_DIR?.trim();
   const stateDir = process.env.YORAITO_RUN_STATE_DIR?.trim();
@@ -25,7 +22,6 @@ export function createFinanceMcpServer(): McpServer {
   const journalApprovalDir = process.env.YORAITO_JOURNAL_APPROVAL_DIR?.trim();
   const ledgerPath = process.env.YORAITO_LEDGER_PATH?.trim();
   const financeTools = createFinanceToolRegistry({
-    recipeStore: recipeDir ? new FileRecipeStore(recipeDir) : new MemoryRecipeStore(),
     flowStore: flowDir ? new FileFlowStore(flowDir) : undefined,
     flowRunStore: runDir ? new FileFlowRunStore(runDir) : undefined,
     flowRunStateStore: stateDir ? new FileFlowRunStateStore(stateDir) : undefined,

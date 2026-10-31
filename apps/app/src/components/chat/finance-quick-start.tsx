@@ -13,10 +13,10 @@ import { cn } from "@/lib/utils"
 
 export const FINANCE_QUICK_START = [
   {
-    id: "reconcile",
-    title: "Reconcile a bank statement",
-    description: "Drop a bank file and GL; get matches and exceptions",
-    prompt: "Reconcile my bank statement against the general ledger. Ask me for the two files, then show matches, exceptions, and evidence.",
+    id: "close-flow",
+    title: "Build a close flow",
+    description: "Freeze a repeatable process with checks and evidence",
+    prompt: "Help me create a frozen close flow. Ask for the process and files, draft the steps and checks, and do not run any write without approval.",
     Icon: BanknotesIcon,
   },
   {

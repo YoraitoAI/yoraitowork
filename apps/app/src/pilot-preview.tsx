@@ -3,7 +3,7 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 
 import { BrandMark, EvidenceChip, StatusPill } from "./brand";
-import { financeTools } from "./finance/tools";
+import { probeLocalModel } from "./finance/local-model";
 import {
   buildPilotReport,
   createPilotSession,
@@ -92,9 +92,7 @@ export function PilotPreview() {
   const testLocalModel = async () => {
     setModelStatus("testing");
     setModelMessage("");
-    const probe = (await financeTools.call("finance.local_model.probe", {
-      config: { baseUrl: session.model.baseUrl, model: session.model.model, timeoutMs: 10_000 },
-    })) as { ok: boolean; model?: string; message?: string };
+    const probe = await probeLocalModel({ baseUrl: session.model.baseUrl, model: session.model.model, timeoutMs: 10_000 });
     if (probe.ok) {
       setModelStatus("ready");
       setModelMessage(`Connected · ${probe.model}`);

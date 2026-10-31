@@ -38,9 +38,9 @@ type HeroSuggestion = {
 
 const DEFAULT_SUGGESTIONS: HeroSuggestion[] = [
   {
-    title: "Reconcile a bank statement",
-    description: "Drop a bank file and GL; get matches and exceptions.",
-    prompt: "Reconcile my bank statement against the general ledger. Ask me for the two files, then show matches, exceptions, and evidence.",
+    title: "Build a close flow",
+    description: "Freeze a repeatable process with checks and evidence.",
+    prompt: "Help me create a frozen close flow. Ask for the process and files, draft the steps and checks, and do not run any write without approval.",
   },
   {
     title: "Working capital",
