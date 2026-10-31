@@ -16,6 +16,10 @@ test("every persistent path is under the YoraitoWork user-data root", () => {
   for (const [key, value] of Object.entries(env)) {
     if (key === "OPENWORK_DESKTOP_DISTRIBUTION") continue;
     assert.ok(path.isAbsolute(value), `${key} must be absolute`);
+    if (key === "OPENWORK_ELECTRON_USERDATA") {
+      assert.equal(path.resolve(value), path.resolve(root));
+      continue;
+    }
     assert.ok(path.resolve(value).startsWith(path.resolve(root) + path.sep), `${key} escaped the root: ${value}`);
     assert.ok(!forbidden.some((suffix) => value.includes(suffix)), `${key} points at shared state: ${value}`);
   }

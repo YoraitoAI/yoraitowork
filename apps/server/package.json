@@ -23,7 +23,8 @@
     "test:live-provider-sync": "bun test test/live-provider-sync.test.ts",
     "test:history-migration": "bun test test/opencode-v2-staged-history.test.ts",
     "prepublishOnly": "pnpm build:npm-bundle",
-    "test:finance-mcp": "bun test test/builtin-finance-mcp.test.ts"
+    "test:finance-mcp": "bun test test/builtin-finance-mcp.test.ts",
+    "test:isolation": "bun test test/yoraito-isolation-guard.test.ts"
   },
   "files": [
     "bin",
