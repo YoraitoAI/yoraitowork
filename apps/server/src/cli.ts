@@ -107,6 +107,7 @@ if (args.web) {
   }
 }
 
+assertYoraitoIsolationEnv();
 const config = await resolveServerConfig(args);
 const logger = createServerLogger(config);
 let managedOpencode: ManagedOpencodeServer | null = null;
