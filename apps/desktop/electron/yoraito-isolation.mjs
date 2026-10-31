@@ -12,6 +12,13 @@ export function yoraitoIsolationEnv(userDataPath) {
   const xdg = path.join(root, "xdg");
   return {
     OPENWORK_DESKTOP_DISTRIBUTION: "yoraito",
+    // Local-only runtime: no hosted model catalog, session sharing, engine
+    // auto-update, binary downloads, or remote automation work.
+    OPENCODE_DISABLE_MODELS_FETCH: "1",
+    OPENCODE_DISABLE_SHARE: "1",
+    OPENCODE_DISABLE_AUTOUPDATE: "1",
+    OPENCODE_DISABLE_LSP_DOWNLOAD: "1",
+    OPENWORK_AUTOMATION_RUNNER: "off",
     OPENWORK_ELECTRON_USERDATA: root,
     OPENWORK_SERVER_CONFIG: path.join(openwork, "server.json"),
     OPENWORK_ENV_STORE: path.join(openwork, "env.json"),
