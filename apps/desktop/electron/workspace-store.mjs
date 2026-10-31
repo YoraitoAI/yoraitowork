@@ -781,14 +781,14 @@ export function createWorkspaceStore({
     return writeWorkspaceState(next);
   }
 
-  async function bootstrapFirstLaunchWorkspace() {
+  async function bootstrapFirstLaunchWorkspace(folderName = "OpenWork Chat") {
     const state = await readWorkspaceState();
     // Recovery and an explicitly saved empty list both take precedence.
     if (state.workspaces.length > 0 || existsSync(workspaceStatePath())) return null;
     const home = process.env.OPENWORK_DEV_MODE === "1" && process.env.OPENWORK_DEV_SHARED_STATE !== "1"
       ? path.join(app.getPath("userData"), "openwork-dev-data", "home")
       : os.homedir();
-    const folderPath = await normalizeLocalWorkspacePath(path.join(home, "OpenWork Chat"));
+    const folderPath = await normalizeLocalWorkspacePath(path.join(home, folderName));
     try {
       await createWorkspace({ folderPath });
       return null;

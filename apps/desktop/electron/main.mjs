@@ -3101,8 +3101,8 @@ or use: pnpm dev:worktree`);
     await workspaceStore.migrateLegacyElectronWorkspaceStateIfNeeded();
     // Public first launch uses the same folder as the chat-first composer.
     // Provision it before the renderer and runtime read the workspace list.
-    const firstLaunchWorkspaceFailure = DESKTOP_DISTRIBUTION.flavor === "public" && !bootstrapConfig.fromFile && !bootstrapConfig.requireSignin
-      ? await workspaceStore.bootstrapFirstLaunchWorkspace()
+    const firstLaunchWorkspaceFailure = (DESKTOP_DISTRIBUTION.flavor === "public" || DESKTOP_DISTRIBUTION.flavor === "yoraito") && !bootstrapConfig.fromFile && !bootstrapConfig.requireSignin
+      ? await workspaceStore.bootstrapFirstLaunchWorkspace(DESKTOP_DISTRIBUTION.flavor === "yoraito" ? "YoraitoWork" : "OpenWork Chat")
       : null;
     if (firstLaunchWorkspaceFailure) {
       console.warn("[workspace] default folder unavailable; continuing without a workspace", firstLaunchWorkspaceFailure);
@@ -3124,8 +3124,8 @@ or use: pnpm dev:worktree`);
     if (firstLaunchWorkspaceFailure) {
       runDetachedTask("show default workspace warning", () => dialog.showMessageBox(win, {
         type: "warning",
-        message: "OpenWork could not prepare its default folder",
-        detail: `OpenWork is open without a workspace. Use Add workspace in the sidebar to choose another folder.\n\n${firstLaunchWorkspaceFailure.error}`,
+        message: `${APP_NAME} could not prepare its default folder`,
+        detail: `${APP_NAME} is open without a workspace. Use Add workspace in the sidebar to choose another folder.\n\n${firstLaunchWorkspaceFailure.error}`,
         buttons: ["Continue"],
       }));
     }
