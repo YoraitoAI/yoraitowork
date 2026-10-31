@@ -7,7 +7,8 @@ if (!appPath) {
   console.log(JSON.stringify({ ok: true, skipped: true, reason: "Set YORAITO_APP_PATH to a built .app bundle." }, null, 2));
   process.exit(0);
 }
-const executable = join(appPath, "Contents", "MacOS", "OpenWork");
+const executable = process.env.YORAITO_APP_EXECUTABLE?.trim()
+  || join(appPath, "Contents", "MacOS", "YoraitoWork");
 if (!existsSync(executable)) throw new Error(`Electron executable not found: ${executable}`);
 const resources = join(appPath, "Contents", "Resources");
 const sidecar = join(resources, "finance-mcp", "server.mjs");
