@@ -258,6 +258,7 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
     // Where engine v1 keeps a database or global config of its own when a
     // standalone OpenCode v2 install owns the shared ones.
     const engineStateDir = join(runtimeStorageDir(config), "opencode-v1", "state");
+    if (process.env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito") await mkdir(engineStateDir, { recursive: true });
     // Shared by the first spawn and by any later rollover standby, so a
     // replacement engine is identical apart from its port.
     const engineEnv: Record<string, string | undefined> = {
@@ -267,6 +268,10 @@ export async function startEmbeddedServer(options: EmbeddedServerOptions): Promi
       OPENWORK_SERVER_TOKEN: config.token,
       OPENCODE_CONFIG: runtimeConfigPath,
       OPENCODE_MODELS_URL: opencodeModelsUrl,
+      ...(process.env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito" ? {
+        OPENCODE_DB: join(engineStateDir, "opencode.db"),
+        XDG_CONFIG_HOME: join(engineStateDir, "xdg-config"),
+      } : {}),
     };
     engineSpawnTemplate = {
       bin: opencodeBin,

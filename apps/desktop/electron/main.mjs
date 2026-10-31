@@ -373,6 +373,11 @@ const userDataPath = BLANK_SLATE_LAUNCH.userDataPath ?? resolveUserDataPath({
   userDataOverride: process.env.OPENWORK_ELECTRON_USERDATA,
 });
 app.setPath("userData", userDataPath);
+if (DESKTOP_DISTRIBUTION.flavor === "yoraito") {
+  // Keep the whole standalone app self-contained: no shared OpenWork server
+  // registry, desktop bootstrap, engine database, or OpenCode config.
+  Object.assign(process.env, yoraitoIsolationEnv(userDataPath));
+}
 const desktopStartupLog = createStartupLog({ directory: path.join(userDataPath, "logs") });
 const endAppReady = startupPhase("app.ready");
 app.once("quit", () => desktopStartupLog.close());

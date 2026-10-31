@@ -151,6 +151,10 @@ if (manageEngine) {
   });
   await mkdir(managedOpencodeCwd, { recursive: true });
   const opencodeModelsUrl = await resolveOpencodeModelsUrl();
+  // Where engine v1 keeps a database or global config of its own when a
+  // standalone OpenCode v2 install owns the shared ones.
+  const engineStateDir = join(runtimeStorageDir(config), "opencode-v1", "state");
+  if (process.env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito") await mkdir(engineStateDir, { recursive: true });
   const engineEnv: Record<string, string | undefined> = {
     ...(process.env.OPENWORK_DEV_MODE ? { OPENWORK_DEV_MODE: process.env.OPENWORK_DEV_MODE } : {}),
     ...(process.env.OPENWORK_UI_CONTROL_DISCOVERY ? { OPENWORK_UI_CONTROL_DISCOVERY: process.env.OPENWORK_UI_CONTROL_DISCOVERY } : {}),
@@ -158,10 +162,13 @@ if (manageEngine) {
     OPENWORK_SERVER_TOKEN: config.token,
     OPENCODE_CONFIG: runtimeConfigPath,
     OPENCODE_MODELS_URL: opencodeModelsUrl,
+    ...(process.env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito" ? {
+      OPENCODE_DB: join(engineStateDir, "opencode.db"),
+      XDG_CONFIG_HOME: join(engineStateDir, "xdg-config"),
+    } : {}),
   };
   // Where engine v1 keeps a database or global config of its own when a
   // standalone OpenCode v2 install owns the shared ones.
-  const engineStateDir = join(runtimeStorageDir(config), "opencode-v1", "state");
   const engineSpawnTemplate: EngineSpawnTemplate = {
     bin: process.env.OPENWORK_OPENCODE_BIN,
     cwd: managedOpencodeCwd,
