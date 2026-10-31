@@ -29,6 +29,7 @@ const child = spawn(executable, [], {
     OPENWORK_ELECTRON_DISABLE_PROTOCOL_REGISTRATION: "1",
   },
   stdio: "ignore",
+  detached: process.platform !== "win32",
 });
 
 let socket;
@@ -112,7 +113,15 @@ try {
   process.exitCode = 1;
 } finally {
   socket?.close();
-  child.kill("SIGTERM");
+  const signal = (name) => {
+    try {
+      if (process.platform === "win32" || !child.pid) child.kill(name);
+      else process.kill(-child.pid, name);
+    } catch {
+      // process already exited
+    }
+  };
+  signal("SIGTERM");
   await wait(1200);
-  child.kill("SIGKILL");
+  signal("SIGKILL");
 }
