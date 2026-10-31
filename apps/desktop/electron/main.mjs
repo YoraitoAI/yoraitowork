@@ -412,6 +412,12 @@ const linuxDesktopIntegration = createLinuxDesktopIntegration({
 // the Electron default icon is shown without this.
 function resolveAppIconPath() {
   const candidates = [
+    ...(DESKTOP_DISTRIBUTION.flavor === "yoraito"
+      ? [
+          path.resolve(__dirname, "../resources/icons/yoraito.png"),
+          path.join(process.resourcesPath ?? "", "icons", "yoraito.png"),
+        ]
+      : []),
     // Dev: match Tauri's separate dev icon so the dev app is visibly distinct.
     ...(isDevMode
       ? [

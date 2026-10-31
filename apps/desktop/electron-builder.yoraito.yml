@@ -4,10 +4,15 @@ productName: YoraitoWork
 extraMetadata:
   openworkDistribution: yoraito
 publish: null
+mac:
+  icon: resources/icons/yoraito.icns
+linux:
+  icon: resources/icons/yoraito
+  executableName: yoraitowork
+win:
+  icon: resources/icons/yoraito.ico
 protocols:
   - name: YoraitoWork
     schemes:
       - yoraitowork
-linux:
-  executableName: yoraitowork
 artifactName: yoraitowork-${os}-${arch}-${version}.${ext}
