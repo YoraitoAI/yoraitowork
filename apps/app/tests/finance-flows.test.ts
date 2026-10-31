@@ -1,0 +1,264 @@
+import { describe, expect, test } from "bun:test";
+
+import { createFinanceToolRegistry } from "../src/finance/tools";
+import { hashFlow, runFlow, validateFlowDefinition, type FlowDefinition } from "../src/finance/flows";
+
+const orders = [
+  "Elite Research",
+  "February 2026",
+  "",
+  "Order ID,Paid At,Payment Method,Subtotal,Delivery Status",
+  "1,2026-02-01,quantum,100,delivered",
+  "2,2026-02-02,bitcoin,200,undelivered",
+  "2,2026-02-02,bitcoin,200,undelivered",
+].join("\n");
+
+function flow(): FlowDefinition {
+  return {
+    schemaVersion: 1,
+    id: "test-revenue",
+    name: "Test revenue working",
+    version: 1,
+    createdAt: "2026-10-31T00:00:00.000Z",
+    inputSlots: [
+      { name: "orders", label: "Orders", required: true, shape: ["Order ID", "Paid At", "Payment Method", "Subtotal", "Delivery Status"] },
+    ],
+    steps: [
+      { id: "read", op: "table.read", input: { content: "{{inputs.orders}}", headerRow: 3 } },
+      { id: "mapped", op: "table.map", needs: ["read"], input: { table: "{{steps.read}}", mapping: { "Order ID": "order_id", "Paid At": "paid_at", "Payment Method": "method", Subtotal: "subtotal", "Delivery Status": "status" } } },
+      { id: "deduped", op: "table.dedupe", needs: ["mapped"], input: { table: "{{steps.mapped}}", key: "order_id" } },
+      { id: "grouped", op: "table.group", needs: ["deduped"], input: { table: "{{steps.deduped.table}}", by: ["method"], aggregates: [{ column: "subtotal", op: "sum", as: "revenue" }] } },
+      { id: "total", op: "table.group", needs: ["grouped"], input: { table: "{{steps.grouped}}", by: [], aggregates: [{ column: "revenue", op: "sum", as: "revenue" }] } },
+      { id: "check", op: "check.equals", needs: ["total"], input: { label: "revenue total", actual: "{{steps.total.rows.0.revenue}}", expected: 300 } },
+    ],
+  };
+}
+
+describe("flow runner", () => {
+  test("runs a deterministic flow with hashes and step receipts", async () => {
+    const registry = createFinanceToolRegistry();
+    const definition = flow();
+    const frozen = { ...definition, frozenHash: await hashFlow(definition) };
+    const result = await runFlow(frozen, { orders }, { tools: registry, randomId: () => "test" });
+    expect(result.status).toBe("ok");
+    expect(result.manifest?.steps).toHaveLength(6);
+    expect(result.manifest?.steps.every((step) => step.inputHash.length === 64 && step.outputHash.length === 64)).toBe(true);
+    expect(result.manifest?.outputs.check).toMatchObject({ ok: true, actual: 300 });
+    expect(result.manifest?.runHash).toHaveLength(64);
+  });
+
+  test("pauses on a changed frozen hash", async () => {
+    const registry = createFinanceToolRegistry();
+    const definition = { ...flow(), frozenHash: "0".repeat(64) };
+    const result = await runFlow(definition, { orders }, { tools: registry });
+    expect(result.status).toBe("paused");
+    expect(result.paused?.reason).toBe("frozen_hash_mismatch");
+  });
+
+  test("pauses when an input shape drifts", async () => {
+    const registry = createFinanceToolRegistry();
+    const result = await runFlow(flow(), { orders, __shape: { orders: ["Order ID", "Payment Method"] } }, { tools: registry });
+    expect(result.status).toBe("paused");
+    expect(result.paused?.reason).toBe("shape_drift");
+  });
+
+  test("fails closed when a deterministic check fails", async () => {
+    const registry = createFinanceToolRegistry();
+    const definition = flow();
+    definition.steps[5]!.input.expected = 999;
+    const result = await runFlow(definition, { orders }, { tools: registry });
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("expected 999");
+    expect(result.manifest?.steps).toHaveLength(5);
+  });
+
+  test("rejects a write without an approval gate", async () => {
+    const registry = createFinanceToolRegistry();
+    const definition = flow();
+    definition.steps.push({ id: "post", op: "finance.quickbooks.journal_post", needs: ["check"], input: {} });
+    const errors = validateFlowDefinition(definition, registry);
+    expect(errors.some((error) => error.includes("approval gate"))).toBe(true);
+  });
+});
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FileFlowRunStore, FileFlowStore } from "../src/finance/flows";
+
+describe("flow persistence", () => {
+  test("freezes, stores, and replays a flow through the registry", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-flow-"));
+    try {
+      const flowStore = new FileFlowStore(join(dir, "flows"));
+      const runStore = new FileFlowRunStore(join(dir, "runs"));
+      const registry = createFinanceToolRegistry({ flowStore, flowRunStore: runStore });
+      const definition = flow();
+      const frozen = await registry.call("finance.flow.freeze", { flow: definition }) as { hash: string };
+      expect(frozen.hash).toHaveLength(64);
+
+      const stored = await registry.call("finance.flow.get", { id: "test-revenue" }) as FlowDefinition;
+      expect(stored.frozenHash).toBe(frozen.hash);
+      const result = await registry.call("finance.flow.run_stored", {
+        id: "test-revenue",
+        inputs: { orders },
+      }) as { status: string; manifest: { runId: string } };
+      expect(result.status).toBe("ok");
+      expect(await runStore.get(result.manifest.runId)).not.toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Elite revenue flow fixture", () => {
+  test("runs the checked-in flow and produces a workbook", async () => {
+    const { readFileSync } = await import("node:fs");
+    const definition = JSON.parse(readFileSync(join(import.meta.dir, "../test-fixtures/flows/elite-revenue.flow.json"), "utf8")) as FlowDefinition;
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-elite-flow-"));
+    try {
+      const registry = createFinanceToolRegistry();
+      const frozen = { ...definition, frozenHash: await hashFlow(definition) };
+      const result = await runFlow(frozen, { orders, outputPath: join(dir, "elite-revenue.xlsx") }, { tools: registry, randomId: () => "elite" });
+      expect(result.status).toBe("ok");
+      expect(result.manifest?.outputs.workbook).toMatchObject({ path: join(dir, "elite-revenue.xlsx") });
+      expect(readFileSync(join(dir, "elite-revenue.xlsx")).byteLength).toBeGreaterThan(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+import { z } from "zod";
+import { defineFinanceTool } from "../src/finance/tools/registry";
+import { MemoryFlowApprovalStore } from "../src/finance/flows/approvals";
+import { MemoryFlowRunStateStore } from "../src/finance/flows/store";
+import { resumeFlow } from "../src/finance/flows";
+
+describe("flow approval and resume", () => {
+  test("pauses before a write, binds the payload, approves, and resumes", async () => {
+    let writes = 0;
+    const registry = createFinanceToolRegistry();
+    registry.register(defineFinanceTool({
+      name: "test.write",
+      title: "Test write",
+      description: "Test-only write operation.",
+      category: "workflow",
+      sideEffect: "write",
+      exposure: "internal",
+      inputSchema: z.object({ value: z.string() }),
+      outputSchema: z.object({ ok: z.boolean() }),
+      async run() { writes += 1; return { ok: true }; },
+    }));
+    const stateStore = new MemoryFlowRunStateStore();
+    const approvals = new MemoryFlowApprovalStore();
+    const definition: FlowDefinition = {
+      schemaVersion: 1,
+      id: "approval-flow",
+      name: "Approval flow",
+      version: 1,
+      createdAt: "2026-10-31T00:00:00.000Z",
+      inputSlots: [{ name: "value", label: "Value", required: true }],
+      steps: [{ id: "write", op: "test.write", approval: { action: "test.write", summary: "Approve test write" }, input: { value: "{{inputs.value}}" } }],
+    };
+    const first = await runFlow(definition, { value: "post-me" }, { tools: registry, stateStore, approvals, randomId: () => "approval" });
+    expect(first.status).toBe("paused");
+    expect(first.paused?.approvalId).toBeTruthy();
+    expect(writes).toBe(0);
+    const state = await stateStore.get("run_approval");
+    expect(state?.pending?.stepId).toBe("write");
+    await approvals.approve(first.paused!.approvalId!, "reviewer");
+    const resumed = await resumeFlow(state!, first.paused!.approvalId!, { tools: registry, stateStore, approvals });
+    expect(resumed.status).toBe("ok");
+    expect(writes).toBe(1);
+    expect(await stateStore.get("run_approval")).toBeNull();
+  });
+});
+
+import { FileFlowApprovalStore } from "../src/finance/flows/approvals";
+
+describe("flow approvals persist", () => {
+  test("survives a new store instance and verifies the payload", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-approvals-"));
+    try {
+      const first = new FileFlowApprovalStore(dir);
+      const created = await first.create({ runId: "run_persist", stepId: "write", action: "test.write", summary: "Persist", payload: { value: 1 }, proposedBy: "agent" });
+      const second = new FileFlowApprovalStore(dir);
+      expect(await second.get(created.id)).toMatchObject({ id: created.id, status: "pending" });
+      const approved = await second.approve(created.id, "reviewer");
+      expect(approved.status).toBe("approved");
+      expect(approved.payloadHash).toBe(created.payloadHash);
+      await expect(second.verify(created.id, "run_persist", "write", "0".repeat(64))).rejects.toThrow(
+        "does not match",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("flow DAG scheduling", () => {
+  test("executes a dependency before a step declared earlier", async () => {
+    const registry = createFinanceToolRegistry();
+    const definition: FlowDefinition = {
+      schemaVersion: 1,
+      id: "dag-order",
+      name: "DAG order",
+      version: 1,
+      createdAt: "2026-10-31T00:00:00.000Z",
+      inputSlots: [{ name: "content", label: "CSV", required: true }],
+      steps: [
+        { id: "check", op: "check.equals", needs: ["read"], input: { label: "rows", actual: 2, expected: 2 } },
+        { id: "read", op: "table.read", input: { content: "{{inputs.content}}" } },
+      ],
+    };
+    expect(validateFlowDefinition(definition, registry)).toEqual([]);
+    const result = await runFlow(definition, { content: "a,b\n1,2\n3,4" }, { tools: registry });
+    expect(result.status).toBe("ok");
+    expect(result.manifest?.steps.map((step) => step.stepId)).toEqual(["read", "check"]);
+  });
+
+  test("rejects a dependency cycle", () => {
+    const registry = createFinanceToolRegistry();
+    const definition = flow();
+    definition.steps = [
+      { id: "a", op: "table.read", needs: ["b"], input: { content: "a\n1" } },
+      { id: "b", op: "table.read", needs: ["a"], input: { content: "a\n1" } },
+    ];
+    expect(validateFlowDefinition(definition, registry).some((error) => error.includes("Cycle detected"))).toBe(true);
+  });
+});
+
+import { FileFlowLedger, MemoryFlowLedger, verifyEvents } from "../src/finance/flows/ledger";
+
+describe("flow ledger", () => {
+  test("hash-chains run and step events and detects tampering", async () => {
+    const ledger = new MemoryFlowLedger();
+    const registry = createFinanceToolRegistry();
+    const result = await runFlow(flow(), { orders }, { tools: registry, ledger });
+    expect(result.status).toBe("ok");
+    const events = await ledger.read();
+    expect(events.map((event) => event.type)).toEqual(["run.started", "step.completed", "step.completed", "step.completed", "step.completed", "step.completed", "step.completed", "run.completed"]);
+    expect((await ledger.verify()).ok).toBe(true);
+    const tampered = structuredClone(events);
+    tampered[0]!.data = { changed: true };
+    expect((await verifyEvents(tampered)).ok).toBe(false);
+  });
+
+  test("persists a file ledger across instances", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-ledger-"));
+    try {
+      const path = join(dir, "ledger.jsonl");
+      const first = new FileFlowLedger(path);
+      await first.append({ runId: "run_1", type: "run.started", data: { flowId: "x" }, at: "2026-10-31T00:00:00.000Z" });
+      const second = new FileFlowLedger(path);
+      await second.append({ runId: "run_1", type: "run.completed", data: { runHash: "abc" }, at: "2026-10-31T00:00:01.000Z" });
+      const events = await second.read();
+      expect(events).toHaveLength(2);
+      expect(events[1]?.prevHash).toBe(events[0]?.hash);
+      expect((await second.verify()).ok).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

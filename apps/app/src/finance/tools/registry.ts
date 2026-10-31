@@ -1,13 +1,15 @@
 import { z } from "zod";
 
-export type FinanceToolSideEffect = "read" | "propose" | "write" | "network";
+export type FinanceToolSideEffect = "read" | "propose" | "write" | "network" | "artifact";
+export type FinanceToolExposure = "flow" | "agent" | "internal";
 
 export type FinanceTool = {
   name: string;
   title: string;
   description: string;
-  category: "statements" | "reconciliation" | "calculation" | "model";
+  category: "statements" | "reconciliation" | "calculation" | "model" | "data" | "workflow" | "artifact";
   sideEffect: FinanceToolSideEffect;
+  exposure: FinanceToolExposure;
   inputSchema: z.ZodType;
   outputSchema: z.ZodType;
   run(input: unknown): Promise<unknown>;
@@ -19,6 +21,7 @@ export type FinanceToolDescriptor = {
   description: string;
   category: FinanceTool["category"];
   sideEffect: FinanceToolSideEffect;
+  exposure: FinanceToolExposure;
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
 };
@@ -35,12 +38,25 @@ type ToolConfig<TInput, TOutput> = {
   description: string;
   category: FinanceTool["category"];
   sideEffect: FinanceToolSideEffect;
+  exposure?: FinanceToolExposure;
   inputSchema: z.ZodType<TInput>;
   outputSchema: z.ZodType<TOutput>;
   run: (input: TInput) => Promise<TOutput>;
 };
 
-const NAME = /^finance\.[a-z0-9_.]+$/;
+const NAME = /^(?:finance\.)?[a-z][a-z0-9_.]*$/;
+
+/**
+ * Transitional exposure split. Domain operations stay callable by the flow
+ * runner and UI, but are not advertised to the model as individual tools.
+ */
+export function defaultExposure(name: string): FinanceToolExposure {
+  if (name.startsWith("finance.flow.")) return "flow";
+  if (!name.startsWith("finance.")) return "internal";
+  // Transitional: legacy domain tools stay visible until the flow UI ships.
+  // New generic operations are internal and are called by the flow runner.
+  return "agent";
+}
 
 export function defineFinanceTool<TInput, TOutput>(config: ToolConfig<TInput, TOutput>): FinanceTool {
   if (!NAME.test(config.name)) throw new Error(`Invalid finance tool name: ${config.name}`);
@@ -50,6 +66,7 @@ export function defineFinanceTool<TInput, TOutput>(config: ToolConfig<TInput, TO
     description: config.description,
     category: config.category,
     sideEffect: config.sideEffect,
+    exposure: config.exposure ?? defaultExposure(config.name),
     inputSchema: config.inputSchema,
     outputSchema: config.outputSchema,
     async run(input: unknown): Promise<unknown> {
@@ -87,17 +104,22 @@ export class FinanceToolRegistry {
       description: tool.description,
       category: tool.category,
       sideEffect: tool.sideEffect,
+      exposure: tool.exposure,
       inputSchema: jsonSchema(tool.inputSchema),
       outputSchema: jsonSchema(tool.outputSchema),
     }));
   }
 
   mcpTools(): McpToolDescriptor[] {
-    return [...this.tools.values()].map((tool) => ({
+    return this.modelFacingTools().map((tool) => ({
       name: tool.name,
       description: tool.description,
       inputSchema: jsonSchema(tool.inputSchema),
     }));
+  }
+
+  modelFacingTools(): FinanceTool[] {
+    return [...this.tools.values()].filter((tool) => tool.exposure === "flow" || tool.exposure === "agent");
   }
 
   async call(name: string, input: unknown): Promise<unknown> {

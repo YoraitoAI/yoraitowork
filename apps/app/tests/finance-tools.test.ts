@@ -15,6 +15,9 @@ describe("finance tool registry", () => {
   test("lists modular tools and exposes MCP input schemas", () => {
     const names = financeTools.list().map((tool) => tool.name).sort();
     expect(names).toEqual([
+      "artifact.write",
+      "check.equals",
+      "document.extract",
       "finance.analysis.concentration",
       "finance.analysis.quality_of_earnings",
       "finance.analysis.ratios",
@@ -29,6 +32,17 @@ describe("finance tool registry", () => {
       "finance.email.attachment",
       "finance.email.read",
       "finance.email.search",
+      "finance.flow.approvals",
+      "finance.flow.approve",
+      "finance.flow.freeze",
+      "finance.flow.get",
+      "finance.flow.list",
+      "finance.flow.resume",
+      "finance.flow.run",
+      "finance.flow.run_get",
+      "finance.flow.run_state",
+      "finance.flow.run_stored",
+      "finance.flow.runs",
       "finance.journal.approve",
       "finance.journal.commit",
       "finance.journal.list",
@@ -49,9 +63,18 @@ describe("finance tool registry", () => {
       "finance.recipe.run_stored",
       "finance.recipe.save",
       "finance.statement.parse",
+      "query.sql",
+      "table.dedupe",
+      "table.filter",
+      "table.group",
+      "table.join",
+      "table.map",
+      "table.read",
+      "table.to_rows",
+      "workbook.write",
     ]);
     const mcp = financeTools.mcpTools();
-    expect(mcp).toHaveLength(34);
+    expect(mcp).toHaveLength(45);
     expect(mcp[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("finance.bank_rec.match")?.sideEffect).toBe("read");
   });

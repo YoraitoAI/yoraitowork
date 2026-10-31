@@ -67,7 +67,7 @@ export function mapStatementColumns(kind: "bank" | "ledger", headers: string[]):
 }
 
 /** RFC-4180-ish CSV/TSV parser: quotes, escaped quotes, CRLF, blank lines. */
-export function parseDelimited(input: string, delimiter?: string): ParsedTable {
+export function parseDelimited(input: string, delimiter?: string, headerRow = 0, preserveEmptyRows = false): ParsedTable {
   const text = input.replace(/^\uFEFF/, "");
   const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
   const chosen =
@@ -105,7 +105,7 @@ export function parseDelimited(input: string, delimiter?: string): ParsedTable {
     }
     if (char === "\n") {
       row.push(field);
-      if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+      if (preserveEmptyRows || row.some((cell) => cell.trim() !== "")) rows.push(row);
       row = [];
       field = "";
       continue;
@@ -114,13 +114,14 @@ export function parseDelimited(input: string, delimiter?: string): ParsedTable {
     field += char;
   }
   row.push(field);
-  if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+  if (preserveEmptyRows || row.some((cell) => cell.trim() !== "")) rows.push(row);
 
   if (rows.length === 0) return { headers: [], rows: [] };
-  const [headers, ...body] = rows;
+  const headerIndex = Number.isInteger(headerRow) && headerRow >= 0 ? Math.min(headerRow, rows.length - 1) : 0;
+  const headers = rows[headerIndex] ?? [];
   return {
     headers: headers.map((header) => header.trim()),
-    rows: body.map((line) => line.map((cell) => cell.trim())),
+    rows: rows.slice(headerIndex + 1).map((line) => line.map((cell) => cell.trim())),
   };
 }
 

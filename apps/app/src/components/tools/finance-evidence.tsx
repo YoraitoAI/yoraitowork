@@ -36,6 +36,17 @@ const LABELS: Record<string, string> = {
   "finance.recipe.save": "Recipe saved",
   "finance.recipe.list": "Recipe library",
   "finance.recipe.get": "Recipe",
+  "finance.flow.run": "Flow run",
+  "finance.flow.run_stored": "Saved flow run",
+  "finance.flow.resume": "Flow resumed",
+  "finance.flow.approve": "Flow approval",
+  "finance.flow.list": "Flow library",
+  "finance.flow.get": "Flow",
+  "finance.flow.freeze": "Flow frozen",
+  "finance.flow.runs": "Flow runs",
+  "finance.flow.run_get": "Flow run",
+  "finance.flow.run_state": "Paused flow",
+  "finance.flow.approvals": "Flow approvals",
 }
 
 const MONEY_KEYS = /(value|amount|revenue|income|cash|assets|liabilities|equity|debt|cost|npv|ebitda|price|balance|capital)/i

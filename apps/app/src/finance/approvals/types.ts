@@ -30,3 +30,23 @@ export class ApprovalError extends Error {
     this.name = "ApprovalError";
   }
 }
+
+
+export type ApprovalProposalInput = {
+  action: string;
+  summary: string;
+  payload: Record<string, unknown>;
+  proposedBy: string;
+  id?: string;
+};
+
+/** Sync or persistent implementations both satisfy the journal workflow. */
+export interface ApprovalStoreLike {
+  get(id: string): ApprovalProposal | null | Promise<ApprovalProposal | null>;
+  list(): ApprovalProposal[] | Promise<ApprovalProposal[]>;
+  propose(input: ApprovalProposalInput): Promise<ApprovalProposal>;
+  approve(id: string, approver: string, at?: string): Promise<ApprovalProposal>;
+  reject(id: string, reviewer: string, at?: string): ApprovalProposal | Promise<ApprovalProposal>;
+  verify(id: string, payload: Record<string, unknown>): Promise<ApprovalProposal>;
+  markCommitted(id: string, at?: string): ApprovalProposal | Promise<ApprovalProposal>;
+}

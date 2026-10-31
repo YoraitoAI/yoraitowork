@@ -1,0 +1,202 @@
+import { z } from "zod";
+
+import { defineFinanceTool, type FinanceTool, type FinanceToolRegistry } from "../tools/registry";
+import { flowApprovalSchema, flowDefinitionSchema, flowInputsSchema, flowRunManifestSchema, flowRunResultSchema, flowRunStateSchema, type FlowDefinition } from "./schema";
+import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
+import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
+import type { FlowLedger } from "./ledger";
+import { MemoryFlowRunStateStore, MemoryFlowRunStore, MemoryFlowStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "./store";
+
+export function createFlowTools(
+  registry: FinanceToolRegistry,
+  options: {
+    flowStore?: FlowStore;
+    runStore?: FlowRunStore;
+    stateStore?: FlowRunStateStore;
+    approvals?: FlowApprovalStore;
+    ledger?: FlowLedger;
+  } = {},
+) {
+  const flowStore = options.flowStore ?? new MemoryFlowStore();
+  const runStore = options.runStore ?? new MemoryFlowRunStore();
+  const stateStore = options.stateStore ?? new MemoryFlowRunStateStore();
+  const approvalsStore = options.approvals ?? new MemoryFlowApprovalStore();
+
+  const freeze = defineFinanceTool({
+    name: "finance.flow.freeze",
+    title: "Freeze a finance flow",
+    description: "Validate and persist a versioned flow. Freezing pins the exact steps, parameters, SQL references, and checks.",
+    category: "workflow",
+    sideEffect: "artifact",
+    exposure: "flow",
+    inputSchema: z.object({ flow: flowDefinitionSchema }),
+    outputSchema: z.object({ id: z.string(), version: z.number(), hash: z.string() }),
+    async run(input) {
+      const errors = validateFlowDefinition(input.flow, registry);
+      if (errors.length) throw new Error(errors.join("\n"));
+      const hash = await hashFlow(input.flow);
+      const frozen: FlowDefinition = { ...input.flow, frozenHash: hash };
+      await flowStore.save(frozen);
+      return { id: frozen.id, version: frozen.version, hash };
+    },
+  });
+
+  const list = defineFinanceTool({
+    name: "finance.flow.list",
+    title: "List finance flows",
+    description: "List the latest frozen version of every finance flow available to this workspace.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "flow",
+    inputSchema: z.object({}),
+    outputSchema: z.array(flowDefinitionSchema),
+    async run() {
+      return flowStore.list();
+    },
+  });
+
+  const get = defineFinanceTool({
+    name: "finance.flow.get",
+    title: "Get a finance flow",
+    description: "Read a frozen flow by id and optional version.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "flow",
+    inputSchema: z.object({ id: z.string().min(1), version: z.number().int().positive().optional() }),
+    outputSchema: flowDefinitionSchema.nullable(),
+    async run(input) {
+      return flowStore.get(input.id, input.version);
+    },
+  });
+
+  const run = defineFinanceTool({
+    name: "finance.flow.run",
+    title: "Run a finance flow",
+    description: "Run a frozen flow against inputs. Deterministic operations execute in dependency order and return a run manifest.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "flow",
+    inputSchema: z.object({ flow: flowDefinitionSchema, inputs: flowInputsSchema.default({}) }),
+    outputSchema: flowRunResultSchema,
+    async run(input) {
+      return runFlow(input.flow, input.inputs, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger });
+    },
+  });
+
+  const runStored = defineFinanceTool({
+    name: "finance.flow.run_stored",
+    title: "Run a saved finance flow",
+    description: "Load a frozen flow by id and run it with new inputs. New periods reuse the same steps and checks.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "flow",
+    inputSchema: z.object({
+      id: z.string().min(1),
+      version: z.number().int().positive().optional(),
+      inputs: flowInputsSchema.default({}),
+    }),
+    outputSchema: flowRunResultSchema,
+    async run(input) {
+      const flow = await flowStore.get(input.id, input.version);
+      if (!flow) throw new Error(`Unknown flow: ${input.id}`);
+      return runFlow(flow, input.inputs, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger });
+    },
+  });
+
+  const resume = defineFinanceTool({
+    name: "finance.flow.resume",
+    title: "Resume a paused finance flow",
+    description: "Resume a flow paused at an approval gate after the approval was made by a second actor.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "agent",
+    inputSchema: z.object({
+      runId: z.string().min(1),
+      approvalId: z.string().min(1),
+    }),
+    outputSchema: flowRunResultSchema,
+    async run(input) {
+      const state = await stateStore.get(input.runId);
+      if (!state) throw new Error(`Unknown paused run: ${input.runId}`);
+      return resumeFlow(state, input.approvalId, { tools: registry, runStore, stateStore, approvals: approvalsStore, ledger: options.ledger });
+    },
+  });
+
+  const runs = defineFinanceTool({
+    name: "finance.flow.runs",
+    title: "List finance flow runs",
+    description: "List completed or failed run manifests, optionally for one flow.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "agent",
+    inputSchema: z.object({ flowId: z.string().min(1).optional() }),
+    outputSchema: z.array(flowRunManifestSchema),
+    async run(input) {
+      return runStore.list(input.flowId);
+    },
+  });
+
+  const runGet = defineFinanceTool({
+    name: "finance.flow.run_get",
+    title: "Read a finance flow run",
+    description: "Read a run manifest and its step receipts by run id.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "agent",
+    inputSchema: z.object({ runId: z.string().min(1) }),
+    outputSchema: flowRunManifestSchema.nullable(),
+    async run(input) {
+      return runStore.get(input.runId);
+    },
+  });
+
+  const approvals = defineFinanceTool({
+    name: "finance.flow.approvals",
+    title: "List finance flow approvals",
+    description: "List payload-bound approvals, optionally for one run.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "agent",
+    inputSchema: z.object({ runId: z.string().min(1).optional() }),
+    outputSchema: z.array(flowApprovalSchema),
+    async run(input) {
+      return approvalsStore.list(input.runId);
+    },
+  });
+
+  const runState = defineFinanceTool({
+    name: "finance.flow.run_state",
+    title: "Read a paused finance flow",
+    description: "Read the persisted state of a paused run, including the pending approval step.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "agent",
+    inputSchema: z.object({ runId: z.string().min(1) }),
+    outputSchema: flowRunStateSchema.nullable(),
+    async run(input) {
+      return stateStore.get(input.runId);
+    },
+  });
+
+
+  const approve = defineFinanceTool({
+    name: "finance.flow.approve",
+    title: "Approve a paused finance flow",
+    description: "Record a local human approval for the exact payload of a paused flow run. Never call without the user's explicit approval and their approver name.",
+    category: "workflow",
+    sideEffect: "write",
+    exposure: "agent",
+    inputSchema: z.object({
+      approvalId: z.string().min(1),
+      approver: z.string().min(1),
+    }),
+    outputSchema: flowApprovalSchema,
+    async run(input) {
+      const approval = await approvalsStore.approve(input.approvalId, input.approver);
+      await options.ledger?.append({ runId: approval.runId, type: "approval.approved", data: { approvalId: approval.id, stepId: approval.stepId, payloadHash: approval.payloadHash, approver: input.approver } });
+      return approval;
+    },
+  });
+
+  return [freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState] satisfies FinanceTool[];
+}

@@ -4,10 +4,9 @@ import { approveJournal, commitJournal, proposeJournal } from "../journal";
 import { approvalProposalSchema, journalInputSchema, normalizedJournalSchema } from "../journal/schema";
 import { journalApprovalStore } from "../journal/store";
 import { defineFinanceTool } from "./registry";
+import type { ApprovalStoreLike } from "../approvals";
 
-const store = journalApprovalStore;
-
-
+export function createJournalTools(store: ApprovalStoreLike = journalApprovalStore) {
 const proposeTool = defineFinanceTool({
   name: "finance.journal.propose",
   title: "Propose a journal entry",
@@ -25,7 +24,7 @@ const proposeTool = defineFinanceTool({
   async run(input) {
     const result = await proposeJournal(store, input.journal, input.proposedBy);
     if (!result.ok) return { ok: false, errors: result.errors };
-    const proposal = store.get(result.proposalId);
+    const proposal = await store.get(result.proposalId);
     return { ok: true, proposal: proposal ?? undefined, journal: result.journal };
   },
 });
@@ -80,4 +79,7 @@ const listTool = defineFinanceTool({
   },
 });
 
-export const journalTools = [proposeTool, approveTool, commitTool, listTool];
+return [proposeTool, approveTool, commitTool, listTool];
+}
+
+export const journalTools = createJournalTools();
