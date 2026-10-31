@@ -8,7 +8,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(__dirname, "..");
 const repoRoot = resolve(desktopRoot, "../..");
 const appPath = join(desktopRoot, "dist-electron", "mac-arm64", "YoraitoWork.app");
-const identity = process.env.YORAITO_SIGN_IDENTITY?.trim() || "-";
+let identity = process.env.YORAITO_SIGN_IDENTITY?.trim() || "-";
 const skipBuild = process.env.YORAITO_DEV_SKIP_BUILD === "1";
 const noLaunch = process.env.YORAITO_DEV_NO_LAUNCH === "1";
 const userData = process.env.YORAITO_DEV_USERDATA?.trim() || join(desktopRoot, "dist-electron", "dev-userdata");
@@ -37,6 +37,13 @@ if (!existsSync(appPath)) {
   process.exit(1);
 }
 
+if (identity !== "-") {
+  const available = spawnSync("security", ["find-identity", "-p", "codesigning", "-v"], { encoding: "utf8" }).stdout ?? "";
+  if (!available.includes(identity)) {
+    console.warn(`[yoraito-dev] signing identity not found; falling back to ad-hoc: ${identity}`);
+    identity = "-";
+  }
+}
 console.log(`[yoraito-dev] signing with ${identity === "-" ? "ad-hoc identity" : identity}`);
 run("codesign", ["--force", "--deep", "--sign", identity, appPath]);
 run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", appPath]);
