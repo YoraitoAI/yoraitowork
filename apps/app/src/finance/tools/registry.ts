@@ -53,8 +53,10 @@ const NAME = /^(?:finance\.)?[a-z][a-z0-9_.]*$/;
 export function defaultExposure(name: string): FinanceToolExposure {
   if (name.startsWith("finance.flow.")) return "flow";
   if (!name.startsWith("finance.")) return "internal";
-  // Transitional: legacy domain tools stay visible until the flow UI ships.
-  // New generic operations are internal and are called by the flow runner.
+  // Reusable analysis calculations remain callable by the agent. Legacy
+  // process-shaped tools are internal operations for flows now.
+  if (name.startsWith("finance.analysis.")) return "agent";
+  if (/^finance\.(statement|bank_rec|calculation|local_model|recipe)\./.test(name)) return "internal";
   return "agent";
 }
 
