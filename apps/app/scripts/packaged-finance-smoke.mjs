@@ -95,6 +95,20 @@ try {
   const financeMcpProcess = processes.split("\n").find((line) => line.trim().startsWith(executable) && line.includes("finance-mcp/server.mjs")) ?? "";
   if (!financeMcpProcess) throw new Error("finance MCP sidecar did not start");
 
+  const appPids = processes.split("\n")
+    .filter((line) => line.includes("YoraitoWork.app"))
+    .map((line) => line.trim().split(/\s+/)[0]);
+  const network = appPids.flatMap((pid) => {
+    try {
+      return execFileSync("lsof", ["-nP", "-a", "-p", pid, "-iTCP", "-sTCP:ESTABLISHED"], { encoding: "utf8" })
+        .split("\n")
+        .filter((line) => line && !/127\.0\.0\.1|\[::1\]|localhost/.test(line) && !line.startsWith("COMMAND"));
+    } catch {
+      return [];
+    }
+  });
+  if (network.length > 0) throw new Error(`YoraitoWork opened non-loopback connections: ${network.join(" | ").slice(0, 1000)}`);
+
   const image = await screenshot();
   if (image) writeFileSync("/tmp/yoraito-packaged.png", Buffer.from(image, "base64"));
   console.log(JSON.stringify({
@@ -106,6 +120,7 @@ try {
     workspacePath,
     financeMcpStarted: true,
     financeMcpProcess: financeMcpProcess.slice(0, 500),
+    nonLoopbackConnections: network.length,
     body: body.slice(0, 700),
   }, null, 2));
 } catch (error) {
