@@ -34,6 +34,8 @@ describe("finance tool registry", () => {
       "finance.quickbooks.company",
       "finance.quickbooks.expenses",
       "finance.quickbooks.invoices",
+      "finance.quickbooks.journal_post",
+      "finance.quickbooks.journal_void",
       "finance.quickbooks.profit_loss",
       "finance.recipe.freeze",
       "finance.recipe.get",
@@ -44,7 +46,7 @@ describe("finance tool registry", () => {
       "finance.statement.parse",
     ]);
     const mcp = financeTools.mcpTools();
-    expect(mcp).toHaveLength(27);
+    expect(mcp).toHaveLength(29);
     expect(mcp[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("finance.bank_rec.match")?.sideEffect).toBe("read");
   });

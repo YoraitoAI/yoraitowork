@@ -6,4 +6,7 @@ export {
   type QuickBooksConfig,
   type QuickBooksConnection,
   type QuickBooksFailure,
+  type QuickBooksJournal,
+  type QuickBooksJournalInput,
+  type QuickBooksJournalLine,
 } from "./client";

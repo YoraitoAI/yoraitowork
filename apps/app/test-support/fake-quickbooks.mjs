@@ -13,11 +13,14 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
     lastAuthorization: "",
     lastRequestId: "",
     lastQuery: "",
+    journalRequests: 0,
+    lastJournalBody: null,
+    lastVoidBody: null,
     failToken: false,
     failApi: 0,
   };
 
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (url.pathname === "/oauth2/v1/tokens/bearer") {
       state.tokenRequests += 1;
@@ -31,6 +34,23 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
 
     if (url.pathname.endsWith("/companyinfo/realm-1")) {
       return send(res, 200, { CompanyInfo: { CompanyName: "Acme Demo", Country: "IN" } });
+    }
+    if (url.pathname.endsWith("/journalentry") && req.method === "POST" && !url.searchParams.has("operation")) {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      state.journalRequests += 1;
+      state.lastJournalBody = JSON.parse(body || "{}");
+      const total = (state.lastJournalBody.Line ?? []).reduce((sum, line) => sum + Number(line.Amount ?? 0), 0) / 2;
+      return send(res, 200, { JournalEntry: { Id: "je-1", SyncToken: "0", TotalAmt: total, ...state.lastJournalBody } });
+    }
+    if (url.pathname.endsWith("/journalentry/je-1")) {
+      return send(res, 200, { JournalEntry: { Id: "je-1", SyncToken: "0", TotalAmt: 25000 } });
+    }
+    if (url.pathname.endsWith("/journalentry") && url.searchParams.get("operation") === "void") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      state.lastVoidBody = JSON.parse(body || "{}");
+      return send(res, 200, { JournalEntry: { Id: "je-1", SyncToken: "1", status: "Voided" } });
     }
     if (url.pathname.endsWith("/query")) {
       state.lastQuery = String(url.searchParams.get("query") ?? "");
