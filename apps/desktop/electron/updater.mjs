@@ -334,6 +334,7 @@ export function registerUpdaterIpc({
   // and the renderer must not be able to check for, stage, or install updates.
   assertActivation = () => {},
 }) {
+  const updatesDisabled = process.env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito";
   let autoUpdaterInstance = null;
   let autoUpdaterLoadPromise = null;
   let checkedUpdateVersion = null;
@@ -384,6 +385,7 @@ export function registerUpdaterIpc({
   }
 
   async function ensureAutoUpdater() {
+    if (updatesDisabled) return null;
     if (!app.isPackaged) return null;
     if (!autoUpdaterLoadPromise) {
       autoUpdaterLoadPromise = (async () => {

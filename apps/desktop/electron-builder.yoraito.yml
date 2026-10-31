@@ -3,6 +3,7 @@ appId: com.yoraito.work
 productName: YoraitoWork
 extraMetadata:
   openworkDistribution: yoraito
+publish: null
 protocols:
   - name: YoraitoWork
     schemes:

@@ -12,6 +12,7 @@ import { dashboardTileCacheScopeKey } from "./dashboard-tile-cache";
 import type { DashboardLaunchEndpoint } from "./mcp-app-tile";
 import { DashboardApps, type CreateDashboardApp } from "./dashboard-apps";
 import { useSavedApps } from "../apps/use-apps";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 
 /** The member's dashboard. Placement belongs to each member. */
 export function DashboardPage({ fallbackEndpoints, onCreateApp, headerActionsTarget, onSignIn }: {
@@ -43,7 +44,9 @@ export function DashboardPage({ fallbackEndpoints, onCreateApp, headerActionsTar
   // The dashboard belongs to the signed-in member: signed out, no tile mounts
   // and nothing is launched or fetched, and the page leads with the same
   // sign-in banner as Library.
-  if (denAuth.status !== "checking" && !denAuth.isSignedIn) return <DashboardSignedOut onSignIn={onSignIn} />;
+  if (denAuth.status !== "checking" && !denAuth.isSignedIn) {
+    return isYoraitoDistribution() ? <DashboardLocal /> : <DashboardSignedOut onSignIn={onSignIn} />;
+  }
 
   // Hold the board (and every launch) until its user/org scope and saved apps
   // are final.
@@ -65,6 +68,19 @@ export function DashboardPage({ fallbackEndpoints, onCreateApp, headerActionsTar
       data-dashboard-cache-scope={cacheScopeKey}
     >
       <DashboardApps key={cacheScopeKey} onCreateApp={onCreateApp} fallbackEndpoints={fallbackEndpoints} headerActionsTarget={headerActionsTarget} />
+    </div>
+  );
+}
+
+function DashboardLocal() {
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-5 px-6 py-8 sm:px-8" data-dashboard-page data-dashboard-local>
+      <section className="flex min-h-96 flex-col items-center justify-center text-center" data-dashboard-empty>
+        <h2 className="text-xl font-semibold">This build is local-first</h2>
+        <p className="mt-2 max-w-md text-sm text-muted-foreground">
+          Dashboard apps are not connected. Use chat, files, recipes, and the finance tools in this workspace.
+        </p>
+      </section>
     </div>
   );
 }
