@@ -42,18 +42,18 @@ describe("finance MCP recipe persistence", () => {
     process.env.YORAITO_RECIPE_DIR = dir;
 
     const first = await connect();
-    await first.callTool({ name: "finance.recipe.save", arguments: { recipe } });
-    const listed = await first.callTool({ name: "finance.recipe.list", arguments: {} });
+    await first.callTool({ name: "finance_recipe_save", arguments: { recipe } });
+    const listed = await first.callTool({ name: "finance_recipe_list", arguments: {} });
     const listText = listed.content[0];
     expect(listText && listText.type === "text" ? listText.text : "").toContain("persisted-concentration");
     await first.close();
 
     const second = await connect();
-    const got = await second.callTool({ name: "finance.recipe.get", arguments: { id: "persisted-concentration" } });
+    const got = await second.callTool({ name: "finance_recipe_get", arguments: { id: "persisted-concentration" } });
     const gotText = got.content[0];
     expect(gotText && gotText.type === "text" ? gotText.text : "").toContain("Persisted concentration");
     const run = await second.callTool({
-      name: "finance.recipe.run_stored",
+      name: "finance_recipe_run_stored",
       arguments: { id: "persisted-concentration", inputs: {} },
     });
     const runText = run.content[0];
