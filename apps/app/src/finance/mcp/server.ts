@@ -31,7 +31,11 @@ export function createFinanceMcpServer(): McpServer {
     flowLedger: ledgerPath ? new FileFlowLedger(ledgerPath) : undefined,
     flowReplayStore: replayDir ? new FileFlowReplayStore(replayDir) : undefined,
   });
-  for (const descriptor of financeTools.modelFacingTools()) {
+  const modelSurface = process.env.YORAITO_MODEL_SURFACE?.trim();
+  const descriptors = modelSurface === "flow"
+    ? financeTools.list().filter((descriptor) => descriptor.exposure === "flow")
+    : financeTools.modelFacingTools();
+  for (const descriptor of descriptors) {
     const tool = financeTools.get(descriptor.name);
     if (!tool) continue;
     const inputSchema = tool.inputSchema instanceof z.ZodObject ? tool.inputSchema.shape : {};
