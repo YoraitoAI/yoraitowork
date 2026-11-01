@@ -44,6 +44,8 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
   const [actor, setActor] = useState("");
+  const [draftText, setDraftText] = useState("");
+  const [draftResult, setDraftResult] = useState("");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -70,6 +72,30 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const parseDraft = () => {
+    try { return JSON.parse(draftText) as unknown; }
+    catch (nextError) { throw new Error(`Invalid flow JSON: ${errorText(nextError)}`); }
+  };
+
+  const draft = async () => {
+    setBusy("draft"); setError(""); setDraftResult("");
+    try {
+      const result = await desktopBridge.financeFlowDraft(parseDraft()) as { ok?: boolean; errors?: string[]; hash?: string };
+      setDraftResult(result.ok ? `Valid draft · ${result.hash}` : (result.errors ?? []).join("\n"));
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const freeze = async () => {
+    setBusy("freeze"); setError(""); setDraftResult("");
+    try {
+      const result = await desktopBridge.financeFlowFreeze(parseDraft()) as { id?: string; version?: number; hash?: string };
+      setDraftResult(`Frozen ${result.id} v${result.version} · ${result.hash}`);
+      await load();
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
 
   const run = async (flow: FlowSummary) => {
     setBusy(flow.id);
@@ -150,6 +176,22 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
       ) : null}
       {error ? <p className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</p> : null}
       {message ? <p className="rounded-md border border-border p-3 text-sm">{message}</p> : null}
+
+      <details className="rounded-lg border border-border p-4" data-flow-draft>
+        <summary className="cursor-pointer text-sm font-medium">Draft or freeze a flow</summary>
+        <p className="mt-2 text-xs text-muted-foreground">Paste the flow JSON the agent drafted. Validate before freezing; freezing saves a version.</p>
+        <textarea
+          className="mt-3 min-h-40 w-full rounded-md border border-border bg-background p-3 font-mono text-xs"
+          value={draftText}
+          onChange={(event) => setDraftText(event.target.value)}
+          placeholder='{"schemaVersion":1,"id":"...","name":"...","version":1,"createdAt":"...","inputSlots":[],"steps":[]}'
+        />
+        <div className="mt-3 flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!draftText.trim() || Boolean(busy)} onClick={() => void draft()}>Validate draft</Button>
+          <Button size="sm" disabled={!draftText.trim() || Boolean(busy)} onClick={() => void freeze()}>Freeze</Button>
+          {draftResult ? <span className="font-mono text-[11px] text-muted-foreground">{draftResult}</span> : null}
+        </div>
+      </details>
 
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Waiting for approval</h2>

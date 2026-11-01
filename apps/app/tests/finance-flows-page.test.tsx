@@ -26,6 +26,8 @@ describe("finance flows page", () => {
         if (command === "financeLocalActor") return { username: "reviewer" };
         if (command === "financeFlowApprove") { status = "approved"; return { id: args[0], status: "approved" }; }
         if (command === "financeFlowRunStored") return { status: "ok" };
+        if (command === "financeFlowDraft") return { ok: true, errors: [], hash: "c".repeat(64) };
+        if (command === "financeFlowFreeze") return { id: "revenue-scenario", version: 1, hash: "c".repeat(64) };
         if (command === "financeFlowApprovals") return [{
           id: "fap_1", runId: "run_1", stepId: "commit", action: "journal.commit",
           summary: "Commit approved journal", payloadHash: "b".repeat(64), status,
@@ -43,6 +45,7 @@ describe("finance flows page", () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
       expect(container.textContent).toContain("Waiting for approval");
+      expect(container.textContent).toContain("Draft or freeze a flow");
       expect(container.textContent).toContain("Commit approved journal");
       const approve = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Approve"));
       expect(approve).toBeTruthy();
