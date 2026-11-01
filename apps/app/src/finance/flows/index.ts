@@ -1,5 +1,6 @@
 export { createFlowTools } from "./tools";
 export { recordFlow } from "./recorder";
+export { browserDemoToFlow } from "./browser";
 export { FileScheduleStore, MemoryScheduleStore, isScheduleDue, runDueSchedules, scheduleStoreFromEnv } from "./scheduler";
 export type { FlowSchedule, ScheduleStore } from "./scheduler";
 export type { FlowRecordedCall, FlowSlotBinding, RecordFlowInput } from "./recorder";
