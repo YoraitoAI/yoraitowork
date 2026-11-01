@@ -348,3 +348,21 @@ describe("flow evidence zip", () => {
     }
   });
 });
+
+describe("no free numbers", () => {
+  test("fails a workbook write containing a literal number", async () => {
+    const registry = createFinanceToolRegistry();
+    const definition: FlowDefinition = {
+      schemaVersion: 1,
+      id: "literal-number",
+      name: "Literal number",
+      version: 1,
+      createdAt: "2026-10-31T00:00:00.000Z",
+      inputSlots: [],
+      steps: [{ id: "write", op: "workbook.write", input: { path: "/tmp/should-not-write.xlsx", sheets: [{ name: "Bad", rows: [["total", 42]] }] } }],
+    };
+    const result = await runFlow(definition, {}, { tools: registry });
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("Unbound numeric value");
+  });
+});

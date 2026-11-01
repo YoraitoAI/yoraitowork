@@ -174,6 +174,24 @@ function shapeDrift(flow: FlowDefinition, inputs: FlowInputs): { expected: strin
   return null;
 }
 
+function collectNumbers(value: unknown, target: Set<number>): void {
+  if (typeof value === "number" && Number.isFinite(value)) target.add(value);
+  else if (Array.isArray(value)) value.forEach((entry) => collectNumbers(entry, target));
+  else if (value && typeof value === "object") Object.values(value).forEach((entry) => collectNumbers(entry, target));
+}
+
+function assertBoundNumbers(input: unknown, allowed: Set<number>): void {
+  const visit = (value: unknown) => {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      if (!allowed.has(value)) throw new Error(`Unbound numeric value in workbook output: ${value}`);
+      return;
+    }
+    if (Array.isArray(value)) value.forEach(visit);
+    else if (value && typeof value === "object") Object.values(value).forEach(visit);
+  };
+  visit(input);
+}
+
 function outputValue(flow: FlowDefinition, steps: Map<string, unknown>): Record<string, unknown> {
   if (!flow.outputs?.length) return Object.fromEntries(steps);
   return Object.fromEntries(flow.outputs.map((output) => {
@@ -357,6 +375,12 @@ export async function runFlow(
     }
 
     try {
+      if (step.op === "workbook.write") {
+        const allowed = new Set<number>();
+        collectNumbers(state.inputs, allowed);
+        for (const output of steps.values()) collectNumbers(output, allowed);
+        assertBoundNumbers(input, allowed);
+      }
       const output = await options.tools.call(step.op, input);
       const outputHash = await sha256(output);
       steps.set(step.id, output);
