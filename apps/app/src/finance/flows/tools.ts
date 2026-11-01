@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { sha256 } from "../hash";
 import { defineFinanceTool, type FinanceTool, type FinanceToolRegistry } from "../tools/registry";
 import { flowApprovalSchema, flowDefinitionSchema, flowInputsSchema, flowRunManifestSchema, flowRunResultSchema, flowRunStateSchema, type FlowDefinition } from "./schema";
 import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
@@ -265,5 +266,36 @@ export function createFlowTools(
     },
   });
 
-  return [draft, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, verify] satisfies FinanceTool[];
+
+  const evidenceExport = defineFinanceTool({
+    name: "finance.flow.evidence_export",
+    title: "Export a flow evidence pack",
+    description: "Write the run manifest, approvals, ledger events, and chain verification to a JSON evidence pack.",
+    category: "workflow",
+    sideEffect: "artifact",
+    exposure: "agent",
+    inputSchema: z.object({ runId: z.string().min(1), path: z.string().min(1) }),
+    outputSchema: z.object({
+      path: z.string(),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      bytes: z.number().int().nonnegative(),
+      events: z.number().int().nonnegative(),
+    }),
+    async run(input) {
+      const run = await runStore.get(input.runId);
+      if (!run) throw new Error(`Unknown run: ${input.runId}`);
+      const approvals = await approvalsStore.list(input.runId);
+      const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
+      const verification = options.ledger ? await options.ledger.verify() : { ok: false, error: "No ledger is configured." };
+      const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, approvals, ledger, verification };
+      const encoded = new TextEncoder().encode(JSON.stringify(pack, null, 2));
+      const { mkdir, writeFile } = await import("node:fs/promises");
+      const { dirname } = await import("node:path");
+      await mkdir(dirname(input.path), { recursive: true });
+      await writeFile(input.path, encoded);
+      return { path: input.path, sha256: await sha256(pack), bytes: encoded.byteLength, events: ledger.length };
+    },
+  });
+
+  return [draft, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, evidenceExport, verify] satisfies FinanceTool[];
 }
