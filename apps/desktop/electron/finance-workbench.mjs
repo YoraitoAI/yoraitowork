@@ -70,6 +70,10 @@ export function financeFlowList() {
   return call("finance_flow_list");
 }
 
+export function financeFlowRunStored(id, inputs = {}) {
+  return call("finance_flow_run_stored", { id, inputs });
+}
+
 export function financeFlowRuns(flowId) {
   return call("finance_flow_runs", flowId ? { flowId } : {});
 }

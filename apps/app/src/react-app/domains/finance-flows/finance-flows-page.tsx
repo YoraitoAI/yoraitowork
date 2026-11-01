@@ -11,6 +11,7 @@ type FlowSummary = {
   version: number;
   pack?: string;
   frozenHash?: string;
+  inputSlots?: Array<{ name: string; label: string; required?: boolean }>;
 };
 
 type RunSummary = {
@@ -69,6 +70,25 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const run = async (flow: FlowSummary) => {
+    setBusy(flow.id);
+    setMessage("");
+    setError("");
+    try {
+      const required = (flow.inputSlots ?? []).filter((slot) => slot.required !== false);
+      const inputs = required.length
+        ? JSON.parse(window.prompt(`Inputs for ${flow.name} as JSON`, "{}") ?? "{}") as Record<string, unknown>
+        : {};
+      const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; paused?: { message?: string } };
+      setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
+      await load();
+    } catch (nextError) {
+      setError(errorText(nextError));
+    } finally {
+      setBusy("");
+    }
+  };
 
   const approve = async (approval: ApprovalSummary) => {
     setBusy(approval.id);
@@ -174,7 +194,12 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
                   <div className="text-sm font-medium">{flow.name}</div>
                   <div className="font-mono text-[11px] text-muted-foreground">{flow.id} · v{flow.version} · {flow.pack ?? "no pack"}</div>
                 </div>
-                <div className="font-mono text-[11px] text-muted-foreground">{flow.frozenHash?.slice(0, 16)}…</div>
+                <div className="flex items-center gap-3">
+                  <div className="font-mono text-[11px] text-muted-foreground">{flow.frozenHash?.slice(0, 16)}…</div>
+                  <Button size="sm" variant="outline" disabled={busy === flow.id} onClick={() => void run(flow)}>
+                    Run
+                  </Button>
+                </div>
               </div>
             ))}
           </div>

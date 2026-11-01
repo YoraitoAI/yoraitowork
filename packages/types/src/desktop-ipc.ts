@@ -433,6 +433,7 @@ export type DesktopCommandMap = {
   // Workspace state
   // Finance flows (Yoraito)
   financeFlowList: { args: []; result: unknown[] };
+  financeFlowRunStored: { args: [id: string, inputs?: Record<string, unknown>]; result: unknown };
   financeFlowRuns: { args: [flowId?: string]; result: unknown[] };
   financeFlowApprovals: { args: [runId?: string]; result: unknown[] };
   financeFlowApprove: { args: [approvalId: string, approver: string]; result: unknown };
