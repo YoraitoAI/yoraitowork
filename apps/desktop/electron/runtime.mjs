@@ -1914,6 +1914,7 @@ export function createRuntimeManager({
     process.env.YORAITO_FINANCE_MCP_SERVER = candidate;
     if (candidate === packaged) {
       process.env.YORAITO_FINANCE_MCP_RUNTIME = "electron";
+      process.env.YORAITO_MODEL_SURFACE = process.env.YORAITO_MODEL_SURFACE ?? "flow";
       process.env.YORAITO_FLOW_DIR = process.env.YORAITO_FLOW_DIR ?? path.join(app.getPath("userData"), "finance", "flows");
       process.env.YORAITO_RUN_DIR = process.env.YORAITO_RUN_DIR ?? path.join(app.getPath("userData"), "finance", "runs");
       process.env.YORAITO_RUN_STATE_DIR = process.env.YORAITO_RUN_STATE_DIR ?? path.join(app.getPath("userData"), "finance", "run-states");
@@ -1925,6 +1926,7 @@ export function createRuntimeManager({
       return;
     }
     process.env.YORAITO_FINANCE_MCP_RUNTIME = "bun";
+    process.env.YORAITO_MODEL_SURFACE = process.env.YORAITO_MODEL_SURFACE ?? "flow";
     process.env.YORAITO_FLOW_DIR = process.env.YORAITO_FLOW_DIR ?? path.join(app.getPath("userData"), "finance", "flows");
     process.env.YORAITO_RUN_DIR = process.env.YORAITO_RUN_DIR ?? path.join(app.getPath("userData"), "finance", "runs");
     process.env.YORAITO_RUN_STATE_DIR = process.env.YORAITO_RUN_STATE_DIR ?? path.join(app.getPath("userData"), "finance", "run-states");
