@@ -366,3 +366,18 @@ describe("no free numbers", () => {
     expect(result.error).toContain("Unbound numeric value");
   });
 });
+
+describe("flow versioning", () => {
+  test("freezing a changed flow creates a new version instead of overwriting", async () => {
+    const registry = createFinanceToolRegistry();
+    const first = flow();
+    const one = await registry.call("finance.flow.freeze", { flow: first }) as { version: number };
+    const changed = { ...first, steps: first.steps.map((step) => step.id === "check" ? { ...step, input: { ...step.input, expected: 301 } } : step) };
+    const two = await registry.call("finance.flow.freeze", { flow: changed }) as { version: number };
+    expect(one.version).toBe(1);
+    expect(two.version).toBe(2);
+    const stored = await registry.call("finance.flow.list", {}) as FlowDefinition[];
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.version).toBe(2);
+  });
+});

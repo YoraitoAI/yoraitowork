@@ -39,7 +39,9 @@ export function createFlowTools(
       const errors = validateFlowDefinition(input.flow, registry);
       if (errors.length) throw new Error(errors.join("\n"));
       const hash = await hashFlow(input.flow);
-      const frozen: FlowDefinition = { ...input.flow, frozenHash: hash };
+      const latest = await flowStore.get(input.flow.id);
+      const version = latest && latest.frozenHash !== hash ? Math.max(input.flow.version, latest.version + 1) : input.flow.version;
+      const frozen: FlowDefinition = { ...input.flow, version, frozenHash: hash };
       await flowStore.save(frozen);
       return { id: frozen.id, version: frozen.version, hash };
     },
