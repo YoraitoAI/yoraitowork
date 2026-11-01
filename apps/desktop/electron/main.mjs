@@ -100,6 +100,7 @@ import { attachFloatingViewWindow, floatingViewWindowOptions } from "./floating-
 import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.mjs";
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import {
+  financeDecisionList,
   financeFlowApprovals,
   financeFlowApprove,
   financeFlowDraft,
@@ -1971,6 +1972,7 @@ const desktopCommandHandlers = {
   "__stopSpeechDictation": async (event, requestId) => speechDictation.stop(event, requestId),
   "__abortSpeechDictation": async (event, requestId) => speechDictation.abort(event, requestId),
   "financeFlowList": async () => financeFlowList(),
+  "financeDecisionList": async () => financeDecisionList(),
   "financeFlowDrafts": async () => financeFlowDrafts(),
   "financeFlowDraft": async (_event, flow) => financeFlowDraft(flow),
   "financeFlowEvidence": async (_event, runId) => financeFlowEvidence(runId),

@@ -70,6 +70,10 @@ export function financeFlowList() {
   return call("finance_flow_list");
 }
 
+export function financeDecisionList() {
+  return call("decision_list");
+}
+
 export function financeFlowDrafts() {
   return call("finance_flow_drafts");
 }
