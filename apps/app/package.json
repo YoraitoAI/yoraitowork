@@ -47,7 +47,7 @@
     "test:copilot": "bun test tests/copilot.test.ts tests/copilot-preview.test.tsx",
     "demo:copilot": "playwright test --config playwright.copilot.config.ts",
     "finance:mcp": "bun src/finance/mcp/server.ts",
-    "build:finance-mcp": "bun build src/finance/mcp/server.ts --outfile dist-finance-mcp/server.mjs --target node --format esm",
+    "build:finance-mcp": "bun build src/finance/mcp/server.ts --outfile dist-finance-mcp/server.mjs --target node --format esm && node scripts/copy-finance-assets.mjs",
     "test:finance-engine": "bun scripts/finance-engine-e2e.mjs",
     "test:finance-chat": "bun scripts/finance-chat-e2e.mjs",
     "test:finance-live": "node scripts/finance-live-model-e2e.mjs",
