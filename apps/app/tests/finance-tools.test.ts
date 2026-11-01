@@ -8,6 +8,7 @@ describe("finance tool registry", () => {
     expect(names).toEqual([
       "artifact.write",
       "check.equals",
+      "decision.apply",
       "document.extract",
       "finance.analysis.concentration",
       "finance.analysis.quality_of_earnings",
@@ -46,6 +47,7 @@ describe("finance tool registry", () => {
       "finance.quickbooks.journal_post",
       "finance.quickbooks.journal_void",
       "finance.quickbooks.profit_loss",
+      "finance.quickbooks.transactions",
       "query.sql",
       "table.dedupe",
       "table.filter",
@@ -56,8 +58,8 @@ describe("finance tool registry", () => {
       "table.to_rows",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(49);
-    expect(financeTools.mcpTools()).toHaveLength(36);
+    expect(financeTools.list()).toHaveLength(51);
+    expect(financeTools.mcpTools()).toHaveLength(37);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");
