@@ -299,6 +299,13 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
               </div>
             ))}
           </div>
+          <div className="space-y-2" data-flow-artifacts>
+            <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
+            {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : Object.entries(selectedRun.outputs ?? {}).map(([name, output]) => {
+              const record = output as { path?: string; sha256?: string };
+              return <div key={name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name}</span>{record?.path ? <span className="ml-2 font-mono text-muted-foreground">{record.path}</span> : null}{record?.sha256 ? <span className="ml-2 font-mono text-[11px] text-muted-foreground">{record.sha256.slice(0, 16)}…</span> : null}</div>;
+            })}
+          </div>
           <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => void openRun(selectedRun)}>Refresh evidence</Button>{evidence ? <span className="text-xs text-muted-foreground">Evidence loaded</span> : null}</div>
           {evidence ? <pre className="max-h-80 overflow-auto rounded border border-border bg-muted p-3 text-[11px]">{display(evidence)}</pre> : null}
         </section>
