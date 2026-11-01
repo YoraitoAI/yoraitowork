@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { buildZip, utf8Bytes } from "@openwork/workbook";
 import { sha256 } from "../hash";
 import { defineFinanceTool, type FinanceTool, type FinanceToolRegistry } from "../tools/registry";
 import { flowApprovalSchema, flowDefinitionSchema, flowInputsSchema, flowRunManifestSchema, flowRunResultSchema, flowRunStateSchema, type FlowDefinition } from "./schema";
@@ -274,7 +275,11 @@ export function createFlowTools(
     category: "workflow",
     sideEffect: "artifact",
     exposure: "agent",
-    inputSchema: z.object({ runId: z.string().min(1), path: z.string().min(1) }),
+    inputSchema: z.object({
+      runId: z.string().min(1),
+      path: z.string().min(1),
+      format: z.enum(["json", "zip"]).optional(),
+    }),
     outputSchema: z.object({
       path: z.string(),
       sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -288,12 +293,20 @@ export function createFlowTools(
       const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
       const verification = options.ledger ? await options.ledger.verify() : { ok: false, error: "No ledger is configured." };
       const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, approvals, ledger, verification };
-      const encoded = new TextEncoder().encode(JSON.stringify(pack, null, 2));
+      const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : "json");
+      const encoded = format === "zip"
+        ? await buildZip([
+            { name: "manifest.json", data: utf8Bytes(JSON.stringify(run, null, 2)) },
+            { name: "approvals.json", data: utf8Bytes(JSON.stringify(approvals, null, 2)) },
+            { name: "ledger.jsonl", data: utf8Bytes(ledger.map((event) => JSON.stringify(event)).join("\n") + "\n") },
+            { name: "verification.json", data: utf8Bytes(JSON.stringify(verification, null, 2)) },
+          ])
+        : new TextEncoder().encode(JSON.stringify(pack, null, 2));
       const { mkdir, writeFile } = await import("node:fs/promises");
       const { dirname } = await import("node:path");
       await mkdir(dirname(input.path), { recursive: true });
       await writeFile(input.path, encoded);
-      return { path: input.path, sha256: await sha256(pack), bytes: encoded.byteLength, events: ledger.length };
+      return { path: input.path, sha256: await sha256(Array.from(encoded)), bytes: encoded.byteLength, events: ledger.length };
     },
   });
 

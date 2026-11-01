@@ -326,3 +326,25 @@ describe("flow evidence export", () => {
     }
   });
 });
+
+import { listZipEntries } from "@openwork/workbook";
+
+describe("flow evidence zip", () => {
+  test("writes a ZIP evidence pack with manifest, approvals, ledger, and verification", async () => {
+    const runStore = new MemoryFlowRunStore();
+    const ledger = new MemoryFlowLedger();
+    const registry = createFinanceToolRegistry({ flowRunStore: runStore, flowLedger: ledger });
+    const result = await runFlow(flow(), { orders }, { tools: registry, runStore, ledger, randomId: () => "zip" });
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-evidence-zip-"));
+    try {
+      const path = join(dir, "evidence.zip");
+      const exported = await registry.call("finance.flow.evidence_export", { runId: result.manifest!.runId, path, format: "zip" }) as { sha256: string; events: number };
+      expect(exported.sha256).toHaveLength(64);
+      expect(exported.events).toBeGreaterThan(0);
+      const entries = await listZipEntries(readFileSync(path));
+      expect(entries.map((entry) => entry.name).sort()).toEqual(["approvals.json", "ledger.jsonl", "manifest.json", "verification.json"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
