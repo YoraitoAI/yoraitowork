@@ -29,7 +29,9 @@ export const decisionApplyTool = defineFinanceTool({
       match: z.record(z.string(), cellSchema),
       result: z.record(z.string(), cellSchema).optional(),
       label: z.string().optional(),
-    })).min(1),
+    })).optional(),
+    tableId: z.string().min(1).optional(),
+    version: z.number().int().positive().optional(),
     labelColumn: z.string().optional(),
   }),
   outputSchema: z.object({
@@ -39,15 +41,19 @@ export const decisionApplyTool = defineFinanceTool({
   }),
   async run(input) {
     const labelColumn = input.labelColumn ?? "_decision";
+    const stored = input.tableId ? await decisionStore.get(input.tableId, input.version) : null;
+    if (input.tableId && !stored) throw new Error(`Unknown decision table: ${input.tableId}`);
+    const decisions = input.decisions ?? stored?.decisions ?? [];
+    if (!decisions.length) throw new Error("A decision table or explicit decisions are required.");
     let matched = 0;
     const rows = input.table.rows.map((row) => {
-      const decision = input.decisions.find((candidate) => Object.entries(candidate.match).every(([key, value]) => same(row[key], value)));
+      const decision = decisions.find((candidate) => Object.entries(candidate.match).every(([key, value]) => same(row[key], value)));
       if (!decision) return { ...row, [labelColumn]: null };
       matched += 1;
       return { ...row, ...(decision.result ?? {}), [labelColumn]: decision.label ?? "matched" };
     });
     return {
-      table: { headers: [...new Set([...input.table.headers, ...(input.decisions[0]?.result ? Object.keys(input.decisions[0].result) : []), labelColumn])], rows },
+      table: { headers: [...new Set([...input.table.headers, ...(decisions[0]?.result ? Object.keys(decisions[0].result) : []), labelColumn])], rows },
       matched,
       unmatched: rows.length - matched,
     };
@@ -90,6 +96,7 @@ export const decisionListTool = defineFinanceTool({
 
 export const decisionRecordTool = defineFinanceTool({
   name: "decision.record",
+  exposure: "flow",
   title: "Record a decision",
   description: "Append a decision to a table as a new version, with the recorded actor and timestamp.",
   category: "data",

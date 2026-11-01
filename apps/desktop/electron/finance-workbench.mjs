@@ -74,6 +74,10 @@ export function financeDecisionList() {
   return call("decision_list");
 }
 
+export function financeDecisionRecord(id, decision, actor) {
+  return call("decision_record", { id, decision, actor });
+}
+
 export function financeFlowDrafts() {
   return call("finance_flow_drafts");
 }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { listZipEntries, readZipTextEntry, zipEntryMap } from "@openwork/workbook";
 
 function stable(value) {
@@ -37,18 +38,29 @@ async function readPack(path) {
   return { manifest: pack.run, ledger: pack.ledger ?? [], verification: pack.verification };
 }
 
-const path = process.argv[2];
-if (!path) {
-  console.error("usage: verify-evidence <evidence.json|evidence.zip>");
-  process.exit(2);
-}
-try {
+export async function verifyEvidenceFile(path) {
   const pack = await readPack(path);
   const chain = verifyLedger(pack.ledger);
-  const ok = Boolean(pack.manifest?.runId) && Boolean(pack.verification?.ok) && chain.ok;
-  console.log(JSON.stringify({ ok, runId: pack.manifest?.runId ?? null, recordedVerification: pack.verification?.ok ?? null, chain }, null, 2));
-  if (!ok) process.exitCode = 1;
-} catch (error) {
-  console.error(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }, null, 2));
-  process.exitCode = 1;
+  return {
+    ok: Boolean(pack.manifest?.runId) && Boolean(pack.verification?.ok) && chain.ok,
+    runId: pack.manifest?.runId ?? null,
+    recordedVerification: pack.verification?.ok ?? null,
+    chain,
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const path = process.argv[2];
+  if (!path) {
+    console.error("usage: verify-evidence <evidence.json|evidence.zip>");
+    process.exit(2);
+  }
+  try {
+    const result = await verifyEvidenceFile(path);
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.ok) process.exitCode = 1;
+  } catch (error) {
+    console.error(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }, null, 2));
+    process.exitCode = 1;
+  }
 }
