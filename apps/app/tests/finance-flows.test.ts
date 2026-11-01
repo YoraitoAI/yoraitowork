@@ -279,3 +279,27 @@ describe("flow replay cache", () => {
     expect(first.manifest?.runHash).not.toBe(second.manifest?.runHash);
   });
 });
+
+import { MemoryFlowLedger } from "../src/finance/flows/ledger";
+import { MemoryFlowRunStore } from "../src/finance/flows/store";
+
+describe("flow evidence", () => {
+  test("returns the manifest, ledger, and verifies the chain", async () => {
+    const runStore = new MemoryFlowRunStore();
+    const ledger = new MemoryFlowLedger();
+    const registry = createFinanceToolRegistry({ flowRunStore: runStore, flowLedger: ledger });
+    const result = await runFlow(flow(), { orders }, { tools: registry, runStore, ledger, randomId: () => "evidence" });
+    expect(result.status).toBe("ok");
+    const evidence = await registry.call("finance.flow.evidence", { runId: result.manifest!.runId }) as {
+      run: { runId: string };
+      ledger: unknown[];
+      verified: boolean;
+    };
+    expect(evidence.run.runId).toBe(result.manifest!.runId);
+    expect(evidence.ledger.length).toBeGreaterThan(0);
+    expect(evidence.verified).toBe(true);
+    const verify = await registry.call("finance.flow.verify", {}) as { ok: boolean; events: number };
+    expect(verify.ok).toBe(true);
+    expect(verify.events).toBe(evidence.ledger.length);
+  });
+});
