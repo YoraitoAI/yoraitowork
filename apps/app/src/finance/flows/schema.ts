@@ -85,6 +85,8 @@ export const flowRunManifestSchema = z.object({
   startedAt: z.string(),
   finishedAt: z.string(),
   runHash: z.string(),
+  status: z.enum(["ok", "failed"]).optional(),
+  error: z.string().optional(),
 });
 
 export const flowRunResultSchema = z.object({

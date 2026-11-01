@@ -409,6 +409,7 @@ export async function runFlow(
       const message = error instanceof Error ? error.message : String(error);
       const manifest = await buildManifest({
         runId: state.runId, flow, flowHash: state.flowHash, inputHash: state.inputHash, inputShape: state.inputShape, steps, receipts, startedAt: state.startedAt, now,
+        status: "failed", error: `${step.id}: ${message}`,
       });
       await options.runStore?.save(manifest);
       await options.stateStore?.delete(state.runId);
@@ -419,6 +420,7 @@ export async function runFlow(
 
   const manifest = await buildManifest({
     runId: state.runId, flow, flowHash: state.flowHash, inputHash: state.inputHash, inputShape: state.inputShape, steps, receipts, startedAt: state.startedAt, now,
+    status: "ok",
   });
   await options.runStore?.save(manifest);
   await options.stateStore?.delete(state.runId);
@@ -457,6 +459,8 @@ async function buildManifest(input: {
   receipts: FlowStepReceipt[];
   startedAt: string;
   now: () => Date;
+  status?: "ok" | "failed";
+  error?: string;
 }): Promise<FlowRunManifest> {
   const finishedAt = input.now().toISOString();
   const base = {
@@ -472,5 +476,6 @@ async function buildManifest(input: {
     startedAt: input.startedAt,
     finishedAt,
   };
-  return { ...base, runHash: await sha256(base) };
+  const manifest = { ...base, ...(input.status ? { status: input.status } : {}), ...(input.error ? { error: input.error } : {}) };
+  return { ...manifest, runHash: await sha256(manifest) };
 }
