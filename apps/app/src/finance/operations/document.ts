@@ -35,7 +35,15 @@ export const documentExtractTool = defineFinanceTool({
     if (format === "pdf") {
       try {
         const { PDFiumLibrary } = await import("@hyzyla/pdfium");
-        const library = await PDFiumLibrary.init();
+        const { existsSync } = await import("node:fs");
+        const { readFile } = await import("node:fs/promises");
+        const { fileURLToPath } = await import("node:url");
+        const localWasm = fileURLToPath(new URL("./pdfium.wasm", import.meta.url));
+        const library = await PDFiumLibrary.init(
+          existsSync(localWasm)
+            ? { wasmBinary: (await readFile(localWasm)).buffer.slice(0) }
+            : undefined,
+        );
         const document = await library.loadDocument(bytes);
         try {
           text = [...document.pages()].map((page) => page.getText()).join("\n");
