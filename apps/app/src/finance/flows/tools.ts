@@ -6,6 +6,7 @@ import { defineFinanceTool, type FinanceTool, type FinanceToolRegistry } from ".
 import { flowApprovalSchema, flowDefinitionSchema, flowInputsSchema, flowRunManifestSchema, flowRunResultSchema, flowRunStateSchema, type FlowDefinition } from "./schema";
 import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
 import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
+import { patchStepInput } from "./authoring";
 import type { FlowLedger } from "./ledger";
 import type { FlowReplayStore } from "./replay";
 import { MemoryFlowDraftStore, MemoryFlowRunStateStore, MemoryFlowRunStore, MemoryFlowStore, type FlowDraftStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "./store";
@@ -349,6 +350,33 @@ export function createFlowTools(
   });
 
 
+
+  const repair = defineFinanceTool({
+    name: "finance.flow.repair",
+    title: "Draft a repaired flow",
+    description: "Apply a step patch to a flow as a new draft version. The repaired flow is saved for review, not run.",
+    category: "workflow",
+    sideEffect: "artifact",
+    exposure: "flow",
+    inputSchema: z.object({
+      flow: flowDefinitionSchema,
+      stepId: z.string().min(1),
+      patch: z.record(z.string(), z.unknown()),
+      save: z.boolean().optional(),
+    }),
+    outputSchema: z.object({
+      flow: flowDefinitionSchema,
+      errors: z.array(z.string()),
+      hash: z.string(),
+    }),
+    async run(input) {
+      const repaired = patchStepInput({ ...input.flow, version: input.flow.version + 1 }, input.stepId, input.patch);
+      const errors = validateFlowDefinition(repaired, registry);
+      if (errors.length === 0 && input.save !== false) await draftStore.save(repaired);
+      return { flow: repaired, errors, hash: await hashFlow(repaired) };
+    },
+  });
+
   const drafts = defineFinanceTool({
     name: "finance.flow.drafts",
     title: "List flow drafts",
@@ -361,5 +389,5 @@ export function createFlowTools(
     async run() { return draftStore.list(); },
   });
 
-  return [draft, drafts, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, evidenceExport, verify] satisfies FinanceTool[];
+  return [draft, repair, drafts, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, evidenceExport, verify] satisfies FinanceTool[];
 }
