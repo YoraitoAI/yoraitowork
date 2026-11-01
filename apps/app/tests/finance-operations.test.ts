@@ -138,3 +138,18 @@ describe("input contracts", () => {
     await expect(contractedRead.run({ content: "order_id,amount,paid_at\nA,not-a-number,2026-02-01", contract })).rejects.toThrow("expected amount:number");
   });
 });
+
+import { decisionGetTool, decisionListTool, decisionRecordTool, decisionSaveTool } from "../src/finance/operations";
+
+describe("persistent decision tables", () => {
+  test("saves, records, versions, and lists decisions", async () => {
+    await decisionSaveTool.run({ table: { schemaVersion: 1, id: "vendors", name: "Vendors", version: 1, createdAt: "2026-10-31T00:00:00.000Z", decisions: [] } });
+    const recorded = await decisionRecordTool.run({ id: "vendors", actor: "reviewer", decision: { match: { vendor: "Acme" }, result: { category: "Known" }, label: "stored" } }) as { version: number; decisions: unknown[] };
+    expect(recorded.version).toBe(2);
+    expect(recorded.decisions).toHaveLength(1);
+    const got = await decisionGetTool.run({ id: "vendors" }) as { version: number };
+    expect(got.version).toBe(2);
+    const listed = await decisionListTool.run({}) as Array<{ id: string }>;
+    expect(listed.some((table) => table.id === "vendors")).toBe(true);
+  });
+});

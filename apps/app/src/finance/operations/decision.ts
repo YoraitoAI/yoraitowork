@@ -1,6 +1,10 @@
 import { z } from "zod";
 
+import { decisionEntrySchema, decisionTableSchema } from "../decisions/schema";
+import { decisionStoreFromEnv } from "../decisions/store";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
+
+const decisionStore = decisionStoreFromEnv();
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const tableSchema = z.object({
@@ -50,4 +54,67 @@ export const decisionApplyTool = defineFinanceTool({
   },
 });
 
-export const decisionOperations: FinanceTool[] = [decisionApplyTool];
+export const decisionSaveTool = defineFinanceTool({
+  name: "decision.save",
+  title: "Save a decision table",
+  description: "Save a versioned decision table. Decisions are applied before model or human judgment.",
+  category: "data",
+  sideEffect: "artifact",
+  inputSchema: z.object({ table: decisionTableSchema }),
+  outputSchema: decisionTableSchema,
+  async run(input) { return decisionStore.save(input.table); },
+});
+
+export const decisionGetTool = defineFinanceTool({
+  name: "decision.get",
+  title: "Get a decision table",
+  description: "Read the latest or a specific version of a decision table.",
+  category: "data",
+  sideEffect: "read",
+  inputSchema: z.object({ id: z.string().min(1), version: z.number().int().positive().optional() }),
+  outputSchema: decisionTableSchema.nullable(),
+  async run(input) { return decisionStore.get(input.id, input.version); },
+});
+
+export const decisionListTool = defineFinanceTool({
+  name: "decision.list",
+  title: "List decision tables",
+  description: "List the latest version of every stored decision table.",
+  category: "data",
+  sideEffect: "read",
+  exposure: "agent",
+  inputSchema: z.object({}),
+  outputSchema: z.array(decisionTableSchema),
+  async run() { return decisionStore.list(); },
+});
+
+export const decisionRecordTool = defineFinanceTool({
+  name: "decision.record",
+  title: "Record a decision",
+  description: "Append a decision to a table as a new version, with the recorded actor and timestamp.",
+  category: "data",
+  sideEffect: "artifact",
+  inputSchema: z.object({
+    id: z.string().min(1),
+    decision: decisionEntrySchema,
+    actor: z.string().min(1),
+    name: z.string().optional(),
+  }),
+  outputSchema: decisionTableSchema,
+  async run(input) {
+    const latest = await decisionStore.get(input.id);
+    const at = new Date().toISOString();
+    const table = {
+      schemaVersion: 1 as const,
+      id: input.id,
+      name: input.name ?? latest?.name ?? input.id,
+      version: (latest?.version ?? 0) + 1,
+      createdAt: latest?.createdAt ?? at,
+      decisions: [...(latest?.decisions ?? []), { ...input.decision, approvedBy: input.actor, recordedAt: at }],
+    };
+    return decisionStore.save(table);
+  },
+});
+
+
+export const decisionOperations: FinanceTool[] = [decisionApplyTool, decisionSaveTool, decisionGetTool, decisionListTool, decisionRecordTool];
