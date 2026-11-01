@@ -94,10 +94,31 @@ const profitLossTool = defineFinanceTool({
   },
 });
 
+const transactionSearchTool = defineFinanceTool({
+  name: "finance.quickbooks.transactions",
+  title: "Search QuickBooks transactions",
+  description: "Read purchases, deposits, journal entries, or transfers for a date range from QuickBooks Online.",
+  category: "statements",
+  sideEffect: "network",
+  inputSchema: z.object({
+    config: quickBooksConnectionSchema,
+    entity: z.enum(["Purchase", "Deposit", "JournalEntry", "Transfer"]),
+    start: z.string().min(1),
+    end: z.string().min(1),
+    limit: z.number().int().positive().max(5000).optional(),
+  }),
+  outputSchema: z.unknown(),
+  async run(input) {
+    const client = createQuickBooksClient(quickBooksConfigFromEnv(input.config));
+    return client.searchTransactions({ entity: input.entity, start: input.start, end: input.end, limit: input.limit });
+  },
+});
+
 export const quickBooksTools = [
   companyTool,
   invoicesTool,
   expensesTool,
   balanceSheetTool,
   profitLossTool,
+  transactionSearchTool,
 ];

@@ -115,6 +115,7 @@ export type QuickBooksClient = {
   getCompany(): Promise<unknown>;
   listInvoices(input?: { since?: string; limit?: number }): Promise<unknown>;
   listExpenses(input?: { since?: string; limit?: number }): Promise<unknown>;
+  searchTransactions(input: { entity: "Purchase" | "Deposit" | "JournalEntry" | "Transfer"; start: string; end: string; limit?: number }): Promise<unknown>;
   getBalanceSheet(input?: { asOf?: string }): Promise<unknown>;
   getProfitLoss(input: { start: string; end: string }): Promise<unknown>;
   createJournalEntry(input: QuickBooksJournalInput): Promise<QuickBooksJournal>;
@@ -263,6 +264,12 @@ export function createQuickBooksClient(
         `select * from Purchase${input.since ? ` where TxnDate >= '${input.since.replace(/'/g, "")}'` : ""}`,
         input.limit ?? 50,
       ),
+    searchTransactions: (input) => {
+      const entity = ["Purchase", "Deposit", "JournalEntry", "Transfer"].includes(input.entity) ? input.entity : "Purchase";
+      const start = input.start.replace(/'/g, "");
+      const end = input.end.replace(/'/g, "");
+      return query(`select * from ${entity} where TxnDate >= '${start}' and TxnDate <= '${end}'`, input.limit ?? 1000);
+    },
     getBalanceSheet: (input = {}) =>
       request(`/company/${config.realmId}/reports/BalanceSheet`, input.asOf ? { date: input.asOf } : undefined),
     getProfitLoss: (input) =>

@@ -41,6 +41,13 @@ describe("QuickBooks read connector", () => {
     expect(await client.getProfitLoss({ start: "2026-09-01", end: "2026-09-30" })).toHaveProperty("Header");
   });
 
+  test("searches transactions by entity and date range", async () => {
+    const server = await fake();
+    const client = createQuickBooksClient(config(server));
+    const result = await client.searchTransactions({ entity: "Purchase", start: "2026-09-01", end: "2026-09-30" }) as { QueryResponse: { Purchase: unknown[] } };
+    expect(result.QueryResponse.Purchase).toHaveLength(1);
+  });
+
   test("uses Intuit's documented token endpoint by default", async () => {
     const calls: string[] = [];
     const fakeFetch = async (url: string | URL | Request) => {
