@@ -126,3 +126,15 @@ describe("decision tables", () => {
     expect(result.table.rows[1]).toMatchObject({ _decision: null });
   });
 });
+
+import { tableReadTool as contractedRead } from "../src/finance/operations";
+
+describe("input contracts", () => {
+  test("accepts matching columns and rejects wrong types or missing columns", async () => {
+    const contract = { columns: { order_id: "string" as const, amount: "number" as const, paid_at: "date" as const } };
+    const table = await contractedRead.run({ content: "order_id,amount,paid_at\nA,100,2026-02-01", contract }) as { rows: unknown[] };
+    expect(table.rows).toHaveLength(1);
+    await expect(contractedRead.run({ content: "order_id,amount\nA,100", contract })).rejects.toThrow("missing column: paid_at");
+    await expect(contractedRead.run({ content: "order_id,amount,paid_at\nA,not-a-number,2026-02-01", contract })).rejects.toThrow("expected amount:number");
+  });
+});

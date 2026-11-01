@@ -9,6 +9,11 @@ const tableSchema = z.object({
   headers: z.array(z.string()),
   rows: z.array(rowSchema),
 });
+const columnTypeSchema = z.enum(["string", "number", "boolean", "date", "any"]);
+const contractSchema = z.object({
+  columns: z.record(z.string(), columnTypeSchema),
+  allowExtra: z.boolean().optional(),
+});
 
 export type TableRow = z.infer<typeof rowSchema>;
 export type TableData = z.infer<typeof tableSchema>;
@@ -26,6 +31,38 @@ function numeric(value: unknown): number | null {
   const cleaned = value.replace(/[,$£€₹\s]/g, "").replace(/^\((.*)\)$/, "-$1");
   const parsed = Number(cleaned);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function looksDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}/.test(value.trim());
+}
+
+function looksNumber(value: string): boolean {
+  return /^[-+]?(?:\d[\d,]*)?(?:\.\d+)?%?$/.test(value.trim());
+}
+
+function matchesType(value: unknown, type: z.infer<typeof columnTypeSchema>): boolean {
+  if (value === null || value === undefined || value === "") return true;
+  if (type === "any") return true;
+  if (type === "string") return true;
+  if (type === "number") return typeof value === "number" || (typeof value === "string" && looksNumber(value));
+  if (type === "boolean") return typeof value === "boolean" || /^(true|false|yes|no|0|1)$/i.test(String(value).trim());
+  if (type === "date") return typeof value === "string" && looksDate(value);
+  return false;
+}
+
+function validateContract(table: TableData, contract: z.infer<typeof contractSchema> | undefined): void {
+  if (!contract) return;
+  for (const [column, type] of Object.entries(contract.columns)) {
+    if (!table.headers.includes(column)) throw new Error(`Input contract missing column: ${column}`);
+    if (type === "any" || type === "string") continue;
+    const bad = table.rows.find((row) => !matchesType(row[column], type));
+    if (bad) throw new Error(`Input contract expected ${column}:${type}, got ${String(bad[column])}`);
+  }
+  if (contract.allowExtra === false) {
+    const extra = table.headers.filter((header) => !(header in contract.columns));
+    if (extra.length) throw new Error(`Input contract has unexpected columns: ${extra.join(", ")}`);
+  }
 }
 
 function compare(actual: unknown, op: string, expected: unknown): boolean {
@@ -57,6 +94,7 @@ export const tableReadTool = defineFinanceTool({
     format: z.enum(["csv", "tsv", "xlsx"]).optional(),
     headerRow: z.number().int().min(0).optional(),
     sheet: z.string().optional(),
+    contract: contractSchema.optional(),
   }).refine((input) => Boolean(input.path || input.content !== undefined), { message: "path or content is required" }),
   outputSchema: tableSchema,
   async run(input) {
@@ -65,12 +103,15 @@ export const tableReadTool = defineFinanceTool({
       const { readFile } = await import("node:fs/promises");
       const bytes = input.path ? new Uint8Array(await readFile(input.path)) : Uint8Array.from(Buffer.from(input.content ?? "", "base64"));
       const parsed = await parseXlsx(bytes);
-      if (input.headerRow && input.headerRow > 0) return rowsFromGrid(parsed.headers, parsed.rows);
-      return rowsFromGrid(parsed.headers, parsed.rows);
+      const table = rowsFromGrid(parsed.headers, parsed.rows);
+      validateContract(table, input.contract);
+      return table;
     }
     const content = input.content ?? await (await import("node:fs/promises")).readFile(input.path!, "utf8");
     const parsed = parseDelimited(content, format === "tsv" ? "\t" : undefined, input.headerRow ?? 0, true);
-    return rowsFromGrid(parsed.headers, parsed.rows);
+    const table = rowsFromGrid(parsed.headers, parsed.rows);
+    validateContract(table, input.contract);
+    return table;
   },
 });
 
