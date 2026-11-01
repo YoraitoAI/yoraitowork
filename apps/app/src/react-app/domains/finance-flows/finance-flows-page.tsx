@@ -1,9 +1,18 @@
 /** @jsxImportSource react */
-import { useCallback, useEffect, useState } from "react";
-import { Check, RefreshCw, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "@/app/lib/desktop";
+
+type FlowStep = {
+  id: string;
+  op: string;
+  description?: string;
+  needs?: string[];
+  input: Record<string, unknown>;
+  approval?: { action: string; summary: string };
+};
 
 type FlowSummary = {
   id: string;
@@ -11,7 +20,18 @@ type FlowSummary = {
   version: number;
   pack?: string;
   frozenHash?: string;
-  inputSlots?: Array<{ name: string; label: string; required?: boolean }>;
+  inputSlots?: Array<{ name: string; label: string; description?: string; required?: boolean }>;
+  steps?: FlowStep[];
+};
+
+type RunStep = {
+  stepId: string;
+  op: string;
+  mode: "executed" | "cached";
+  inputHash: string;
+  outputHash: string;
+  startedAt: string;
+  finishedAt: string;
 };
 
 type RunSummary = {
@@ -20,6 +40,7 @@ type RunSummary = {
   flowVersion: number;
   finishedAt: string;
   runHash: string;
+  steps?: RunStep[];
   outputs?: Record<string, unknown>;
 };
 
@@ -39,10 +60,18 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function display(value: unknown): string {
+  if (typeof value === "string") return value;
+  try { return JSON.stringify(value, null, 2); } catch { return String(value); }
+}
+
 export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
+  const [flowPaths, setFlowPaths] = useState<Record<string, Record<string, string>>>({});
+  const [selectedRun, setSelectedRun] = useState<RunSummary | null>(null);
+  const [evidence, setEvidence] = useState<unknown>(null);
   const [actor, setActor] = useState("");
   const [draftText, setDraftText] = useState("");
   const [draftResult, setDraftResult] = useState("");
@@ -61,17 +90,17 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
         desktopBridge.financeLocalActor(),
       ]);
       setFlows(nextFlows as FlowSummary[]);
-      setRuns((nextRuns as RunSummary[]).slice().sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, 20));
+      setRuns((nextRuns as RunSummary[]).slice().sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, 30));
       setApprovals(nextApprovals as ApprovalSummary[]);
       setActor((current) => current || (identity as { username: string }).username);
-    } catch (nextError) {
-      setError(errorText(nextError));
-    }
+    } catch (nextError) { setError(errorText(nextError)); }
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+
+  const draftFlow = useMemo(() => {
+    try { return JSON.parse(draftText) as FlowSummary; } catch { return null; }
+  }, [draftText]);
 
   const parseDraft = () => {
     try { return JSON.parse(draftText) as unknown; }
@@ -97,53 +126,52 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
     finally { setBusy(""); }
   };
 
+  const setPath = (flowId: string, slot: string, path: string) => {
+    setFlowPaths((current) => ({ ...current, [flowId]: { ...(current[flowId] ?? {}), [slot]: path } }));
+  };
+
+  const pickFile = (flowId: string, slot: string, file: File | null) => {
+    if (!file) return;
+    const path = window.__OPENWORK_ELECTRON__?.fileSystem?.getPathForFile?.(file) ?? "";
+    if (!path) { setError("Could not resolve the selected file path. Use the desktop app."); return; }
+    setPath(flowId, slot, path);
+  };
+
   const run = async (flow: FlowSummary) => {
-    setBusy(flow.id);
-    setMessage("");
-    setError("");
+    setBusy(flow.id); setMessage(""); setError("");
     try {
-      const required = (flow.inputSlots ?? []).filter((slot) => slot.required !== false);
-      const inputs = required.length
-        ? JSON.parse(window.prompt(`Inputs for ${flow.name} as JSON`, "{}") ?? "{}") as Record<string, unknown>
-        : {};
-      const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; paused?: { message?: string } };
+      const inputs = flowPaths[flow.id] ?? {};
+      const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !inputs[slot.name]?.trim());
+      if (missing.length) throw new Error(`Missing input: ${missing.map((slot) => slot.label).join(", ")}`);
+      const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary; paused?: { message?: string } };
       setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
+      if (result.manifest) setSelectedRun(result.manifest);
       await load();
-    } catch (nextError) {
-      setError(errorText(nextError));
-    } finally {
-      setBusy("");
-    }
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const openRun = async (run: RunSummary) => {
+    setSelectedRun(run); setEvidence(null); setError("");
+    try { setEvidence(await desktopBridge.financeFlowEvidence(run.runId)); }
+    catch (nextError) { setError(errorText(nextError)); }
   };
 
   const approve = async (approval: ApprovalSummary) => {
-    setBusy(approval.id);
-    setMessage("");
-    setError("");
-    try {
-      await desktopBridge.financeFlowApprove(approval.id, actor);
-      setMessage(`Approved ${approval.id}`);
-      await load();
-    } catch (nextError) {
-      setError(errorText(nextError));
-    } finally {
-      setBusy("");
-    }
+    setBusy(approval.id); setMessage(""); setError("");
+    try { await desktopBridge.financeFlowApprove(approval.id, actor); setMessage(`Approved ${approval.id}`); await load(); }
+    catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
   };
 
   const resume = async (approval: ApprovalSummary) => {
-    setBusy(approval.id);
-    setMessage("");
-    setError("");
+    setBusy(approval.id); setMessage(""); setError("");
     try {
       const result = await desktopBridge.financeFlowResume(approval.runId, approval.id) as { status?: string; paused?: { message?: string } };
       setMessage(result.status === "ok" ? `Run ${approval.runId} completed.` : result.paused?.message ?? `Run ${approval.runId} is ${result.status ?? "unknown"}.`);
       await load();
-    } catch (nextError) {
-      setError(errorText(nextError));
-    } finally {
-      setBusy("");
-    }
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
   };
 
   const pending = approvals.filter((approval) => approval.status === "pending");
@@ -154,43 +182,46 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">Flows</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Run frozen processes, inspect receipts, and approve write steps.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Draft, run, inspect, and approve repeatable finance processes.</p>
         </div>
         <div className="flex items-center gap-2">
           <label className="text-xs text-muted-foreground" htmlFor="flow-actor">Approver</label>
-          <input
-            id="flow-actor"
-            className="h-8 w-40 rounded-md border border-border bg-background px-2 text-sm"
-            value={actor}
-            onChange={(event) => setActor(event.target.value)}
-          />
-          <Button variant="outline" size="sm" onClick={() => void load()} disabled={Boolean(busy)}>
-            <RefreshCw className="size-3.5" /> Refresh
-          </Button>
+          <input id="flow-actor" className="h-8 w-40 rounded-md border border-border bg-background px-2 text-sm" value={actor} onChange={(event) => setActor(event.target.value)} />
+          <Button variant="outline" size="sm" onClick={() => void load()} disabled={Boolean(busy)}><RefreshCw className="size-3.5" /> Refresh</Button>
           {onClose ? <Button variant="ghost" size="sm" onClick={onClose}>Back to chat</Button> : null}
         </div>
       </header>
 
-      {!window.__OPENWORK_ELECTRON__ ? (
-        <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow approval is available in the desktop app.</p>
-      ) : null}
+      {!window.__OPENWORK_ELECTRON__ ? <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow authoring and approvals require the desktop app.</p> : null}
       {error ? <p className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</p> : null}
       {message ? <p className="rounded-md border border-border p-3 text-sm">{message}</p> : null}
 
       <details className="rounded-lg border border-border p-4" data-flow-draft>
-        <summary className="cursor-pointer text-sm font-medium">Draft or freeze a flow</summary>
-        <p className="mt-2 text-xs text-muted-foreground">Paste the flow JSON the agent drafted. Validate before freezing; freezing saves a version.</p>
-        <textarea
-          className="mt-3 min-h-40 w-full rounded-md border border-border bg-background p-3 font-mono text-xs"
-          value={draftText}
-          onChange={(event) => setDraftText(event.target.value)}
-          placeholder='{"schemaVersion":1,"id":"...","name":"...","version":1,"createdAt":"...","inputSlots":[],"steps":[]}'
-        />
+        <summary className="cursor-pointer text-sm font-medium">Draft, review, or freeze a flow</summary>
+        <p className="mt-2 text-xs text-muted-foreground">Paste the flow JSON the agent drafted in chat. Validate the steps, checks, and approval gates before freezing.</p>
+        <textarea className="mt-3 min-h-40 w-full rounded-md border border-border bg-background p-3 font-mono text-xs" value={draftText} onChange={(event) => setDraftText(event.target.value)} placeholder='{"schemaVersion":1,"id":"...","name":"...","version":1,"createdAt":"...","inputSlots":[],"steps":[]}' />
         <div className="mt-3 flex items-center gap-2">
           <Button size="sm" variant="outline" disabled={!draftText.trim() || Boolean(busy)} onClick={() => void draft()}>Validate draft</Button>
           <Button size="sm" disabled={!draftText.trim() || Boolean(busy)} onClick={() => void freeze()}>Freeze</Button>
           {draftResult ? <span className="font-mono text-[11px] text-muted-foreground">{draftResult}</span> : null}
         </div>
+        {draftFlow ? (
+          <div className="mt-4 space-y-3" data-flow-draft-preview>
+            <div className="text-xs text-muted-foreground">{draftFlow.name} · v{draftFlow.version} · {draftFlow.inputSlots?.length ?? 0} inputs · {draftFlow.steps?.length ?? 0} steps</div>
+            <div className="grid gap-2 md:grid-cols-2">
+              {(draftFlow.inputSlots ?? []).map((slot) => <div key={slot.name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{slot.label}</span><span className="ml-2 font-mono text-muted-foreground">{slot.name}</span></div>)}
+            </div>
+            <ol className="space-y-2">
+              {(draftFlow.steps ?? []).map((step) => (
+                <li key={step.id} className="rounded border border-border px-3 py-2">
+                  <div className="flex items-center justify-between gap-3 text-sm"><span>{step.description ?? step.op}</span><span className="font-mono text-[11px] text-muted-foreground">{step.id}</span></div>
+                  <div className="mt-1 font-mono text-[11px] text-muted-foreground">{step.op}{step.needs?.length ? ` · after ${step.needs.join(", ")}` : ""}{step.approval ? ` · approval: ${step.approval.summary}` : ""}</div>
+                  {typeof step.input.sql === "string" ? <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">SQL</summary><pre className="mt-1 overflow-auto rounded bg-muted p-2 text-[11px]">{step.input.sql}</pre></details> : null}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
       </details>
 
       <section className="space-y-3">
@@ -203,9 +234,7 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
                 <div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.action} · {approval.stepId} · {approval.runId}</div>
                 <div className="mt-1 font-mono text-[11px] text-muted-foreground">payload {approval.payloadHash.slice(0, 16)}…</div>
               </div>
-              <Button size="sm" disabled={!actor.trim() || busy === approval.id} onClick={() => void approve(approval)}>
-                <Check className="size-3.5" /> Approve
-              </Button>
+              <Button size="sm" disabled={!actor.trim() || busy === approval.id} onClick={() => void approve(approval)}><Check className="size-3.5" /> Approve</Button>
             </div>
           </div>
         ))}
@@ -215,55 +244,65 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
         <h2 className="text-sm font-medium">Approved, ready to resume</h2>
         {approved.length === 0 ? <p className="text-sm text-muted-foreground">No approved runs are waiting to resume.</p> : approved.map((approval) => (
           <div key={approval.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4">
-            <div>
-              <div className="text-sm font-medium">{approval.summary}</div>
-              <div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.runId} · approved by {approval.approvedBy}</div>
-            </div>
-            <Button size="sm" disabled={busy === approval.id} onClick={() => void resume(approval)}>
-              <RotateCcw className="size-3.5" /> Resume
-            </Button>
+            <div><div className="text-sm font-medium">{approval.summary}</div><div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.runId} · approved by {approval.approvedBy}</div></div>
+            <Button size="sm" disabled={busy === approval.id} onClick={() => void resume(approval)}><RotateCcw className="size-3.5" /> Resume</Button>
           </div>
         ))}
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-medium">Flows</h2>
-        {flows.length === 0 ? <p className="text-sm text-muted-foreground">No frozen flows yet. Ask the agent to freeze one.</p> : (
-          <div className="overflow-hidden rounded-lg border border-border">
-            {flows.map((flow) => (
-              <div key={`${flow.id}@${flow.version}`} className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0">
-                <div>
-                  <div className="text-sm font-medium">{flow.name}</div>
-                  <div className="font-mono text-[11px] text-muted-foreground">{flow.id} · v{flow.version} · {flow.pack ?? "no pack"}</div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="font-mono text-[11px] text-muted-foreground">{flow.frozenHash?.slice(0, 16)}…</div>
-                  <Button size="sm" variant="outline" disabled={busy === flow.id} onClick={() => void run(flow)}>
-                    Run
-                  </Button>
-                </div>
+        <h2 className="text-sm font-medium">Frozen flows</h2>
+        {flows.length === 0 ? <p className="text-sm text-muted-foreground">No frozen flows yet. Draft one above or ask the agent to freeze one.</p> : flows.map((flow) => {
+          const paths = flowPaths[flow.id] ?? {};
+          const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !paths[slot.name]?.trim());
+          return (
+            <div key={`${flow.id}@${flow.version}`} className="rounded-lg border border-border p-4" data-flow-id={flow.id}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><div className="text-sm font-medium">{flow.name}</div><div className="font-mono text-[11px] text-muted-foreground">{flow.id} · v{flow.version} · {flow.pack ?? "no pack"} · {flow.frozenHash?.slice(0, 16)}…</div></div>
+                <Button size="sm" variant="outline" disabled={Boolean(busy) || missing.length > 0} onClick={() => void run(flow)}>Run</Button>
               </div>
-            ))}
-          </div>
-        )}
+              {(flow.inputSlots ?? []).length > 0 ? (
+                <div className="mt-3 grid gap-2 md:grid-cols-2">
+                  {(flow.inputSlots ?? []).map((slot) => (
+                    <label key={slot.name} className="space-y-1 text-xs">
+                      <span className="text-muted-foreground">{slot.label}{slot.required === false ? " (optional)" : ""}</span>
+                      <input className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]" value={paths[slot.name] ?? ""} onChange={(event) => setPath(flow.id, slot.name, event.target.value)} placeholder="/path/to/input" />
+                      <input type="file" className="w-full text-[11px]" onChange={(event) => pickFile(flow.id, slot.name, event.target.files?.[0] ?? null)} />
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </section>
 
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Recent runs</h2>
-        {runs.length === 0 ? <p className="text-sm text-muted-foreground">No runs yet.</p> : (
-          <div className="overflow-hidden rounded-lg border border-border">
-            {runs.map((run) => (
-              <div key={run.runId} className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 last:border-b-0">
-                <div>
-                  <div className="font-mono text-xs">{run.runId}</div>
-                  <div className="text-xs text-muted-foreground">{run.flowId} · v{run.flowVersion} · {new Date(run.finishedAt).toLocaleString()}</div>
-                </div>
-                <div className="font-mono text-[11px] text-muted-foreground">{run.runHash.slice(0, 16)}…</div>
+        {runs.length === 0 ? <p className="text-sm text-muted-foreground">No runs yet.</p> : runs.map((run) => (
+          <button key={run.runId} type="button" className="flex w-full items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left hover:bg-muted/40" onClick={() => void openRun(run)} data-flow-run={run.runId}>
+            <span><span className="block font-mono text-xs">{run.runId}</span><span className="text-xs text-muted-foreground">{run.flowId} · v{run.flowVersion} · {new Date(run.finishedAt).toLocaleString()}</span></span>
+            <span className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">{run.runHash.slice(0, 16)}… <ChevronRight className="size-3.5" /></span>
+          </button>
+        ))}
+      </section>
+
+      {selectedRun ? (
+        <section className="space-y-3" data-flow-run-detail={selectedRun.runId}>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-medium">Run {selectedRun.runId}</h2><Button size="sm" variant="ghost" onClick={() => { setSelectedRun(null); setEvidence(null); }}>Close</Button></div>
+          <div className="font-mono text-[11px] text-muted-foreground">{selectedRun.flowId} v{selectedRun.flowVersion} · {selectedRun.runHash}</div>
+          <div className="space-y-2">
+            {(selectedRun.steps ?? []).map((step) => (
+              <div key={step.stepId} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
+                <span className="font-medium">{step.stepId} <span className="font-mono text-muted-foreground">{step.op}</span></span>
+                <span className="font-mono text-[11px] text-muted-foreground">{step.mode} · {step.outputHash.slice(0, 16)}…</span>
               </div>
             ))}
           </div>
-        )}
-      </section>
+          <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => void openRun(selectedRun)}>Refresh evidence</Button>{evidence ? <span className="text-xs text-muted-foreground">Evidence loaded</span> : null}</div>
+          {evidence ? <pre className="max-h-80 overflow-auto rounded border border-border bg-muted p-3 text-[11px]">{display(evidence)}</pre> : null}
+        </section>
+      ) : null}
     </div>
   );
 }
