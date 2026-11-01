@@ -47,6 +47,16 @@ type RunSummary = {
   error?: string;
 };
 
+type ScheduleSummary = {
+  id: string;
+  flowId: string;
+  intervalMinutes: number;
+  enabled: boolean;
+  lastRunAt?: string | null;
+  lastStatus?: string | null;
+  lastError?: string | null;
+};
+
 type DecisionTable = {
   id: string;
   name: string;
@@ -80,6 +90,10 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
   const [decisions, setDecisions] = useState<DecisionTable[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleSummary[]>([]);
+  const [scheduleFlow, setScheduleFlow] = useState("");
+  const [scheduleMinutes, setScheduleMinutes] = useState(60);
+  const [scheduleInputs, setScheduleInputs] = useState("{}");
   const [flowPaths, setFlowPaths] = useState<Record<string, Record<string, string>>>({});
   const [selectedRun, setSelectedRun] = useState<RunSummary | null>(null);
   const [evidence, setEvidence] = useState<unknown>(null);
@@ -95,18 +109,20 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
     if (!window.__OPENWORK_ELECTRON__) return;
     setError("");
     try {
-      const [nextFlows, nextDrafts, nextRuns, nextApprovals, nextDecisions, identity] = await Promise.all([
+      const [nextFlows, nextDrafts, nextRuns, nextApprovals, nextDecisions, nextSchedules, identity] = await Promise.all([
         desktopBridge.financeFlowList(),
         desktopBridge.financeFlowDrafts(),
         desktopBridge.financeFlowRuns(),
         desktopBridge.financeFlowApprovals(),
         desktopBridge.financeDecisionList(),
+        desktopBridge.financeScheduleList(),
         desktopBridge.financeLocalActor(),
       ]);
       setFlows(nextFlows as FlowSummary[]);
       setRuns((nextRuns as RunSummary[]).slice().sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, 30));
       setApprovals(nextApprovals as ApprovalSummary[]);
       setDecisions(nextDecisions as DecisionTable[]);
+      setSchedules(nextSchedules as ScheduleSummary[]);
       const drafts = nextDrafts as FlowSummary[];
       if (drafts[0]) setDraftText((current) => current || JSON.stringify(drafts[0], null, 2));
       setActor((current) => current || (identity as { username: string }).username);
@@ -192,6 +208,24 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
         label: "stored",
       }, actor);
       setMessage(`Recorded decision in ${tableId}`);
+      await load();
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const saveSchedule = async () => {
+    if (!scheduleFlow) return;
+    setBusy("schedule"); setError("");
+    try {
+      await desktopBridge.financeScheduleSave({
+        schemaVersion: 1,
+        id: `schedule-${scheduleFlow}`,
+        flowId: scheduleFlow,
+        intervalMinutes: scheduleMinutes,
+        inputs: JSON.parse(scheduleInputs) as Record<string, unknown>,
+        enabled: true,
+      });
+      setMessage(`Scheduled ${scheduleFlow}`);
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
@@ -351,6 +385,25 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
             </div>
           );
         })}
+      </section>
+
+      <section className="space-y-3" data-flow-schedules>
+        <h2 className="text-sm font-medium">Schedules</h2>
+        <div className="grid gap-2 rounded-lg border border-border p-3 md:grid-cols-4">
+          <select className="h-8 rounded border border-border bg-background px-2 text-xs" value={scheduleFlow} onChange={(event) => setScheduleFlow(event.target.value)}>
+            <option value="">Choose flow</option>
+            {flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
+          </select>
+          <input className="h-8 rounded border border-border bg-background px-2 text-xs" type="number" min={1} value={scheduleMinutes} onChange={(event) => setScheduleMinutes(Number(event.target.value))} />
+          <input className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={scheduleInputs} onChange={(event) => setScheduleInputs(event.target.value)} />
+          <Button size="sm" disabled={!scheduleFlow || Boolean(busy)} onClick={() => void saveSchedule()}>Schedule</Button>
+        </div>
+        {schedules.length === 0 ? <p className="text-sm text-muted-foreground">No schedules.</p> : schedules.map((schedule) => (
+          <div key={schedule.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
+            <span><span className="font-medium">{schedule.flowId}</span><span className="ml-2 font-mono text-muted-foreground">every {schedule.intervalMinutes}m · {schedule.enabled ? "enabled" : "disabled"}{schedule.lastStatus ? ` · ${schedule.lastStatus}` : ""}</span></span>
+            <span className="flex items-center gap-2">{schedule.lastError ? <span className="text-destructive">{schedule.lastError}</span> : null}<Button size="sm" variant="ghost" onClick={() => void desktopBridge.financeScheduleRunDue()}>Run due</Button><Button size="sm" variant="ghost" onClick={() => void desktopBridge.financeScheduleDelete(schedule.id).then(load)}>Delete</Button></span>
+          </div>
+        ))}
       </section>
 
       <section className="space-y-3" data-flow-decisions>
