@@ -45,7 +45,7 @@ describe("finance flows page", () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
       expect(container.textContent).toContain("Waiting for approval");
-      expect(container.textContent).toContain("Draft or freeze a flow");
+      expect(container.textContent).toContain("Draft, review, or freeze a flow");
       expect(container.textContent).toContain("Commit approved journal");
       const approve = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Approve"));
       expect(approve).toBeTruthy();
