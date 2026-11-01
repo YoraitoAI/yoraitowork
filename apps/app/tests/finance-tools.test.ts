@@ -29,6 +29,7 @@ describe("finance tool registry", () => {
       "finance.flow.approvals",
       "finance.flow.approve",
       "finance.flow.draft",
+      "finance.flow.drafts",
       "finance.flow.evidence",
       "finance.flow.evidence_export",
       "finance.flow.freeze",
@@ -63,8 +64,8 @@ describe("finance tool registry", () => {
       "table.to_rows",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(56);
-    expect(financeTools.mcpTools()).toHaveLength(39);
+    expect(financeTools.list()).toHaveLength(57);
+    expect(financeTools.mcpTools()).toHaveLength(40);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");

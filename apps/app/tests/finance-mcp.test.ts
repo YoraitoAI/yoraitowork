@@ -26,7 +26,7 @@ describe("finance MCP server", () => {
   test("lists the model-facing finance tools", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(39);
+    expect(tools).toHaveLength(40);
     const names = tools.map((tool) => tool.name);
     expect(names).toContain("finance_analysis_working_capital");
     expect(names).toContain("finance_quickbooks_profit_loss");
@@ -82,6 +82,6 @@ describe("finance MCP server", () => {
     });
     expect(result.isError).toBe(true);
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(39);
+    expect(tools).toHaveLength(40);
   });
 });

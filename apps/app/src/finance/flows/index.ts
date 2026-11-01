@@ -10,5 +10,5 @@ export type { FlowLedger, FlowLedgerEvent } from "./ledger";
 export type { FlowApprovalStore } from "./approvals";
 export { flowDefinitionSchema, flowInputsSchema, flowRunResultSchema } from "./schema";
 export type { FlowApproval, FlowDefinition, FlowInputs, FlowRunManifest, FlowRunResult, FlowRunState, FlowStep } from "./schema";
-export { FileFlowRunStateStore, FileFlowRunStore, FileFlowStore, MemoryFlowRunStateStore, MemoryFlowRunStore, MemoryFlowStore } from "./store";
-export type { FlowRunStateStore, FlowRunStore, FlowStore } from "./store";
+export { FileFlowDraftStore, FileFlowRunStateStore, FileFlowRunStore, FileFlowStore, MemoryFlowDraftStore, MemoryFlowRunStateStore, MemoryFlowRunStore, MemoryFlowStore } from "./store";
+export type { FlowDraftStore, FlowRunStateStore, FlowRunStore, FlowStore } from "./store";

@@ -31,3 +31,17 @@ describe("flow recorder", () => {
     expect(validateFlowDefinition(flow, registry)).toEqual([]);
   });
 });
+
+import { patchStepInput, removeMapping, setMapping } from "../src/finance/flows/authoring";
+
+describe("flow authoring edits", () => {
+  test("edits mapped columns without changing the rest of the flow", () => {
+    const flow = { schemaVersion: 1 as const, id: "edit", name: "Edit", version: 1, createdAt: "2026-10-31T00:00:00.000Z", inputSlots: [], steps: [{ id: "map", op: "table.map", input: { mapping: { amount: "amount" }, strict: true } }] };
+    const changed = setMapping(flow, "map", "paid_at", "date");
+    expect((changed.steps[0]?.input.mapping as Record<string, unknown>).paid_at).toBe("date");
+    expect((changed.steps[0]?.input as Record<string, unknown>).strict).toBe(true);
+    const removed = removeMapping(changed, "map", "amount");
+    expect((removed.steps[0]?.input.mapping as Record<string, unknown>).amount).toBeUndefined();
+    expect(patchStepInput(removed, "map", { strict: false }).steps[0]?.input.strict).toBe(false);
+  });
+});

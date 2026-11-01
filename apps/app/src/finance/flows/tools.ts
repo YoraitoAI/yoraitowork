@@ -8,7 +8,7 @@ import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner"
 import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
 import type { FlowLedger } from "./ledger";
 import type { FlowReplayStore } from "./replay";
-import { MemoryFlowRunStateStore, MemoryFlowRunStore, MemoryFlowStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "./store";
+import { MemoryFlowDraftStore, MemoryFlowRunStateStore, MemoryFlowRunStore, MemoryFlowStore, type FlowDraftStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "./store";
 
 export function createFlowTools(
   registry: FinanceToolRegistry,
@@ -19,11 +19,13 @@ export function createFlowTools(
     approvals?: FlowApprovalStore;
     ledger?: FlowLedger;
     replay?: FlowReplayStore;
+    draftStore?: FlowDraftStore;
   } = {},
 ) {
   const flowStore = options.flowStore ?? new MemoryFlowStore();
   const runStore = options.runStore ?? new MemoryFlowRunStore();
   const stateStore = options.stateStore ?? new MemoryFlowRunStateStore();
+  const draftStore = options.draftStore ?? new MemoryFlowDraftStore();
   const approvalsStore = options.approvals ?? new MemoryFlowApprovalStore();
 
   const freeze = defineFinanceTool({
@@ -33,7 +35,7 @@ export function createFlowTools(
     category: "workflow",
     sideEffect: "artifact",
     exposure: "flow",
-    inputSchema: z.object({ flow: flowDefinitionSchema }),
+    inputSchema: z.object({ flow: flowDefinitionSchema, save: z.boolean().optional() }),
     outputSchema: z.object({ id: z.string(), version: z.number(), hash: z.string() }),
     async run(input) {
       const errors = validateFlowDefinition(input.flow, registry);
@@ -43,6 +45,7 @@ export function createFlowTools(
       const version = latest && latest.frozenHash !== hash ? Math.max(input.flow.version, latest.version + 1) : input.flow.version;
       const frozen: FlowDefinition = { ...input.flow, version, frozenHash: hash };
       await flowStore.save(frozen);
+      await draftStore.delete(frozen.id);
       return { id: frozen.id, version: frozen.version, hash };
     },
   });
@@ -55,7 +58,7 @@ export function createFlowTools(
     category: "workflow",
     sideEffect: "read",
     exposure: "flow",
-    inputSchema: z.object({ flow: flowDefinitionSchema }),
+    inputSchema: z.object({ flow: flowDefinitionSchema, save: z.boolean().optional() }),
     outputSchema: z.object({
       ok: z.boolean(),
       errors: z.array(z.string()),
@@ -63,6 +66,7 @@ export function createFlowTools(
     }),
     async run(input) {
       const errors = validateFlowDefinition(input.flow, registry);
+      if (errors.length === 0 && input.save !== false) await draftStore.save(input.flow);
       return { ok: errors.length === 0, errors, hash: await hashFlow(input.flow) };
     },
   });
@@ -344,5 +348,18 @@ export function createFlowTools(
     },
   });
 
-  return [draft, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, evidenceExport, verify] satisfies FinanceTool[];
+
+  const drafts = defineFinanceTool({
+    name: "finance.flow.drafts",
+    title: "List flow drafts",
+    description: "List agent-created flow drafts waiting for review and freezing.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "flow",
+    inputSchema: z.object({}),
+    outputSchema: z.array(flowDefinitionSchema),
+    async run() { return draftStore.list(); },
+  });
+
+  return [draft, drafts, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, evidenceExport, verify] satisfies FinanceTool[];
 }

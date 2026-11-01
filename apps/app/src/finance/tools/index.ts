@@ -5,7 +5,7 @@ import { createJournalTools } from "./journal-tools";
 import { createQuickBooksJournalTools } from "./quickbooks-journal-tools";
 import { cloudTools } from "./cloud-tools";
 import { artifactOperations, decisionOperations, documentOperations, sqlOperations, tableOperations } from "../operations";
-import { createFlowTools, type FlowApprovalStore, type FlowLedger, type FlowReplayStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "../flows";
+import { createFlowTools, type FlowApprovalStore, type FlowDraftStore, type FlowLedger, type FlowReplayStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "../flows";
 import type { ApprovalStoreLike } from "../approvals";
 
 export function createFinanceToolRegistry(options: {
@@ -16,6 +16,7 @@ export function createFinanceToolRegistry(options: {
   journalApprovalStore?: ApprovalStoreLike;
   flowLedger?: FlowLedger;
   flowReplayStore?: FlowReplayStore;
+  flowDraftStore?: FlowDraftStore;
 } = {}): FinanceToolRegistry {
   const registry = new FinanceToolRegistry();
   for (const operation of [...tableOperations, ...artifactOperations, ...sqlOperations, ...documentOperations, ...decisionOperations]) registry.register(operation);
@@ -28,6 +29,7 @@ export function createFinanceToolRegistry(options: {
     approvals: options.flowApprovalStore,
     ledger: options.flowLedger,
     replay: options.flowReplayStore,
+    draftStore: options.flowDraftStore,
   })) registry.register(tool);
   for (const tool of createJournalTools(options.journalApprovalStore)) registry.register(tool);
   for (const tool of createQuickBooksJournalTools(options.journalApprovalStore)) registry.register(tool);
