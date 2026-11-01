@@ -2047,6 +2047,7 @@ export function SessionPage(props: SessionPageProps) {
                         // carrying the previous workspace's text across.
                         key={props.newTaskComposer?.draftOwnerKey}
                         providerCount={providerCount}
+                        busy={!props.clientConnected}
                         onRunTask={(prompt, attachments, handoff) =>
                           props.sidebar.onCreateTaskWithPrompt?.(props.selectedWorkspaceId, prompt, attachments, handoff)
                         }
