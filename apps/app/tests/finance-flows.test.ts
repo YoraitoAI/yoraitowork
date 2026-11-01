@@ -381,3 +381,25 @@ describe("flow versioning", () => {
     expect(stored[0]?.version).toBe(2);
   });
 });
+
+import { documentExtractTool } from "../src/finance/operations";
+
+describe("flow evidence PDF", () => {
+  test("writes a readable PDF evidence pack", async () => {
+    const runStore = new MemoryFlowRunStore();
+    const ledger = new MemoryFlowLedger();
+    const registry = createFinanceToolRegistry({ flowRunStore: runStore, flowLedger: ledger });
+    const result = await runFlow(flow(), { orders }, { tools: registry, runStore, ledger, randomId: () => "pdf" });
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-evidence-pdf-"));
+    try {
+      const path = join(dir, "evidence.pdf");
+      const exported = await registry.call("finance.flow.evidence_export", { runId: result.manifest!.runId, path, format: "pdf" }) as { sha256: string };
+      expect(exported.sha256).toHaveLength(64);
+      const extracted = await documentExtractTool.run({ path, format: "pdf" }) as { text: string };
+      expect(extracted.text).toContain("Yoraito flow evidence pack");
+      expect(extracted.text).toContain(result.manifest!.runId);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

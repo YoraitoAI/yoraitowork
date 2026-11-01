@@ -280,7 +280,7 @@ export function createFlowTools(
     inputSchema: z.object({
       runId: z.string().min(1),
       path: z.string().min(1),
-      format: z.enum(["json", "zip"]).optional(),
+      format: z.enum(["json", "zip", "pdf"]).optional(),
     }),
     outputSchema: z.object({
       path: z.string(),
@@ -295,15 +295,47 @@ export function createFlowTools(
       const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
       const verification = options.ledger ? await options.ledger.verify() : { ok: false, error: "No ledger is configured." };
       const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, approvals, ledger, verification };
-      const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : "json");
-      const encoded = format === "zip"
-        ? await buildZip([
-            { name: "manifest.json", data: utf8Bytes(JSON.stringify(run, null, 2)) },
-            { name: "approvals.json", data: utf8Bytes(JSON.stringify(approvals, null, 2)) },
-            { name: "ledger.jsonl", data: utf8Bytes(ledger.map((event) => JSON.stringify(event)).join("\n") + "\n") },
-            { name: "verification.json", data: utf8Bytes(JSON.stringify(verification, null, 2)) },
-          ])
-        : new TextEncoder().encode(JSON.stringify(pack, null, 2));
+      const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : input.path.toLowerCase().endsWith(".pdf") ? "pdf" : "json");
+      let encoded: Uint8Array;
+      if (format === "zip") {
+        encoded = await buildZip([
+          { name: "manifest.json", data: utf8Bytes(JSON.stringify(run, null, 2)) },
+          { name: "approvals.json", data: utf8Bytes(JSON.stringify(approvals, null, 2)) },
+          { name: "ledger.jsonl", data: utf8Bytes(ledger.map((event) => JSON.stringify(event)).join("\n") + "\n") },
+          { name: "verification.json", data: utf8Bytes(JSON.stringify(verification, null, 2)) },
+        ]);
+      } else if (format === "pdf") {
+        const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
+        const pdf = await PDFDocument.create();
+        const font = await pdf.embedFont(StandardFonts.Helvetica);
+        const mono = await pdf.embedFont(StandardFonts.Courier);
+        const lines = [
+          "Yoraito flow evidence pack",
+          `Run: ${run.runId}`,
+          `Flow: ${run.flowId} v${run.flowVersion}`,
+          `Run hash: ${run.runHash}`,
+          `Ledger verified: ${String(verification.ok)}`,
+          "",
+          "Steps:",
+          ...run.steps.map((step) => `${step.stepId}  ${step.op}  ${step.mode}  ${step.outputHash}`),
+          "",
+          "Approvals:",
+          ...approvals.map((approval) => `${approval.id}  ${approval.status}  ${approval.action}  ${approval.payloadHash}`),
+          "",
+          "Ledger events:",
+          ...ledger.map((event) => `${event.seq}  ${event.type}  ${event.hash}`),
+        ];
+        let page = pdf.addPage();
+        let y = page.getHeight() - 48;
+        for (const line of lines) {
+          if (y < 48) { page = pdf.addPage(); y = page.getHeight() - 48; }
+          page.drawText(line.slice(0, 100), { x: 48, y, size: 9, font: line.startsWith("Run:") || line.startsWith("Flow:") ? font : mono, color: rgb(0.05, 0.12, 0.24) });
+          y -= 13;
+        }
+        encoded = await pdf.save();
+      } else {
+        encoded = new TextEncoder().encode(JSON.stringify(pack, null, 2));
+      }
       const { mkdir, writeFile } = await import("node:fs/promises");
       const { dirname } = await import("node:path");
       await mkdir(dirname(input.path), { recursive: true });
