@@ -21,6 +21,7 @@ describe("finance flows page", () => {
     (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
       invokeDesktop: async (command: string, ...args: unknown[]) => {
         calls.push(`${command}:${args.join(",")}`);
+        if (command === "financeFlowDrafts") return [];
         if (command === "financeFlowList") return [{ id: "revenue-scenario", name: "Revenue scenario", version: 1, pack: "close", frozenHash: "a".repeat(64) }];
         if (command === "financeFlowRuns") return [];
         if (command === "financeLocalActor") return { username: "reviewer" };

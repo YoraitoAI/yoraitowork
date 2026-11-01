@@ -403,3 +403,18 @@ describe("flow evidence PDF", () => {
     }
   });
 });
+
+import { MemoryFlowDraftStore } from "../src/finance/flows/store";
+
+describe("flow drafts", () => {
+  test("saves a valid draft and lists it for review", async () => {
+    const drafts = new MemoryFlowDraftStore();
+    const registry = createFinanceToolRegistry({ flowDraftStore: drafts });
+    const draft = flow();
+    const result = await registry.call("finance.flow.draft", { flow: draft }) as { ok: boolean };
+    expect(result.ok).toBe(true);
+    const listed = await registry.call("finance.flow.drafts", {}) as FlowDefinition[];
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.id).toBe(draft.id);
+  });
+});

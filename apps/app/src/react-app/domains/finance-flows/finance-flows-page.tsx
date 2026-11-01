@@ -4,6 +4,7 @@ import { Check, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "@/app/lib/desktop";
+import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/authoring";
 
 type FlowStep = {
   id: string;
@@ -84,8 +85,9 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
     if (!window.__OPENWORK_ELECTRON__) return;
     setError("");
     try {
-      const [nextFlows, nextRuns, nextApprovals, identity] = await Promise.all([
+      const [nextFlows, nextDrafts, nextRuns, nextApprovals, identity] = await Promise.all([
         desktopBridge.financeFlowList(),
+        desktopBridge.financeFlowDrafts(),
         desktopBridge.financeFlowRuns(),
         desktopBridge.financeFlowApprovals(),
         desktopBridge.financeLocalActor(),
@@ -93,6 +95,8 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       setFlows(nextFlows as FlowSummary[]);
       setRuns((nextRuns as RunSummary[]).slice().sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, 30));
       setApprovals(nextApprovals as ApprovalSummary[]);
+      const drafts = nextDrafts as FlowSummary[];
+      if (drafts[0]) setDraftText((current) => current || JSON.stringify(drafts[0], null, 2));
       setActor((current) => current || (identity as { username: string }).username);
     } catch (nextError) { setError(errorText(nextError)); }
   }, []);
@@ -102,6 +106,11 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const draftFlow = useMemo(() => {
     try { return JSON.parse(draftText) as FlowSummary; } catch { return null; }
   }, [draftText]);
+
+  const editDraft = (mutate: (flow: FlowSummary) => FlowSummary) => {
+    if (!draftFlow) return;
+    setDraftText(JSON.stringify(mutate(draftFlow), null, 2));
+  };
 
   const parseDraft = () => {
     try { return JSON.parse(draftText) as unknown; }
@@ -229,6 +238,19 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
                   <div className="flex items-center justify-between gap-3 text-sm"><span>{step.description ?? step.op}</span><span className="font-mono text-[11px] text-muted-foreground">{step.id}</span></div>
                   <div className="mt-1 font-mono text-[11px] text-muted-foreground">{step.op}{step.needs?.length ? ` · after ${step.needs.join(", ")}` : ""}{step.approval ? ` · approval: ${step.approval.summary}` : ""}</div>
                   <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">Parameters</summary><pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 text-[11px]">{JSON.stringify(step.input, null, 2)}</pre></details>
+                  {step.op === "table.map" && step.input.mapping && typeof step.input.mapping === "object" ? (
+                    <details className="mt-1" open><summary className="cursor-pointer text-[11px] text-muted-foreground">Column mapping</summary>
+                      <div className="mt-1 space-y-1">
+                        {Object.entries(step.input.mapping as Record<string, unknown>).map(([source, semantic]) => (
+                          <div key={source} className="flex items-center gap-2 text-[11px]">
+                            <span className="w-1/2 truncate font-mono">{source}</span>
+                            <input className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-2" value={String(semantic)} onChange={(event) => editDraft((current) => setMapping(current as never, step.id, source, event.target.value) as FlowSummary)} />
+                            <button type="button" className="text-muted-foreground hover:text-destructive" onClick={() => editDraft((current) => removeMapping(current as never, step.id, source) as FlowSummary)}>Remove</button>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ) : null}
                   {typeof step.input.sql === "string" ? <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">SQL</summary><pre className="mt-1 overflow-auto rounded bg-muted p-2 text-[11px]">{step.input.sql}</pre></details> : null}
                 </li>
               ))}

@@ -178,3 +178,58 @@ export class FileFlowRunStateStore implements FlowRunStateStore {
     await rm(await pathFor(this.dir, `${runId}.json`), { force: true });
   }
 }
+
+
+export interface FlowDraftStore {
+  save(flow: FlowDefinition): Promise<FlowDefinition>;
+  list(): Promise<FlowDefinition[]>;
+  get(id: string): Promise<FlowDefinition | null>;
+  delete(id: string): Promise<void>;
+}
+
+export class MemoryFlowDraftStore implements FlowDraftStore {
+  private readonly drafts = new Map<string, FlowDefinition>();
+
+  async save(flow: FlowDefinition): Promise<FlowDefinition> {
+    this.drafts.set(flow.id, structuredClone(flow));
+    return structuredClone(flow);
+  }
+
+  async list(): Promise<FlowDefinition[]> {
+    return [...this.drafts.values()].map((flow) => structuredClone(flow));
+  }
+
+  async get(id: string): Promise<FlowDefinition | null> {
+    return structuredClone(this.drafts.get(id) ?? null);
+  }
+
+  async delete(id: string): Promise<void> {
+    this.drafts.delete(id);
+  }
+}
+
+export class FileFlowDraftStore implements FlowDraftStore {
+  constructor(private readonly dir: string) {}
+
+  async save(flow: FlowDefinition): Promise<FlowDefinition> {
+    await writeJson(await pathFor(this.dir, `${flow.id}.json`), flow);
+    return structuredClone(flow);
+  }
+
+  async list(): Promise<FlowDefinition[]> {
+    const { readdir } = await import("node:fs/promises");
+    let names: string[] = [];
+    try { names = await readdir(this.dir); } catch (error) { if ((error as { code?: string }).code !== "ENOENT") throw error; }
+    const flows = await Promise.all(names.filter((name) => name.endsWith(".json")).map(async (name) => readJson<FlowDefinition>(await pathFor(this.dir, name))));
+    return flows.filter((flow): flow is FlowDefinition => Boolean(flow));
+  }
+
+  async get(id: string): Promise<FlowDefinition | null> {
+    return readJson<FlowDefinition>(await pathFor(this.dir, `${id}.json`));
+  }
+
+  async delete(id: string): Promise<void> {
+    const { rm } = await import("node:fs/promises");
+    await rm(await pathFor(this.dir, `${id}.json`), { force: true });
+  }
+}
