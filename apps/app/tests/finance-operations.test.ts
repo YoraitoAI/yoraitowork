@@ -111,3 +111,18 @@ describe("embedded PDF extraction", () => {
     expect(result.text).toContain("Yoraito PDF fixture");
   });
 });
+
+import { decisionApplyTool } from "../src/finance/operations";
+
+describe("decision tables", () => {
+  test("applies ordered stored decisions before judgment", async () => {
+    const result = await decisionApplyTool.run({
+      table: { headers: ["vendor", "amount"], rows: [{ vendor: "Acme", amount: 10 }, { vendor: "New Co", amount: 20 }] },
+      decisions: [{ match: { vendor: "acme" }, result: { category: "Known vendor" }, label: "stored" }],
+    }) as { table: { rows: Array<Record<string, unknown>> }; matched: number; unmatched: number };
+    expect(result.matched).toBe(1);
+    expect(result.unmatched).toBe(1);
+    expect(result.table.rows[0]).toMatchObject({ category: "Known vendor", _decision: "stored" });
+    expect(result.table.rows[1]).toMatchObject({ _decision: null });
+  });
+});
