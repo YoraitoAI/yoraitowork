@@ -303,3 +303,26 @@ describe("flow evidence", () => {
     expect(verify.events).toBe(evidence.ledger.length);
   });
 });
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+describe("flow evidence export", () => {
+  test("writes a hashed evidence pack", async () => {
+    const runStore = new MemoryFlowRunStore();
+    const ledger = new MemoryFlowLedger();
+    const registry = createFinanceToolRegistry({ flowRunStore: runStore, flowLedger: ledger });
+    const result = await runFlow(flow(), { orders }, { tools: registry, runStore, ledger, randomId: () => "export" });
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-evidence-"));
+    try {
+      const path = join(dir, "evidence.json");
+      const exported = await registry.call("finance.flow.evidence_export", { runId: result.manifest!.runId, path }) as { sha256: string; events: number };
+      expect(exported.sha256).toHaveLength(64);
+      expect(exported.events).toBeGreaterThan(0);
+      expect(existsSync(path)).toBe(true);
+      expect(JSON.parse(readFileSync(path, "utf8")).run.runId).toBe(result.manifest!.runId);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
