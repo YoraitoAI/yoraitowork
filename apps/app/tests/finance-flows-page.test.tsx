@@ -25,6 +25,7 @@ describe("finance flows page", () => {
         if (command === "financeFlowRuns") return [];
         if (command === "financeLocalActor") return { username: "reviewer" };
         if (command === "financeFlowApprove") { status = "approved"; return { id: args[0], status: "approved" }; }
+        if (command === "financeFlowRunStored") return { status: "ok" };
         if (command === "financeFlowApprovals") return [{
           id: "fap_1", runId: "run_1", stepId: "commit", action: "journal.commit",
           summary: "Commit approved journal", payloadHash: "b".repeat(64), status,
@@ -50,6 +51,13 @@ describe("finance flows page", () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
       expect(calls.some((call) => call.startsWith("financeFlowApprove:fap_1,reviewer"))).toBe(true);
+      const run = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Run"));
+      expect(run).toBeTruthy();
+      await act(async () => {
+        run?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(calls.some((call) => call.startsWith("financeFlowRunStored:revenue-scenario"))).toBe(true);
     } finally {
       await act(async () => {
         root.unmount();
