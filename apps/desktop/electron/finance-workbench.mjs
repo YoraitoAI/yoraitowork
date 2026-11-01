@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { app } from "electron";
+import { app, shell } from "electron";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -121,4 +121,12 @@ export function financeFlowResume(runId, approvalId) {
 
 export function financeLocalActor() {
   return { username: os.userInfo().username };
+}
+
+
+export function financeFlowRevealArtifact(path) {
+  const target = String(path ?? "").trim();
+  if (!target) throw new Error("An artifact path is required.");
+  shell.showItemInFolder(target);
+  return { ok: true, path: target };
 }

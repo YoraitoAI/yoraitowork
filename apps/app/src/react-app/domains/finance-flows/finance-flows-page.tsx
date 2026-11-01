@@ -43,6 +43,8 @@ type RunSummary = {
   runHash: string;
   steps?: RunStep[];
   outputs?: Record<string, unknown>;
+  status?: "ok" | "failed";
+  error?: string;
 };
 
 type ApprovalSummary = {
@@ -186,6 +188,7 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
 
   const pending = approvals.filter((approval) => approval.status === "pending");
   const approved = approvals.filter((approval) => approval.status === "approved");
+  const failedRuns = runs.filter((run) => run.status === "failed");
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-6 py-8 sm:px-8" data-finance-flows-page>
@@ -275,6 +278,16 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
         ))}
       </section>
 
+      <section className="space-y-3" data-flow-exceptions>
+        <h2 className="text-sm font-medium">Exceptions</h2>
+        {failedRuns.length === 0 ? <p className="text-sm text-muted-foreground">No failed runs.</p> : failedRuns.map((run) => (
+          <button key={run.runId} type="button" className="flex w-full items-start justify-between gap-3 rounded-lg border border-destructive/40 px-4 py-3 text-left" onClick={() => void openRun(run)}>
+            <span><span className="block font-mono text-xs">{run.runId}</span><span className="text-xs text-destructive">{run.error ?? "Flow run failed."}</span></span>
+            <ChevronRight className="size-3.5 text-muted-foreground" />
+          </button>
+        ))}
+      </section>
+
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Approved, ready to resume</h2>
         {approved.length === 0 ? <p className="text-sm text-muted-foreground">No approved runs are waiting to resume.</p> : approved.map((approval) => (
@@ -325,7 +338,14 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       {selectedRun ? (
         <section className="space-y-3" data-flow-run-detail={selectedRun.runId}>
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-medium">Run {selectedRun.runId}</h2><Button size="sm" variant="ghost" onClick={() => { setSelectedRun(null); setEvidence(null); }}>Close</Button></div>
-          <div className="font-mono text-[11px] text-muted-foreground">{selectedRun.flowId} v{selectedRun.flowVersion} · {selectedRun.runHash}</div>
+          <div className="font-mono text-[11px] text-muted-foreground">{selectedRun.flowId} v{selectedRun.flowVersion} · {selectedRun.runHash}{selectedRun.status ? ` · ${selectedRun.status}` : ""}</div>
+          {selectedRun.error ? <p className="text-sm text-destructive">{selectedRun.error}</p> : null}
+          {(() => {
+            const previous = runs.find((run) => run.flowId === selectedRun.flowId && run.runId !== selectedRun.runId);
+            if (!previous) return null;
+            const previousSteps = new Map((previous.steps ?? []).map((step) => [step.stepId, step]));
+            return <div className="space-y-2" data-flow-replay-diff><h3 className="text-xs font-medium text-muted-foreground">Compared with {previous.runId}</h3>{(selectedRun.steps ?? []).map((step) => { const prior = previousSteps.get(step.stepId); const changed = prior?.outputHash !== step.outputHash; return <div key={step.stepId} className="flex justify-between rounded border border-border px-3 py-2 text-xs"><span>{step.stepId}</span><span className={changed ? "text-warning" : "text-muted-foreground"}>{changed ? "changed" : "same"}{prior?.mode === "cached" || step.mode === "cached" ? " · cached" : ""}</span></div>; })}</div>;
+          })()}
           <div className="space-y-2">
             {(selectedRun.steps ?? []).map((step) => (
               <div key={step.stepId} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
@@ -338,7 +358,7 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
             <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
             {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : Object.entries(selectedRun.outputs ?? {}).map(([name, output]) => {
               const record = output as { path?: string; sha256?: string };
-              return <div key={name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name}</span>{record?.path ? <span className="ml-2 font-mono text-muted-foreground">{record.path}</span> : null}{record?.sha256 ? <span className="ml-2 font-mono text-[11px] text-muted-foreground">{record.sha256.slice(0, 16)}…</span> : null}</div>;
+              return <div key={name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name}</span>{record?.path ? <span className="ml-2 font-mono text-muted-foreground">{record.path}</span> : null}{record?.sha256 ? <span className="ml-2 font-mono text-[11px] text-muted-foreground">{record.sha256.slice(0, 16)}…</span> : null}{record?.path ? <Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(record.path!)}>Reveal</Button> : null}</div>;
             })}
           </div>
           <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => void openRun(selectedRun)}>Refresh evidence</Button>{evidence ? <span className="text-xs text-muted-foreground">Evidence loaded</span> : null}</div>
