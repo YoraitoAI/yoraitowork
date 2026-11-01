@@ -228,6 +228,7 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
                 <li key={step.id} className="rounded border border-border px-3 py-2">
                   <div className="flex items-center justify-between gap-3 text-sm"><span>{step.description ?? step.op}</span><span className="font-mono text-[11px] text-muted-foreground">{step.id}</span></div>
                   <div className="mt-1 font-mono text-[11px] text-muted-foreground">{step.op}{step.needs?.length ? ` · after ${step.needs.join(", ")}` : ""}{step.approval ? ` · approval: ${step.approval.summary}` : ""}</div>
+                  <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">Parameters</summary><pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 text-[11px]">{JSON.stringify(step.input, null, 2)}</pre></details>
                   {typeof step.input.sql === "string" ? <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">SQL</summary><pre className="mt-1 overflow-auto rounded bg-muted p-2 text-[11px]">{step.input.sql}</pre></details> : null}
                 </li>
               ))}
