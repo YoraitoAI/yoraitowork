@@ -418,3 +418,17 @@ describe("flow drafts", () => {
     expect(listed[0]?.id).toBe(draft.id);
   });
 });
+
+describe("flow repair", () => {
+  test("creates a new draft version with a step patch", async () => {
+    const registry = createFinanceToolRegistry();
+    const result = await registry.call("finance.flow.repair", {
+      flow: flow(),
+      stepId: "read",
+      patch: { headerRow: 2 },
+    }) as { flow: FlowDefinition; errors: string[] };
+    expect(result.errors).toEqual([]);
+    expect(result.flow.version).toBe(2);
+    expect(result.flow.steps.find((step) => step.id === "read")?.input.headerRow).toBe(2);
+  });
+});
