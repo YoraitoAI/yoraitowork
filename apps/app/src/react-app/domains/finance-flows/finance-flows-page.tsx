@@ -47,6 +47,13 @@ type RunSummary = {
   error?: string;
 };
 
+type DecisionTable = {
+  id: string;
+  name: string;
+  version: number;
+  decisions: Array<{ match: Record<string, unknown>; result?: Record<string, unknown>; label?: string; approvedBy?: string }>;
+};
+
 type ApprovalSummary = {
   id: string;
   runId: string;
@@ -72,6 +79,7 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
+  const [decisions, setDecisions] = useState<DecisionTable[]>([]);
   const [flowPaths, setFlowPaths] = useState<Record<string, Record<string, string>>>({});
   const [selectedRun, setSelectedRun] = useState<RunSummary | null>(null);
   const [evidence, setEvidence] = useState<unknown>(null);
@@ -87,16 +95,18 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
     if (!window.__OPENWORK_ELECTRON__) return;
     setError("");
     try {
-      const [nextFlows, nextDrafts, nextRuns, nextApprovals, identity] = await Promise.all([
+      const [nextFlows, nextDrafts, nextRuns, nextApprovals, nextDecisions, identity] = await Promise.all([
         desktopBridge.financeFlowList(),
         desktopBridge.financeFlowDrafts(),
         desktopBridge.financeFlowRuns(),
         desktopBridge.financeFlowApprovals(),
+        desktopBridge.financeDecisionList(),
         desktopBridge.financeLocalActor(),
       ]);
       setFlows(nextFlows as FlowSummary[]);
       setRuns((nextRuns as RunSummary[]).slice().sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, 30));
       setApprovals(nextApprovals as ApprovalSummary[]);
+      setDecisions(nextDecisions as DecisionTable[]);
       const drafts = nextDrafts as FlowSummary[];
       if (drafts[0]) setDraftText((current) => current || JSON.stringify(drafts[0], null, 2));
       setActor((current) => current || (identity as { username: string }).username);
@@ -323,6 +333,20 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
             </div>
           );
         })}
+      </section>
+
+      <section className="space-y-3" data-flow-decisions>
+        <h2 className="text-sm font-medium">Decision tables</h2>
+        {decisions.length === 0 ? <p className="text-sm text-muted-foreground">No stored decisions yet.</p> : decisions.map((table) => (
+          <details key={table.id} className="rounded-lg border border-border p-3">
+            <summary className="cursor-pointer text-sm"><span className="font-medium">{table.name}</span><span className="ml-2 font-mono text-[11px] text-muted-foreground">{table.id} · v{table.version} · {table.decisions.length} decisions</span></summary>
+            <div className="mt-2 space-y-1">
+              {table.decisions.map((decision, index) => (
+                <div key={index} className="rounded bg-muted px-2 py-1 font-mono text-[11px]">{JSON.stringify(decision)}</div>
+              ))}
+            </div>
+          </details>
+        ))}
       </section>
 
       <section className="space-y-3">

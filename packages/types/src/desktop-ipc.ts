@@ -433,6 +433,7 @@ export type DesktopCommandMap = {
   // Workspace state
   // Finance flows (Yoraito)
   financeFlowList: { args: []; result: unknown[] };
+  financeDecisionList: { args: []; result: unknown[] };
   financeFlowDrafts: { args: []; result: unknown[] };
   financeFlowDraft: { args: [flow: unknown]; result: unknown };
   financeFlowFreeze: { args: [flow: unknown]; result: unknown };

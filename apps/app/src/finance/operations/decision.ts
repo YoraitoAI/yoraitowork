@@ -82,7 +82,7 @@ export const decisionListTool = defineFinanceTool({
   description: "List the latest version of every stored decision table.",
   category: "data",
   sideEffect: "read",
-  exposure: "agent",
+  exposure: "flow",
   inputSchema: z.object({}),
   outputSchema: z.array(decisionTableSchema),
   async run() { return decisionStore.list(); },

@@ -46,6 +46,7 @@
     "test:finance": "bun test tests/cloud.test.ts tests/finance-analysis.test.ts tests/finance-tools.test.ts tests/quickbooks.test.ts tests/finance-mcp.test.ts tests/finance-mcp-stdio.test.ts tests/approval-file.test.ts tests/finance-evidence.test.tsx tests/finance-quick-start.test.tsx tests/approval.test.ts tests/journal.test.ts tests/journal-workflow.test.ts tests/finance-journal-tools.test.ts tests/finance-operations.test.ts tests/finance-flows.test.ts tests/finance-flow-scenarios.test.ts tests/finance-flow-recorder.test.ts",
     "test:copilot": "bun test tests/copilot.test.ts tests/copilot-preview.test.tsx",
     "demo:copilot": "playwright test --config playwright.copilot.config.ts",
+    "demo:flows": "playwright test --config playwright.flows.config.ts",
     "finance:mcp": "bun src/finance/mcp/server.ts",
     "build:finance-mcp": "bun build src/finance/mcp/server.ts --outfile dist-finance-mcp/server.mjs --target node --format esm && node scripts/copy-finance-assets.mjs",
     "test:finance-engine": "bun scripts/finance-engine-e2e.mjs",
