@@ -102,6 +102,8 @@ import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import {
   financeFlowApprovals,
   financeFlowApprove,
+  financeFlowDraft,
+  financeFlowFreeze,
   financeFlowList,
   financeFlowRunStored,
   financeFlowResume,
@@ -1966,6 +1968,8 @@ const desktopCommandHandlers = {
   "__stopSpeechDictation": async (event, requestId) => speechDictation.stop(event, requestId),
   "__abortSpeechDictation": async (event, requestId) => speechDictation.abort(event, requestId),
   "financeFlowList": async () => financeFlowList(),
+  "financeFlowDraft": async (_event, flow) => financeFlowDraft(flow),
+  "financeFlowFreeze": async (_event, flow) => financeFlowFreeze(flow),
   "financeFlowRunStored": async (_event, id, inputs) => financeFlowRunStored(id, inputs),
   "financeFlowRuns": async (_event, flowId) => financeFlowRuns(flowId),
   "financeFlowApprovals": async (_event, runId) => financeFlowApprovals(runId),
