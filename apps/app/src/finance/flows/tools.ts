@@ -220,5 +220,50 @@ export function createFlowTools(
     },
   });
 
-  return [draft, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState] satisfies FinanceTool[];
+
+  const evidence = defineFinanceTool({
+    name: "finance.flow.evidence",
+    title: "Read a flow evidence pack",
+    description: "Return the run manifest, approvals, and hash-chained ledger events for a completed or paused run.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "agent",
+    inputSchema: z.object({ runId: z.string().min(1) }),
+    outputSchema: z.object({
+      run: flowRunManifestSchema.nullable(),
+      approvals: z.array(flowApprovalSchema),
+      ledger: z.array(z.unknown()),
+      verified: z.boolean(),
+    }),
+    async run(input) {
+      const run = await runStore.get(input.runId);
+      const approvals = await approvalsStore.list(input.runId);
+      const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
+      const verified = options.ledger ? (await options.ledger.verify()).ok : false;
+      return { run, approvals, ledger, verified };
+    },
+  });
+
+  const verify = defineFinanceTool({
+    name: "finance.flow.verify",
+    title: "Verify the flow ledger",
+    description: "Verify the full hash chain of flow and approval events.",
+    category: "workflow",
+    sideEffect: "read",
+    exposure: "agent",
+    inputSchema: z.object({}),
+    outputSchema: z.object({
+      ok: z.boolean(),
+      error: z.string().optional(),
+      events: z.number().int().nonnegative(),
+    }),
+    async run() {
+      if (!options.ledger) return { ok: false, error: "No ledger is configured.", events: 0 };
+      const result = await options.ledger.verify();
+      const events = (await options.ledger.read()).length;
+      return { ...result, events };
+    },
+  });
+
+  return [draft, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, verify] satisfies FinanceTool[];
 }
