@@ -9,6 +9,10 @@ describe("finance tool registry", () => {
       "artifact.write",
       "check.equals",
       "decision.apply",
+      "decision.get",
+      "decision.list",
+      "decision.record",
+      "decision.save",
       "document.extract",
       "finance.analysis.concentration",
       "finance.analysis.quality_of_earnings",
@@ -59,8 +63,8 @@ describe("finance tool registry", () => {
       "table.to_rows",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(52);
-    expect(financeTools.mcpTools()).toHaveLength(38);
+    expect(financeTools.list()).toHaveLength(56);
+    expect(financeTools.mcpTools()).toHaveLength(39);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");
