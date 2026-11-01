@@ -99,6 +99,7 @@ import { createKeepAwake } from "./keep-awake.mjs";
 import { attachFloatingViewWindow, floatingViewWindowOptions } from "./floating-view-window.mjs";
 import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.mjs";
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
+import { startFlowScheduler } from "./flow-scheduler.mjs";
 import {
   financeDecisionList,
   financeDecisionRecord,
@@ -1965,6 +1966,11 @@ function applyNativeTheme(mode) {
 // extra, or renamed command fails `pnpm --filter @openwork/desktop
 // typecheck:electron`.
 /** @type {import("@openwork/types/desktop-ipc").DesktopCommandHandlers<import("electron").IpcMainInvokeEvent>} */
+let flowSchedulerHandlers = null;
+function installFlowScheduleHandlers(scheduler) {
+  flowSchedulerHandlers = scheduler;
+}
+
 const desktopCommandHandlers = {
   "__startNativeDictation": async (event, requestId) => startNativeDictation.start(event, mainWindow, requestId),
   "__cancelNativeDictationStart": async (event, requestId) => startNativeDictation.cancel(event, requestId),
@@ -1973,6 +1979,10 @@ const desktopCommandHandlers = {
   "__stopSpeechDictation": async (event, requestId) => speechDictation.stop(event, requestId),
   "__abortSpeechDictation": async (event, requestId) => speechDictation.abort(event, requestId),
   "financeFlowList": async () => financeFlowList(),
+  "financeScheduleList": async () => flowSchedulerHandlers?.list() ?? [],
+  "financeScheduleSave": async (_event, schedule) => flowSchedulerHandlers?.save(schedule),
+  "financeScheduleDelete": async (_event, id) => flowSchedulerHandlers?.remove(id),
+  "financeScheduleRunDue": async () => flowSchedulerHandlers?.tick() ?? [],
   "financeDecisionList": async () => financeDecisionList(),
   "financeDecisionRecord": async (_event, id, decision, actor) => financeDecisionRecord(id, decision, actor),
   "financeFlowDrafts": async () => financeFlowDrafts(),
@@ -3153,6 +3163,17 @@ or use: pnpm dev:worktree`);
     }
     if (!desktopActivationRequired(DESKTOP_DISTRIBUTION, bootstrapConfig)) {
       startRuntimeBootstrap();
+    }
+    if (DESKTOP_DISTRIBUTION.flavor === "yoraito") {
+      const flowScheduler = startFlowScheduler({
+        dir: path.join(app.getPath("userData"), "finance", "schedules"),
+        run: (schedule) => financeFlowRunStored(schedule.flowId, schedule.inputs),
+        notify: ({ title, body }) => {
+          if (ElectronNotification.isSupported()) new ElectronNotification({ title, body }).show();
+        },
+      });
+      app.once("quit", () => flowScheduler.stop());
+      installFlowScheduleHandlers(flowScheduler);
     }
 
     queueDeepLinks(forwardedDeepLinks(process.argv));

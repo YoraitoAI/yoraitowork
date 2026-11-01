@@ -18,3 +18,13 @@ describe("local flow scheduler", () => {
     expect(isScheduleDue((await store.list())[0]!, new Date("2026-10-31T11:30:00.000Z"))).toBe(false);
   });
 });
+
+describe("scheduler needs-input state", () => {
+  test("marks paused runs as needs_input and records the error", async () => {
+    const store = new MemoryScheduleStore();
+    await store.save(schedule);
+    const results = await runDueSchedules({ store, now: new Date("2026-10-31T10:00:00.000Z"), run: async () => ({ status: "paused", paused: { message: "approval required" } }) });
+    expect(results[0]?.status).toBe("paused");
+    expect(results[0]?.error).toBe("approval required");
+  });
+});
