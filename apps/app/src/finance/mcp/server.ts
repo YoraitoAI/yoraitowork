@@ -34,7 +34,9 @@ export function createFinanceMcpServer(): McpServer {
   const modelSurface = process.env.YORAITO_MODEL_SURFACE?.trim();
   const descriptors = modelSurface === "flow"
     ? financeTools.list().filter((descriptor) => descriptor.exposure === "flow")
-    : financeTools.modelFacingTools();
+    : modelSurface === "flow-analysis"
+      ? financeTools.list().filter((descriptor) => descriptor.exposure === "flow" || descriptor.name.startsWith("finance.analysis."))
+      : financeTools.modelFacingTools();
   for (const descriptor of descriptors) {
     const tool = financeTools.get(descriptor.name);
     if (!tool) continue;
