@@ -153,3 +153,14 @@ describe("persistent decision tables", () => {
     expect(listed.some((table) => table.id === "vendors")).toBe(true);
   });
 });
+
+import { decisionApplyTool as applyStoredDecision } from "../src/finance/operations";
+
+describe("decision table binding", () => {
+  test("applies a stored table by id without an explicit decisions array", async () => {
+    await decisionSaveTool.run({ table: { schemaVersion: 1, id: "stored-vendors", name: "Stored", version: 1, createdAt: "2026-10-31T00:00:00.000Z", decisions: [{ match: { vendor: "Acme" }, result: { category: "Known" }, label: "stored" }] } });
+    const result = await applyStoredDecision.run({ table: { headers: ["vendor"], rows: [{ vendor: "Acme" }, { vendor: "Unknown" }] }, tableId: "stored-vendors" }) as { matched: number; unmatched: number };
+    expect(result.matched).toBe(1);
+    expect(result.unmatched).toBe(1);
+  });
+});

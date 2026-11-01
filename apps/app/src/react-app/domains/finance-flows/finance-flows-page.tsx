@@ -179,6 +179,24 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
     catch (nextError) { setError(errorText(nextError)); }
   };
 
+  const recordDecision = async (tableId: string) => {
+    const matchText = window.prompt("Decision match as JSON", '{"vendor":"Acme"}');
+    if (!matchText) return;
+    const resultText = window.prompt("Decision result as JSON (optional)", "{}");
+    if (resultText === null) return;
+    setBusy(tableId); setError("");
+    try {
+      await desktopBridge.financeDecisionRecord(tableId, {
+        match: JSON.parse(matchText) as Record<string, unknown>,
+        result: JSON.parse(resultText) as Record<string, unknown>,
+        label: "stored",
+      }, actor);
+      setMessage(`Recorded decision in ${tableId}`);
+      await load();
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
   const approve = async (approval: ApprovalSummary) => {
     setBusy(approval.id); setMessage(""); setError("");
     try { await desktopBridge.financeFlowApprove(approval.id, actor); setMessage(`Approved ${approval.id}`); await load(); }
@@ -344,6 +362,7 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
               {table.decisions.map((decision, index) => (
                 <div key={index} className="rounded bg-muted px-2 py-1 font-mono text-[11px]">{JSON.stringify(decision)}</div>
               ))}
+              <Button size="sm" variant="outline" disabled={!actor.trim() || busy === table.id} onClick={() => void recordDecision(table.id)}>Record decision</Button>
             </div>
           </details>
         ))}

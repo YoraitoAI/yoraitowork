@@ -22,6 +22,7 @@ describe("finance flows page", () => {
       invokeDesktop: async (command: string, ...args: unknown[]) => {
         calls.push(`${command}:${args.join(",")}`);
         if (command === "financeDecisionList") return [];
+        if (command === "financeDecisionRecord") return { id: args[0], version: 2 };
         if (command === "financeFlowDrafts") return [];
         if (command === "financeFlowList") return [{ id: "revenue-scenario", name: "Revenue scenario", version: 1, pack: "close", frozenHash: "a".repeat(64) }];
         if (command === "financeFlowRuns") return [];

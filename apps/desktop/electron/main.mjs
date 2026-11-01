@@ -101,6 +101,7 @@ import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import {
   financeDecisionList,
+  financeDecisionRecord,
   financeFlowApprovals,
   financeFlowApprove,
   financeFlowDraft,
@@ -1973,6 +1974,7 @@ const desktopCommandHandlers = {
   "__abortSpeechDictation": async (event, requestId) => speechDictation.abort(event, requestId),
   "financeFlowList": async () => financeFlowList(),
   "financeDecisionList": async () => financeDecisionList(),
+  "financeDecisionRecord": async (_event, id, decision, actor) => financeDecisionRecord(id, decision, actor),
   "financeFlowDrafts": async () => financeFlowDrafts(),
   "financeFlowDraft": async (_event, flow) => financeFlowDraft(flow),
   "financeFlowEvidence": async (_event, runId) => financeFlowEvidence(runId),
