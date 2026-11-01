@@ -4019,7 +4019,13 @@ export function SessionRoute() {
       primaryHeader={remoteTaskRouteActive && remoteThreadKey ? <RemoteSessionHeader key={remoteThreadKey} threadKey={remoteThreadKey} navigation={remoteHelperNavigation} /> : undefined}
       onOpenRemoteTask={remoteHelperViewEnabled ? openRemoteTask : undefined}
       primarySlot={activityRouteActive ? <ActivityPage onTrySkill={trySkillInNewSession} /> : financeFlowsOpen ? (
-        <FinanceFlowsPage onClose={() => setFinanceFlowsOpen(false)} />
+        <FinanceFlowsPage
+          onClose={() => setFinanceFlowsOpen(false)}
+          onAuthor={(prompt) => {
+            setFinanceFlowsOpen(false);
+            void handleChatFirstTask(prompt);
+          }}
+        />
       ) : remoteTaskRouteActive && remoteThreadKey ? (
         <RemoteSessionSurface key={remoteThreadKey} threadKey={remoteThreadKey} navigation={remoteHelperNavigation} />
       ) : pendingConversation ? <PendingConversationView conversation={pendingConversation} composer={newTaskComposerContext} /> : appsRouteActive ? (

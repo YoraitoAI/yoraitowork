@@ -65,7 +65,7 @@ function display(value: unknown): string {
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }
 }
 
-export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
+export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; onAuthor?: (prompt: string) => void } = {}) {
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
@@ -73,6 +73,7 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
   const [selectedRun, setSelectedRun] = useState<RunSummary | null>(null);
   const [evidence, setEvidence] = useState<unknown>(null);
   const [actor, setActor] = useState("");
+  const [authorPrompt, setAuthorPrompt] = useState("");
   const [draftText, setDraftText] = useState("");
   const [draftResult, setDraftResult] = useState("");
   const [busy, setBusy] = useState("");
@@ -195,6 +196,17 @@ export function FinanceFlowsPage({ onClose }: { onClose?: () => void } = {}) {
       {!window.__OPENWORK_ELECTRON__ ? <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow authoring and approvals require the desktop app.</p> : null}
       {error ? <p className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</p> : null}
       {message ? <p className="rounded-md border border-border p-3 text-sm">{message}</p> : null}
+
+      {onAuthor ? (
+        <section className="rounded-lg border border-border p-4" data-flow-author>
+          <h2 className="text-sm font-medium">Draft with the agent</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Describe the process in plain English. The agent will ask for files and draft the flow in chat.</p>
+          <div className="mt-3 flex gap-2">
+            <input className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-sm" value={authorPrompt} onChange={(event) => setAuthorPrompt(event.target.value)} placeholder="Reconcile the bank account, classify exceptions, and prepare the journal for review" />
+            <Button size="sm" disabled={!authorPrompt.trim()} onClick={() => onAuthor(authorPrompt.trim())}>Open chat</Button>
+          </div>
+        </section>
+      ) : null}
 
       <details className="rounded-lg border border-border p-4" data-flow-draft>
         <summary className="cursor-pointer text-sm font-medium">Draft, review, or freeze a flow</summary>
