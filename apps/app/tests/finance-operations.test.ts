@@ -97,3 +97,17 @@ describe("document extraction", () => {
     }
   });
 });
+
+
+import { documentExtractTool as pdfTool } from "../src/finance/operations";
+import { resolve } from "node:path";
+
+describe("embedded PDF extraction", () => {
+  test("reads a PDF through PDFium without an external binary", async () => {
+    const path = resolve(import.meta.dir, "../test-fixtures/documents/simple.pdf");
+    const result = await pdfTool.run({ path }) as { text: string; engine: string; format: string };
+    expect(result.engine).toBe("pdfium");
+    expect(result.format).toBe("pdf");
+    expect(result.text).toContain("Yoraito PDF fixture");
+  });
+});

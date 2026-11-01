@@ -33,14 +33,27 @@ export const documentExtractTool = defineFinanceTool({
     let text: string;
     let engine: string;
     if (format === "pdf") {
-      const { execFile } = await import("node:child_process");
-      text = await new Promise<string>((resolve, reject) => {
-        execFile("pdftotext", ["-layout", input.path, "-"], { timeout: 30_000, maxBuffer: MAX_BYTES * 4 }, (error, stdout) => {
-          if (error) reject(new Error(`PDF extraction unavailable. Install pdftotext or supply text. ${error.message}`));
-          else resolve(stdout);
+      try {
+        const { PDFiumLibrary } = await import("@hyzyla/pdfium");
+        const library = await PDFiumLibrary.init();
+        const document = await library.loadDocument(bytes);
+        try {
+          text = [...document.pages()].map((page) => page.getText()).join("\n");
+        } finally {
+          document.destroy();
+          library.destroy();
+        }
+        engine = "pdfium";
+      } catch (pdfiumError) {
+        const { execFile } = await import("node:child_process");
+        text = await new Promise<string>((resolve, reject) => {
+          execFile("pdftotext", ["-layout", input.path, "-"], { timeout: 30_000, maxBuffer: MAX_BYTES * 4 }, (error, stdout) => {
+            if (error) reject(new Error(`PDF extraction unavailable. ${pdfiumError instanceof Error ? pdfiumError.message : String(pdfiumError)}; ${error.message}`));
+            else resolve(stdout);
+          });
         });
-      });
-      engine = "pdftotext";
+        engine = "pdftotext";
+      }
     } else {
       text = bytes.toString("utf8");
       engine = "utf8";
