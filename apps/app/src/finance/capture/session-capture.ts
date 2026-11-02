@@ -1,6 +1,6 @@
 import { canonicalJson, sha256 } from "../hash";
 import type { JsonValue } from "../flows/schema";
-import type { CaptureDraft, CapturedToolCall, UnsupportedCapture } from "./types";
+import type { CaptureDraft, CaptureInputSuggestion, CapturedToolCall, UnsupportedCapture } from "./types";
 
 type ToolState = { status: string; input?: Record<string, unknown>; output?: unknown; time?: { start?: number; end?: number } };
 type ToolPartLike = { id: string; type: string; tool?: string; callID?: string; state?: ToolState; messageID: string };
@@ -95,6 +95,7 @@ export async function captureSessionTools(input: {
   const calls: CapturedToolCall[] = [];
   const unsupported: UnsupportedCapture[] = [];
   const warnings: string[] = [];
+  const suggestions: CaptureInputSuggestion[] = [];
   let browserGroup: { startUrl: string; actions: Array<{ kind: "click" | "fill" | "select" | "key"; target: { role?: string; name?: string; tag?: string }; value?: string; key?: string }>; source: CapturedToolCall["source"]; callId: string } | null = null;
   const browserRefs = new Map<string, Map<string, { role?: string; name?: string; tag?: string }>>();
   const flushBrowser = async () => {
@@ -201,5 +202,25 @@ export async function captureSessionTools(input: {
   }
   await flushBrowser();
   if (unsupported.length) warnings.push(`${unsupported.length} tool call${unsupported.length === 1 ? "" : "s"} cannot be replayed yet.`);
-  return { sourceSessionId: input.sessionId, sourceMessageIds, calls, unsupported, warnings };
+  const seen = new Set<string>();
+  calls.forEach((call, stepIndex) => {
+    const visit = (value: unknown, path: string, key: string) => {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        for (const [entryKey, entry] of Object.entries(value)) visit(entry, path ? `${path}.${entryKey}` : entryKey, entryKey);
+        return;
+      }
+      if (typeof value !== "string" || value.length > 500 || SECRET_KEY.test(key)) return;
+      const lower = key.toLowerCase();
+      const kind = /(?:path|file)$/.test(lower) ? "file" : /(?:url|uri)$/.test(lower) ? "url" : /date|period/.test(lower) ? "date" : /entity|client|customer|vendor/.test(lower) ? "entity" : "";
+      if (!kind) return;
+      const base = lower.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "value";
+      let slot = base;
+      let suffix = 2;
+      while (seen.has(slot)) slot = `${base}_${suffix++}`;
+      seen.add(slot);
+      suggestions.push({ slot, label: slot.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), stepIndex, path, kind, sample: kind === "url" ? new URL(value).origin : value });
+    };
+    visit(call.input, "", "");
+  });
+  return { sourceSessionId: input.sessionId, sourceMessageIds, calls, unsupported, warnings, suggestions };
 }

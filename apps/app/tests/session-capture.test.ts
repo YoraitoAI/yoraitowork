@@ -47,6 +47,15 @@ describe("session capture", () => {
     expect(capture.calls[0]?.input).toEqual({ content: "a,b\n1,2", headerRow: 0 });
   });
 
+  test("suggests file inputs and step bindings", async () => {
+    const registry = createFinanceToolRegistry();
+    const capture = await captureSessionTools({
+      sessionId: "ses_suggest", tools: registry,
+      messages: [{ id: "m", parts: [{ id: "p", messageID: "m", type: "tool", tool: "yoraito-finance_finance_operation_run", callID: "c", state: { status: "completed", input: { op: "table.read", input: { path: "/tmp/orders.csv" } }, output: {} } }] }],
+    });
+    expect(capture.suggestions).toContainEqual(expect.objectContaining({ slot: "path", stepIndex: 0, path: "path", kind: "file", sample: "/tmp/orders.csv" }));
+  });
+
   test("groups browser navigation, observation, and actions into one replayable step", async () => {
     const registry = createFinanceToolRegistry();
     const capture = await captureSessionTools({

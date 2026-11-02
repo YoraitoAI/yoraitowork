@@ -122,7 +122,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   onClose?: () => void;
   onAuthor?: (prompt: string) => void;
   captureSessions?: Array<{ id: string; title: string }>;
-  onCaptureSession?: (input: { sessionId: string; id: string; name: string; inputSlots?: unknown[]; bindings?: unknown[] }) => Promise<{ flow?: FlowSummary; errors?: string[]; capture?: { calls?: Array<{ operation?: string; tool: string; input: Record<string, unknown>; source?: { messageId: string } }>; unsupported?: Array<{ tool: string; reason: string }> } }>;
+  onCaptureSession?: (input: { sessionId: string; id: string; name: string; inputSlots?: unknown[]; bindings?: unknown[] }) => Promise<{ flow?: FlowSummary; errors?: string[]; capture?: { calls?: Array<{ operation?: string; tool: string; input: Record<string, unknown>; source?: { messageId: string } }>; unsupported?: Array<{ tool: string; reason: string }>; suggestions?: Array<{ slot: string; label: string; stepIndex: number; path: string; kind: string; sample: string }> } }>;
 } = {}) {
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
@@ -147,7 +147,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   const [captureName, setCaptureName] = useState("Captured finance flow");
   const [captureInputSlots, setCaptureInputSlots] = useState("[]");
   const [captureBindings, setCaptureBindings] = useState("[]");
-  const [captureReview, setCaptureReview] = useState<{ calls?: Array<{ operation?: string; tool: string; input: Record<string, unknown>; source?: { messageId: string } }>; unsupported?: Array<{ tool: string; reason: string }> } | null>(null);
+  const [captureReview, setCaptureReview] = useState<{ calls?: Array<{ operation?: string; tool: string; input: Record<string, unknown>; source?: { messageId: string } }>; unsupported?: Array<{ tool: string; reason: string }>; suggestions?: Array<{ slot: string; label: string; stepIndex: number; path: string; kind: string; sample: string }> } | null>(null);
   const [draftText, setDraftText] = useState("");
   const [draftResult, setDraftResult] = useState("");
   const [browserDemo, setBrowserDemo] = useState<BrowserDemo | null>(null);
@@ -515,7 +515,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             <label className="space-y-1 text-xs"><span className="text-muted-foreground">Bindings JSON</span><textarea className="min-h-20 w-full rounded border border-border bg-background p-2 font-mono text-[11px]" value={captureBindings} onChange={(event) => setCaptureBindings(event.target.value)} /></label>
           </div>
           {captureReview ? <div className="mt-3 space-y-2" data-capture-review>
-            <div className="text-xs text-muted-foreground">{captureReview.calls?.length ?? 0} captured steps · {captureReview.unsupported?.length ?? 0} unsupported</div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>{captureReview.calls?.length ?? 0} captured steps · {captureReview.unsupported?.length ?? 0} unsupported</span>{(captureReview.suggestions?.length ?? 0) > 0 ? <Button size="sm" variant="outline" onClick={() => { setCaptureInputSlots(JSON.stringify(captureReview.suggestions!.map((suggestion) => ({ name: suggestion.slot, label: suggestion.label, required: true })), null, 2)); setCaptureBindings(JSON.stringify(captureReview.suggestions!.map((suggestion) => ({ slot: suggestion.slot, stepId: `step_${suggestion.stepIndex + 1}`, path: suggestion.path })), null, 2)); }}>Use suggested inputs</Button> : null}</div>
+            {(captureReview.suggestions ?? []).map((suggestion) => <div key={suggestion.slot} className="rounded border border-border px-2 py-1 text-[11px]"><span className="font-mono">{suggestion.slot}</span> ← <span className="font-mono">{suggestion.path}</span> · {suggestion.kind} · <span className="text-muted-foreground">{suggestion.sample}</span></div>)}
             {(captureReview.calls ?? []).map((call, index) => <div key={`${call.tool}-${index}`} className="rounded border border-border px-2 py-1 font-mono text-[11px]"><span className="font-semibold">{index + 1}. {call.operation ?? call.tool}</span><pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{JSON.stringify(call.input, null, 2)}</pre></div>)}
             {(captureReview.unsupported ?? []).map((call) => <div key={call.tool} className="text-xs text-destructive">{call.tool}: {call.reason}</div>)}
           </div> : null}

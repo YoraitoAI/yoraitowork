@@ -23,4 +23,14 @@ export type CaptureDraft = {
   calls: CapturedToolCall[];
   unsupported: UnsupportedCapture[];
   warnings: string[];
+  suggestions: CaptureInputSuggestion[];
+};
+
+export type CaptureInputSuggestion = {
+  slot: string;
+  label: string;
+  stepIndex: number;
+  path: string;
+  kind: "file" | "url" | "date" | "entity" | "text";
+  sample: string;
 };
