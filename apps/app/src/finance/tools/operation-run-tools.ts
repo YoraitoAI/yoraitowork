@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { defineFinanceTool, type FinanceToolRegistry } from "./registry";
 
-const SAFE = /^(?:table\.(?:read|map|filter|dedupe|group|join|to_rows)|query\.sql|query\.sqlite|artifact\.write|workbook\.(?:write|template)|document\.extract)$/;
+const SAFE = /^(?:table\.(?:read|map|filter|dedupe|group|join|to_rows)|query\.sql|query\.sqlite|query\.postgres|query\.mysql|artifact\.write|workbook\.(?:write|template)|document\.extract)$/;
 
 export function createOperationRunTools(registry: FinanceToolRegistry) {
   return [defineFinanceTool({
