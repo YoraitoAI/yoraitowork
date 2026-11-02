@@ -441,6 +441,7 @@ export type DesktopCommandMap = {
   financeDecisionRecord: { args: [id: string, decision: unknown, actor: string]; result: unknown };
   financeFlowDrafts: { args: []; result: unknown[] };
   financeFlowDraft: { args: [flow: unknown]; result: unknown };
+  financeFlowLocalDraft: { args: [input: { description: string; inputs?: string[]; baseUrl?: string; model?: string; timeoutMs?: number }]; result: unknown };
   financeFlowFreeze: { args: [flow: unknown]; result: unknown };
   financeFlowEvidence: { args: [runId: string]; result: unknown };
   financeFlowRunStored: { args: [id: string, inputs?: Record<string, unknown>]; result: unknown };

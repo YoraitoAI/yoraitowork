@@ -40,6 +40,7 @@ describe("finance tool registry", () => {
       "finance.flow.freeze",
       "finance.flow.get",
       "finance.flow.list",
+      "finance.flow.local_draft",
       "finance.flow.repair",
       "finance.flow.resume",
       "finance.flow.run",
@@ -76,7 +77,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(69);
+    expect(financeTools.list()).toHaveLength(70);
     expect(financeTools.mcpTools()).toHaveLength(50);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
