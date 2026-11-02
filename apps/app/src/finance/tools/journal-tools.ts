@@ -5,6 +5,7 @@ import { approvalProposalSchema, journalInputSchema, normalizedJournalSchema } f
 import { journalApprovalStore } from "../journal/store";
 import { defineFinanceTool } from "./registry";
 import type { ApprovalStoreLike } from "../approvals";
+import { verifyDecision } from "../actor/signature";
 
 export function createJournalTools(store: ApprovalStoreLike = journalApprovalStore) {
 const proposeTool = defineFinanceTool({
@@ -66,6 +67,34 @@ const commitTool = defineFinanceTool({
   },
 });
 
+const verifyTool = defineFinanceTool({
+  name: "finance.journal.verify_approval",
+  title: "Verify a journal approval signature",
+  description: "Verify the reviewer role and HMAC signature bound to an approved journal payload. Read-only.",
+  category: "calculation",
+  sideEffect: "read",
+  inputSchema: z.object({ proposalId: z.string().min(1) }),
+  outputSchema: z.object({ ok: z.boolean(), reason: z.string().optional(), approvedBy: z.string().optional(), approvedRole: z.string().optional(), signature: z.string().optional() }),
+  async run(input) {
+    const proposal = await store.get(input.proposalId);
+    if (!proposal) return { ok: false, reason: "not_found" };
+    if (proposal.status !== "approved" && proposal.status !== "committed") return { ok: false, reason: "not_approved" };
+    if (!proposal.decisionSignature) return { ok: false, reason: "unsigned" };
+    if (proposal.approvedRole !== "reviewer" && proposal.approvedRole !== "admin") return { ok: false, reason: "role" };
+    const key = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();
+    if (!key) return { ok: false, reason: "no_key" };
+    const valid = await verifyDecision(key, {
+      proposal: proposal.payloadHash,
+      action: proposal.action,
+      actorId: proposal.approvedById ?? proposal.approvedBy,
+      role: proposal.approvedRole,
+      at: proposal.approvedAt,
+      decision: "approved",
+    }, proposal.decisionSignature);
+    return { ok: valid, ...(valid ? {} : { reason: "signature" }), approvedBy: proposal.approvedBy, approvedRole: proposal.approvedRole, signature: proposal.decisionSignature };
+  },
+});
+
 const listTool = defineFinanceTool({
   name: "finance.journal.list",
   title: "List journal proposals",
@@ -79,7 +108,7 @@ const listTool = defineFinanceTool({
   },
 });
 
-return [proposeTool, approveTool, commitTool, listTool];
+return [proposeTool, approveTool, commitTool, listTool, verifyTool];
 }
 
 export const journalTools = createJournalTools();
