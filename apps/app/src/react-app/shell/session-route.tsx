@@ -53,6 +53,7 @@ import {
   workspaceForget,
   workspaceSetRuntimeActive,
   workspaceSetSelected,
+  desktopBridge,
   type OpenworkServerInfo,
   type WorkspaceInfo,
   type WorkspaceList,
@@ -963,6 +964,21 @@ export function SessionRoute() {
     return workspaceSessionGroups.find((group) => group.workspace.id === selectedWorkspaceId)
       ?.sessions.find((session) => session?.id === selectedSessionId) ?? null;
   }, [selectedSessionId, selectedWorkspaceId, workspaceSessionGroups]);
+
+  const captureSessions = useMemo(() => (
+    selectedWorkspaceId
+      ? (workspaceSessionGroups.find((group) => group.workspace.id === selectedWorkspaceId)?.sessions ?? [])
+      : []
+  ).map((session) => ({ id: session.id, title: session.title || session.id })), [selectedWorkspaceId, workspaceSessionGroups]);
+
+  const captureFinanceSession = useCallback(async (input: { sessionId: string; id: string; name: string; inputSlots?: unknown[]; bindings?: unknown[] }) => {
+    if (!opencodeClient) throw new Error("The workspace is not connected.");
+    const messages = unwrap(await opencodeClient.session.messages({ sessionID: input.sessionId, directory: selectedWorkspaceRoot.trim() || undefined, limit: 100 }));
+    return desktopBridge.financeFlowCapture({
+      sessionId: input.sessionId, messages, id: input.id, name: input.name,
+      inputSlots: input.inputSlots ?? [], ...(input.bindings ? { bindings: input.bindings } : {}),
+    }) as Promise<{ flow?: { id: string; name: string; version: number; steps?: Array<{ id: string; op: string; input: Record<string, unknown> }> }; errors?: string[]; capture?: { calls?: Array<{ operation?: string; tool: string; input: Record<string, unknown>; source?: { messageId: string } }>; unsupported?: Array<{ tool: string; reason: string }> } }>;
+  }, [opencodeClient, selectedWorkspaceRoot]);
   // Sidebar row, palette, header button and Cmd/Ctrl+Shift+E all run this one toggle.
   const currentSessionSettle = useSessionSettleState(
     selectedSidebarSession,
@@ -4021,6 +4037,8 @@ export function SessionRoute() {
       primarySlot={activityRouteActive ? <ActivityPage onTrySkill={trySkillInNewSession} /> : financeFlowsOpen ? (
         <FinanceFlowsPage
           onClose={() => setFinanceFlowsOpen(false)}
+          captureSessions={captureSessions}
+          onCaptureSession={captureFinanceSession}
           onAuthor={(prompt) => {
             setFinanceFlowsOpen(false);
             void handleChatFirstTask(prompt);

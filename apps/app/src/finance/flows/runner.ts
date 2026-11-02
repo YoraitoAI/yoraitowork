@@ -473,6 +473,7 @@ async function buildManifest(input: {
     inputShape: input.inputShape,
     steps: input.receipts,
     outputs: outputValue(input.flow, input.steps),
+    ...(input.flow.capture ? { capture: input.flow.capture } : {}),
     cellEvidence: input.receipts.flatMap((receipt) => {
       const cells = (receipt.output as { cells?: unknown } | undefined)?.cells;
       if (!Array.isArray(cells)) return [];

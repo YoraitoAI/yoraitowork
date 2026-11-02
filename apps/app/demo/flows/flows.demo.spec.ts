@@ -88,7 +88,7 @@ test("packaged workbench: run, approve, resume, and inspect evidence", async () 
     expect((signed as Array<{ status: string; decisionSignature?: string; approvedRole?: string }>).find((approval) => approval.status === "approved")).toMatchObject({ approvedRole: "reviewer" });
     expect((signed as Array<{ decisionSignature?: string }>).find((approval) => approval.decisionSignature)?.decisionSignature).toHaveLength(64);
     await page!.getByRole("button", { name: /Resume/ }).click();
-    await expect(page!.getByText(/completed/i)).toBeVisible({ timeout: 60_000 });
+    await expect(page!.getByText(/completed\./)).toBeVisible({ timeout: 60_000 });
     await expect(page!.getByText("Exceptions")).toBeVisible();
     await page!.locator("[data-flow-run]").first().click();
     await expect(page!.getByText("Artifacts")).toBeVisible();

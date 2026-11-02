@@ -1,0 +1,62 @@
+import { describe, expect, test } from "bun:test";
+import { captureSessionTools } from "../src/finance/capture/session-capture";
+import { captureToFlow } from "../src/finance/capture/to-flow";
+import { createFinanceToolRegistry } from "../src/finance/tools";
+import { MemoryFlowDraftStore } from "../src/finance/flows/store";
+
+describe("session capture", () => {
+  test("captures completed finance calls, ignores controls, and redacts secrets", async () => {
+    const registry = createFinanceToolRegistry();
+    const capture = await captureSessionTools({
+      sessionId: "ses_1",
+      tools: registry,
+      messages: [{
+        id: "msg_1",
+        parts: [
+          { id: "p1", messageID: "msg_1", type: "tool", callID: "call_1", tool: "yoraito-finance_finance_flow_draft", state: { status: "completed", input: { flow: {} }, output: "{}" } },
+          { id: "p2", messageID: "msg_1", type: "tool", callID: "call_2", tool: "yoraito-finance_finance_analysis_working_capital", state: { status: "completed", input: { revenue: 1, refresh_token: "secret" }, output: { ok: true } } },
+          { id: "p3", messageID: "msg_1", type: "tool", callID: "call_3", tool: "bash", state: { status: "completed", input: { command: "echo hi" }, output: "hi" } },
+        ],
+      }],
+    });
+    expect(capture.calls).toHaveLength(1);
+    expect(capture.calls[0]?.operation).toBe("finance.analysis.working_capital");
+    expect(capture.calls[0]?.input.refresh_token).toBe("[redacted]");
+    expect(capture.unsupported.map((entry) => entry.tool)).toEqual(["yoraito-finance_finance_flow_draft", "bash"]);
+  });
+
+  test("saves a captured flow draft through the finance tool", async () => {
+    const registry = createFinanceToolRegistry({ flowDraftStore: new MemoryFlowDraftStore() });
+    const capture = await captureSessionTools({
+      sessionId: "ses_tool", tools: registry,
+      messages: [{ id: "m", parts: [{ id: "p", messageID: "m", type: "tool", tool: "yoraito-finance_finance_analysis_working_capital", callID: "c", state: { status: "completed", input: { revenue: 100, cogs: 1, accounts_receivable: 1, inventory: 1, accounts_payable: 1 }, output: {} } }] }],
+    });
+    const result = await registry.call("finance.flow.capture", { capture, id: "captured-tool", name: "Captured tool", inputSlots: [] }) as { saved: boolean; flow?: { id: string } };
+    expect(result.saved).toBe(true);
+    expect(result.flow?.id).toBe("captured-tool");
+  });
+
+  test("captures the generic operation runner as the underlying operation", async () => {
+    const registry = createFinanceToolRegistry();
+    const capture = await captureSessionTools({
+      sessionId: "ses_op", tools: registry,
+      messages: [{ id: "m", parts: [{ id: "p", messageID: "m", type: "tool", tool: "yoraito-finance_finance_operation_run", callID: "c", state: { status: "completed", input: { op: "table.read", input: { content: "a,b\n1,2", headerRow: 0 } }, output: { headers: ["a", "b"], rows: [] } } }] }],
+    });
+    expect(capture.unsupported).toEqual([]);
+    expect(capture.calls[0]?.operation).toBe("table.read");
+    expect(capture.calls[0]?.input).toEqual({ content: "a,b\n1,2", headerRow: 0 });
+  });
+
+  test("converts a captured finance call into a validated flow and rejects unsupported steps", async () => {
+    const registry = createFinanceToolRegistry();
+    const capture = await captureSessionTools({
+      sessionId: "ses_1", tools: registry,
+      messages: [{ id: "m", parts: [{ id: "p", messageID: "m", type: "tool", tool: "yoraito-finance_finance_analysis_working_capital", callID: "c", state: { status: "completed", input: { revenue: 100, cogs: 1, accounts_receivable: 1, inventory: 1, accounts_payable: 1 }, output: {} } }] }],
+    });
+    const result = captureToFlow({ capture, id: "captured", name: "Captured", inputSlots: [], tools: registry });
+    expect(result.errors).toEqual([]);
+    expect(result.flow.steps[0]?.op).toBe("finance.analysis.working_capital");
+    const blocked = captureToFlow({ capture: { ...capture, unsupported: [{ callId: "x", tool: "bash", reason: "no" }] }, id: "blocked", name: "Blocked", inputSlots: [], tools: registry });
+    expect(blocked.errors[0]).toContain("bash");
+  });
+});

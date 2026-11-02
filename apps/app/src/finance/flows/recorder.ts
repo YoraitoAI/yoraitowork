@@ -25,6 +25,7 @@ export type RecordFlowInput = {
   calls: FlowRecordedCall[];
   bindings?: FlowSlotBinding[];
   outputs?: FlowDefinition["outputs"];
+  capture?: FlowDefinition["capture"];
 };
 
 function setAtPath(input: Record<string, JsonValue>, path: string, value: JsonValue): void {
@@ -81,5 +82,6 @@ export function recordFlow(input: RecordFlowInput): FlowDefinition {
     inputSlots: input.inputSlots,
     steps,
     ...(input.outputs ? { outputs: input.outputs } : {}),
+    ...(input.capture ? { capture: input.capture } : {}),
   };
 }

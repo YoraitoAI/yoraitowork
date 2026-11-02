@@ -119,7 +119,56 @@ describe("finance flows page", () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
       expect(container.textContent).toContain("Browser flow draft created");
-      expect((container.querySelector("textarea") as HTMLTextAreaElement | null)?.value).toContain("browser.run");
+      expect((container.querySelector("[data-flow-draft] textarea") as HTMLTextAreaElement | null)?.value).toContain("browser.run");
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+
+  test("captures a session into a flow draft review", async () => {
+    const calls: string[] = [];
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string) => {
+        calls.push(command);
+        if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowRuns", "financeFlowApprovals", "financeConnectorList"].includes(command)) return [];
+        if (command === "financeFlowList") return [];
+        if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
+        if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(<FinanceFlowsPage
+          captureSessions={[{ id: "ses_1", title: "Month-end run" }]}
+          onCaptureSession={async (input) => {
+            expect(input.sessionId).toBe("ses_1");
+            return {
+              flow: { id: "captured-flow", name: "Captured flow", version: 1, steps: [{ id: "step_1", op: "table.read", input: { path: "orders.csv" } }] },
+              capture: { calls: [{ operation: "table.read", tool: "table.read", input: { path: "orders.csv" } }], unsupported: [] },
+            };
+          }}
+        />);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      await act(async () => {
+        const select = container.querySelector('select[aria-label="Session to capture"]') as HTMLSelectElement | null;
+        select!.value = "ses_1";
+        select!.dispatchEvent(new Event("change", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+      await act(async () => {
+        const button = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Capture as flow"));
+        button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect((container.querySelector("[data-flow-draft] textarea") as HTMLTextAreaElement | null)?.value).toContain("captured-flow");
+      expect(container.textContent).toContain("1 captured steps");
     } finally {
       await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
       container.remove();
