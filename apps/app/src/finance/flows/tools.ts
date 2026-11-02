@@ -6,6 +6,7 @@ import { defineFinanceTool, type FinanceTool, type FinanceToolRegistry } from ".
 import { flowApprovalSchema, flowDefinitionSchema, flowInputsSchema, flowRunManifestSchema, flowRunResultSchema, flowRunStateSchema, type FlowDefinition } from "./schema";
 import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
 import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
+import { draftFlowWithLocalModel } from "./local-author";
 import { verifyDecision } from "../actor/signature";
 import { patchStepInput } from "./authoring";
 import type { FlowLedger } from "./ledger";
@@ -394,6 +395,38 @@ export function createFlowTools(
 
 
 
+  const localDraft = defineFinanceTool({
+    name: "finance.flow.local_draft",
+    title: "Draft a flow with a local model",
+    description: "Ask a local OpenAI-compatible model for a compact flow draft, validate it, and return it without saving. No cloud fallback.",
+    category: "workflow",
+    sideEffect: "network",
+    exposure: "internal",
+    inputSchema: z.object({
+      description: z.string().min(1).max(8_000),
+      inputs: z.array(z.string().min(1)).max(40).optional(),
+      baseUrl: z.string().min(1).optional(),
+      model: z.string().min(1).optional(),
+      timeoutMs: z.number().int().positive().max(600_000).optional(),
+    }),
+    outputSchema: z.object({ flow: flowDefinitionSchema, raw: z.string() }),
+    async run(input) {
+      const result = await draftFlowWithLocalModel({
+        description: input.description,
+        inputs: input.inputs,
+        config: {
+          baseUrl: input.baseUrl || process.env.YORAITO_LOCAL_MODEL_BASE_URL?.trim() || "http://127.0.0.1:11434",
+          model: input.model || process.env.YORAITO_LOCAL_MODEL?.trim() || "qwen2.5:3b",
+          thinking: "off",
+          maxTokens: 2_000,
+          ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
+        },
+        tools: registry,
+      });
+      return result;
+    },
+  });
+
   const repair = defineFinanceTool({
     name: "finance.flow.repair",
     title: "Draft a repaired flow",
@@ -432,5 +465,5 @@ export function createFlowTools(
     async run() { return draftStore.list(); },
   });
 
-  return [draft, repair, drafts, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, evidenceExport, verify] satisfies FinanceTool[];
+  return [draft, localDraft, repair, drafts, freeze, list, get, run, runStored, resume, approve, runs, runGet, approvals, runState, evidence, evidenceExport, verify] satisfies FinanceTool[];
 }

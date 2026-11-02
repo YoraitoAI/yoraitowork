@@ -135,6 +135,9 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [clients, setClients] = useState<ClientSummary[]>([]);
   const [activeClientId, setActiveClientId] = useState("");
   const [authorPrompt, setAuthorPrompt] = useState("");
+  const [localPrompt, setLocalPrompt] = useState("");
+  const [localBaseUrl, setLocalBaseUrl] = useState("http://127.0.0.1:11434");
+  const [localModel, setLocalModel] = useState("qwen2.5:3b");
   const [draftText, setDraftText] = useState("");
   const [draftResult, setDraftResult] = useState("");
   const [browserDemo, setBrowserDemo] = useState<BrowserDemo | null>(null);
@@ -222,6 +225,18 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       setMessage("Review the browser flow draft, then freeze it.");
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBrowserBusy(""); }
+  };
+
+  const draftLocally = async () => {
+    setBusy("local-draft"); setError(""); setDraftResult("");
+    try {
+      const result = await desktopBridge.financeFlowLocalDraft({ description: localPrompt.trim(), baseUrl: localBaseUrl.trim(), model: localModel.trim(), timeoutMs: 180_000 }) as { flow?: FlowSummary };
+      if (!result.flow) throw new Error("The local model returned no flow.");
+      setDraftText(JSON.stringify(result.flow, null, 2));
+      setDraftResult(`Local draft · ${result.flow.steps?.length ?? 0} steps`);
+      setMessage("Local model draft created. Review it before freezing.");
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
   };
 
   const draftFlow = useMemo(() => {
@@ -453,6 +468,17 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
           <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveRoles(actorRoles)}>Save roles</Button>
         </div>
       </details>
+
+      <section className="rounded-lg border border-border p-4" data-flow-local-author>
+        <h2 className="text-sm font-medium">Draft with a local model</h2>
+        <p className="mt-1 text-xs text-muted-foreground">Use an OpenAI-compatible local endpoint without sending finance data to a cloud model. The draft is validated before it appears above.</p>
+        <textarea className="mt-3 min-h-20 w-full rounded border border-border bg-background px-2 py-1 text-sm" value={localPrompt} onChange={(event) => setLocalPrompt(event.target.value)} placeholder="Read the orders file, map the columns, deduplicate order IDs, and write a revenue workbook" />
+        <div className="mt-2 grid gap-2 md:grid-cols-2">
+          <input aria-label="Local model URL" className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={localBaseUrl} onChange={(event) => setLocalBaseUrl(event.target.value)} />
+          <input aria-label="Local model name" className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={localModel} onChange={(event) => setLocalModel(event.target.value)} />
+        </div>
+        <Button className="mt-2" size="sm" disabled={!localPrompt.trim() || Boolean(busy)} onClick={() => void draftLocally()}>Draft locally</Button>
+      </section>
 
       {onAuthor ? (
         <section className="rounded-lg border border-border p-4" data-flow-author>

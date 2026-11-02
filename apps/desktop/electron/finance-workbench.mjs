@@ -83,6 +83,10 @@ export function financeFlowDraft(flow) {
   return call("finance_flow_draft", { flow });
 }
 
+export function financeFlowLocalDraft(input) {
+  return call("finance_flow_local_draft", input);
+}
+
 export function financeFlowFreeze(flow) {
   return call("finance_flow_freeze", { flow });
 }

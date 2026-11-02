@@ -7,6 +7,8 @@ export type LocalModelConfig = {
   thinking?: "auto" | "off" | "on";
   /** Escape hatch for provider-specific body fields (for example chat_template_kwargs). */
   extraBody?: Record<string, unknown>;
+  /** Maximum completion tokens; defaults to 400. */
+  maxTokens?: number;
 };
 
 export type LocalModelFailure =
@@ -142,7 +144,7 @@ export async function chatLocalModel(
         messages,
         temperature: 0,
         stream: false,
-        max_tokens: 400,
+        max_tokens: config.maxTokens ?? 400,
         ...(thinkingOff ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         ...(config.extraBody ?? {}),
       }),

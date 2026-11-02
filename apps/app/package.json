@@ -43,7 +43,7 @@
     "test:pilot": "bun test tests/pilot.test.ts tests/pilot-preview.test.tsx",
     "demo:pilot": "playwright test --config playwright.pilot.config.ts",
     "pilot:pack": "node scripts/pilot-pack.mjs",
-    "test:finance": "bun test tests/cloud.test.ts tests/finance-analysis.test.ts tests/finance-tools.test.ts tests/quickbooks.test.ts tests/finance-mcp.test.ts tests/finance-mcp-stdio.test.ts tests/approval-file.test.ts tests/finance-evidence.test.tsx tests/finance-quick-start.test.tsx tests/approval.test.ts tests/journal.test.ts tests/journal-workflow.test.ts tests/finance-journal-tools.test.ts tests/finance-operations.test.ts tests/finance-flows.test.ts tests/finance-flow-scenarios.test.ts tests/finance-scheduler.test.ts tests/browser-run.test.ts tests/connectors.test.ts tests/oauth.test.ts tests/oauth-loopback.test.ts tests/workbook-template.test.ts tests/report-pack.test.ts tests/actor-roles.test.ts tests/actor-signature-verify.test.ts tests/evidence-verifier.test.ts tests/finance-flow-recorder.test.ts",
+    "test:finance": "bun test tests/cloud.test.ts tests/finance-analysis.test.ts tests/finance-tools.test.ts tests/quickbooks.test.ts tests/finance-mcp.test.ts tests/finance-mcp-stdio.test.ts tests/approval-file.test.ts tests/finance-evidence.test.tsx tests/finance-quick-start.test.tsx tests/approval.test.ts tests/journal.test.ts tests/journal-workflow.test.ts tests/finance-journal-tools.test.ts tests/finance-operations.test.ts tests/finance-flows.test.ts tests/finance-flow-scenarios.test.ts tests/finance-scheduler.test.ts tests/browser-run.test.ts tests/connectors.test.ts tests/oauth.test.ts tests/oauth-loopback.test.ts tests/workbook-template.test.ts tests/report-pack.test.ts tests/actor-roles.test.ts tests/actor-signature-verify.test.ts tests/local-author.test.ts tests/evidence-verifier.test.ts tests/finance-flow-recorder.test.ts",
     "test:copilot": "bun test tests/copilot.test.ts tests/copilot-preview.test.tsx",
     "demo:copilot": "playwright test --config playwright.copilot.config.ts",
     "demo:flows": "playwright test --config playwright.flows.config.ts",
@@ -52,7 +52,8 @@
     "test:finance-engine": "bun scripts/finance-engine-e2e.mjs",
     "test:finance-chat": "bun scripts/finance-chat-e2e.mjs",
     "test:finance-live": "node scripts/finance-live-model-e2e.mjs",
-    "test:flows": "bun test tests/finance-flows.test.ts tests/finance-flow-scenarios.test.ts tests/finance-scheduler.test.ts tests/browser-run.test.ts tests/connectors.test.ts tests/oauth.test.ts tests/oauth-loopback.test.ts tests/workbook-template.test.ts tests/report-pack.test.ts tests/actor-roles.test.ts tests/actor-signature-verify.test.ts tests/evidence-verifier.test.ts tests/finance-flow-recorder.test.ts tests/finance-flows-page.test.tsx tests/finance-operations.test.ts",
+    "test:mlx-author": "bun scripts/mlx-author-e2e.ts",
+    "test:flows": "bun test tests/finance-flows.test.ts tests/finance-flow-scenarios.test.ts tests/finance-scheduler.test.ts tests/browser-run.test.ts tests/connectors.test.ts tests/oauth.test.ts tests/oauth-loopback.test.ts tests/workbook-template.test.ts tests/report-pack.test.ts tests/actor-roles.test.ts tests/actor-signature-verify.test.ts tests/local-author.test.ts tests/evidence-verifier.test.ts tests/finance-flow-recorder.test.ts tests/finance-flows-page.test.tsx tests/finance-operations.test.ts",
     "test:flows-e2e": "node scripts/finance-flows-e2e.mjs",
     "verify:evidence": "node scripts/verify-evidence.mjs",
     "test:flow-chat": "bun scripts/finance-flow-chat-e2e.mjs"
