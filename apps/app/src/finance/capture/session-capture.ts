@@ -55,8 +55,12 @@ function nativeAdapter(tool: string, input: Record<string, unknown>): { operatio
     if (path && content) return { operation: "artifact.write", input: { path, content } };
     return { unsupported: "Native writes need a captured path and text content." };
   }
+  if (tool === "computer" || tool.startsWith("computer_")) {
+    const code = typeof input.code === "string" ? input.code : "";
+    if (!code) return { unsupported: "Only captured computer programs can be replayed; element-level computer actions are not replayable yet." };
+    return { operation: "computer.program", input: { sessionId: "{{inputs.computerSessionId}}", surface: typeof input.surface === "string" ? input.surface : "computer", code, ...(input.input === undefined ? {} : { input: input.input }) } };
+  }
   if (tool === "browser" || tool.startsWith("browser_")) return { unsupported: "Browser task capture is not wired to a flow operation yet." };
-  if (tool === "computer" || tool.startsWith("computer_")) return { unsupported: "Computer-use capture is not wired to a flow operation yet." };
   if (tool === "bash" || tool === "shell") {
     const command = typeof input.command === "string" ? input.command : "";
     if (!command) return { unsupported: "Shell call had no command." };
