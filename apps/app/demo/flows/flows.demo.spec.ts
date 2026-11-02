@@ -1,6 +1,6 @@
 import { test, expect, chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -60,7 +60,17 @@ test("packaged workbench: run, approve, resume, and inspect evidence", async () 
     expect(run.status).toBe("paused");
     await mcp.close();
 
-    child = spawn(executable, [], { env: { ...env, OPENWORK_ELECTRON_USE_MOCK_KEYCHAIN: "1", YORAITO_TEST_SUPPRESS_DIALOGS: "1", OPENWORK_ELECTRON_DISABLE_PROTOCOL_REGISTRATION: "1", OPENWORK_ELECTRON_REMOTE_DEBUG_PORT: "9361" }, stdio: "ignore", detached: true });
+    const logFd = openSync(join(root, "app.log"), "a");
+    child = spawn(executable, [], { env: { ...env, OPENWORK_ELECTRON_USE_MOCK_KEYCHAIN: "1", YORAITO_TEST_SUPPRESS_DIALOGS: "1", OPENWORK_ELECTRON_DISABLE_PROTOCOL_REGISTRATION: "1", OPENWORK_ELECTRON_REMOTE_DEBUG_PORT: "9361" }, stdio: ["ignore", logFd, logFd], detached: true });
+    child.on("error", () => undefined);
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline) {
+      try {
+        const response = await fetch("http://127.0.0.1:9361/json/version", { signal: AbortSignal.timeout(1000) });
+        if (response.ok) break;
+      } catch { /* app still starting */ }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
     browser = await chromium.connectOverCDP("http://127.0.0.1:9361", { timeout: 120_000 });
     const page = browser.contexts().flatMap((context) => context.pages()).find((candidate) => candidate.url().includes("app-dist")) ?? browser.contexts()[0]?.pages()[0];
     expect(page).toBeTruthy();
@@ -72,13 +82,13 @@ test("packaged workbench: run, approve, resume, and inspect evidence", async () 
     await page!.getByRole("button", { name: /Resume/ }).click();
     await expect(page!.getByText(/completed/i)).toBeVisible({ timeout: 60_000 });
     await expect(page!.getByText("Exceptions")).toBeVisible();
-    await page!.getByText(/run_.*/).first().click();
+    await page!.locator("[data-flow-run]").first().click();
     await expect(page!.getByText("Artifacts")).toBeVisible();
   } finally {
     await browser?.close().catch(() => undefined);
     if (child?.pid) { try { process.kill(-child.pid, "SIGTERM"); } catch {} }
     await new Promise((resolve) => setTimeout(resolve, 500));
     if (child?.pid) { try { process.kill(-child.pid, "SIGKILL"); } catch {} }
-    rmSync(root, { recursive: true, force: true });
+    if (process.env.YORAITO_KEEP_E2E_ROOT !== "1") rmSync(root, { recursive: true, force: true });
   }
 });

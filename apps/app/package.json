@@ -104,7 +104,6 @@
     "mermaid": "^11.17.1",
     "motion": "^12.38.0",
     "pdf-lib": "1.17.1",
-    "playwright": "1.64.1",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-resizable-panels": "^4.11.0",

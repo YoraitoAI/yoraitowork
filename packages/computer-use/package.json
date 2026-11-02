@@ -19,6 +19,7 @@
     "./computer-windows-driver": "./computer-windows-driver.mjs",
     "./browser-task": "./browser-task.mjs",
     "./browser-demonstration": "./browser-demonstration.mjs",
+    "./chromium": "./chromium.mjs",
     "./cloud": {
       "types": "./cloud.d.mts",
       "default": "./cloud.mjs"

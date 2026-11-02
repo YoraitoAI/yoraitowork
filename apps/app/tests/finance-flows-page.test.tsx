@@ -28,6 +28,7 @@ describe("finance flows page", () => {
         if (command === "financeFlowList") return [{ id: "revenue-scenario", name: "Revenue scenario", version: 1, pack: "close", frozenHash: "a".repeat(64) }];
         if (command === "financeFlowRuns") return [];
         if (command === "financeLocalActor") return { username: "reviewer" };
+        if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
         if (command === "financeFlowApprove") { status = "approved"; return { id: args[0], status: "approved" }; }
         if (command === "financeFlowRunStored") return { status: "ok" };
         if (command === "financeFlowDraft") return { ok: true, errors: [], hash: "c".repeat(64) };
@@ -70,6 +71,52 @@ describe("finance flows page", () => {
         root.unmount();
         await new Promise((resolve) => setTimeout(resolve, 50));
       });
+      container.remove();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+
+  test("reviews a browser demonstration and creates a flow draft", async () => {
+    const calls: string[] = [];
+    const demo = {
+      id: "11111111-1111-4111-8111-111111111111", phase: "draft", tabId: "tab-1",
+      steps: [
+        { id: 1, kind: "navigate", explanation: "Open the registry", revision: 0 },
+        { id: 2, kind: "fill", target: { role: "textbox", name: "Name" }, parameter: "input_2", explanation: "Enter the person name", revision: 0 },
+        { id: 3, kind: "extract", target: { role: "heading", name: "Status" }, field: "field_3", explanation: "Collect the status", revision: 0 },
+      ],
+    };
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string, ...args: unknown[]) => {
+        calls.push(`${command}:${args.join(",")}`);
+        if (command === "financeDecisionList" || command === "financeScheduleList" || command === "financeFlowDrafts" || command === "financeFlowRuns" || command === "financeFlowApprovals") return [];
+        if (command === "financeFlowList") return [];
+        if (command === "financeLocalActor") return { username: "reviewer" };
+        if (command === "financeBrowserDemo") { const input = typeof args[0] === "string" ? JSON.parse(args[0]) as { action?: string } : args[0] as { action?: string }; return input?.action === "read" ? { demonstration: demo, tabs: [] } : { demonstration: demo }; }
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(<FinanceFlowsPage />);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(container.textContent).toContain("Record or convert a browser task");
+      expect((container.querySelector('input[aria-label="Explanation for step 2"]') as HTMLInputElement | null)?.value).toBe("Enter the person name");
+      expect((container.querySelector('input[aria-label="Parameter for step 2"]') as HTMLInputElement | null)?.value).toBe("input_2");
+      const create = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Create flow draft"));
+      expect(create).toBeTruthy();
+      await act(async () => {
+        create?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(container.textContent).toContain("Browser flow draft created");
+      expect((container.querySelector("textarea") as HTMLTextAreaElement | null)?.value).toContain("browser.run");
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
       container.remove();
       delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
     }

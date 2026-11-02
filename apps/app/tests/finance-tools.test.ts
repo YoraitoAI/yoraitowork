@@ -7,6 +7,7 @@ describe("finance tool registry", () => {
     const names = financeTools.list().map((tool) => tool.name).sort();
     expect(names).toEqual([
       "artifact.write",
+      "browser.run",
       "check.equals",
       "decision.apply",
       "decision.get",
@@ -65,7 +66,7 @@ describe("finance tool registry", () => {
       "table.to_rows",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(58);
+    expect(financeTools.list()).toHaveLength(59);
     expect(financeTools.mcpTools()).toHaveLength(42);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");

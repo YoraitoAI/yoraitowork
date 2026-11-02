@@ -7,7 +7,9 @@ import { BlockList, isIP } from "node:net";
 import { createBrowserTaskHost } from "./browser-task.mjs";
 
 // Loopback, private, shared, link-local (including cloud metadata) and unspecified ranges.
+/** @type {Array<[string, number]>} */
 const IPV4_PRIVATE = [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.168.0.0", 16]];
+/** @type {Array<[string, number]>} */
 const IPV6_PRIVATE = [["::", 96], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["fc00::", 7], ["fe80::", 10]];
 const PRIVATE = new BlockList();
 const PRIVATE_V6 = new BlockList();
@@ -55,13 +57,16 @@ export function nativeBrowserEgress(payload, uid) {
     if (typeof value !== "string" || isIP(value) !== (family === "ip" ? 4 : 6)) return null;
     return family === "ip" ? value : new URL(`http://[${value}]`).hostname;
   };
-  return [["ip", IPV4_PRIVATE], ["ip6", IPV6_PRIVATE]].every(([family, required]) => entries.some(({ rule }) => {
+  /** @type {Array<[string, Array<[string, number]>]>} */
+  const networks = [["ip", IPV4_PRIVATE], ["ip6", IPV6_PRIVATE]];
+  return networks.every(([family, required]) => entries.some(({ rule }) => {
     if (rule?.family !== "inet" || rule.table !== "openwork_desktop" || rule.chain !== "output" || rule.expr?.length !== 3) return false;
     const [owner, destination, verdict] = rule.expr;
     if (owner?.match?.op !== "==" || owner.match.left?.meta?.key !== "skuid" || owner.match.right !== uid || !verdict?.reject) return false;
     const match = destination?.match;
     if (match?.op !== "==" || match.left?.payload?.protocol !== family || match.left.payload.field !== "daddr" || !Array.isArray(match.right?.set)) return false;
-    return required.every(([network, prefix]) => match.right.set.some(item => item?.prefix?.len === prefix
+    const set = /** @type {Array<any>} */ (match.right.set);
+    return required.every(([network, prefix]) => set.some(item => item?.prefix?.len === prefix
       && address(item.prefix.addr, family) === address(network, family)));
   }));
 }

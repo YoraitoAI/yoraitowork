@@ -450,6 +450,7 @@ export type DesktopCommandMap = {
   financeFlowApprove: { args: [approvalId: string, approver: string]; result: unknown };
   financeFlowResume: { args: [runId: string, approvalId: string]; result: unknown };
   financeLocalActor: { args: []; result: { username: string } };
+  financeBrowserDemo: { args: [command: Record<string, unknown>]; result: unknown };
 
   workspaceBootstrap: { args: []; result: WorkspaceList };
   workspaceSetSelected: { args: [workspaceId: string]; result: WorkspaceList };

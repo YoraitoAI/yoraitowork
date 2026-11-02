@@ -51,15 +51,16 @@ async function call(tool, args = {}) {
   const transport = new StdioClientTransport({
     command: command.command,
     args: command.args,
-    env: { ...command.env, ...financeEnv() },
+    env: { ...command.env, ...financeEnv(), YORAITO_MODEL_SURFACE: "workbench" },
     stderr: "pipe",
   });
   const client = new Client({ name: "yoraito-workbench", version: "1.0.0" });
   try {
     await client.connect(transport);
     const result = await client.callTool({ name: tool, arguments: args });
-    if (result.isError) throw new Error(result.content?.map((entry) => entry.type === "text" ? entry.text : "").join("\n") || `${tool} failed`);
-    const text = result.content?.find((entry) => entry.type === "text")?.text ?? "null";
+    const content = Array.isArray(result.content) ? result.content : [];
+    if (result.isError) throw new Error(content.map((entry) => entry.type === "text" ? entry.text : "").join("\n") || `${tool} failed`);
+    const text = content.find((entry) => entry.type === "text")?.text ?? "null";
     return JSON.parse(text);
   } finally {
     await client.close().catch(() => undefined);
@@ -96,6 +97,10 @@ export function financeFlowRunStored(id, inputs = {}) {
 
 export function financeFlowRuns(flowId) {
   return call("finance_flow_runs", flowId ? { flowId } : {});
+}
+
+export function financeFlowEvidence(runId) {
+  return call("finance_flow_evidence", { runId });
 }
 
 export function financeFlowApprovals(runId) {
