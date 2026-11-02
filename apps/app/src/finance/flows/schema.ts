@@ -47,6 +47,10 @@ export const flowDefinitionSchema = z.object({
     from: z.string().min(1),
   })).optional(),
   frozenHash: z.string().optional(),
+  capture: z.object({
+    sessionId: z.string(), messageIds: z.array(z.string()),
+    calls: z.array(z.object({ callId: z.string(), tool: z.string(), inputHash: z.string(), outputHash: z.string().optional() })),
+  }).optional(),
 });
 
 export const flowInputsSchema = z.record(
@@ -82,6 +86,7 @@ export const flowRunManifestSchema = z.object({
   inputShape: z.record(z.string(), z.array(z.string())),
   steps: z.array(flowStepReceiptSchema),
   outputs: z.record(z.string(), z.unknown()),
+  capture: z.object({ sessionId: z.string(), messageIds: z.array(z.string()), calls: z.array(z.object({ callId: z.string(), tool: z.string(), inputHash: z.string(), outputHash: z.string().optional() })) }).optional(),
   cellEvidence: z.array(z.object({
     stepId: z.string(), op: z.string(), sheet: z.string(), cell: z.string(),
     value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),

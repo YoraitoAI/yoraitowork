@@ -118,7 +118,12 @@ function display(value: unknown): string {
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }
 }
 
-export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; onAuthor?: (prompt: string) => void } = {}) {
+export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCaptureSession }: {
+  onClose?: () => void;
+  onAuthor?: (prompt: string) => void;
+  captureSessions?: Array<{ id: string; title: string }>;
+  onCaptureSession?: (input: { sessionId: string; id: string; name: string; inputSlots?: unknown[]; bindings?: unknown[] }) => Promise<{ flow?: FlowSummary; errors?: string[]; capture?: { calls?: Array<{ operation?: string; tool: string; input: Record<string, unknown>; source?: { messageId: string } }>; unsupported?: Array<{ tool: string; reason: string }> } }>;
+} = {}) {
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
@@ -138,6 +143,11 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [localPrompt, setLocalPrompt] = useState("");
   const [localBaseUrl, setLocalBaseUrl] = useState("http://127.0.0.1:11434");
   const [localModel, setLocalModel] = useState("qwen2.5:3b");
+  const [captureSessionId, setCaptureSessionId] = useState("");
+  const [captureName, setCaptureName] = useState("Captured finance flow");
+  const [captureInputSlots, setCaptureInputSlots] = useState("[]");
+  const [captureBindings, setCaptureBindings] = useState("[]");
+  const [captureReview, setCaptureReview] = useState<{ calls?: Array<{ operation?: string; tool: string; input: Record<string, unknown>; source?: { messageId: string } }>; unsupported?: Array<{ tool: string; reason: string }> } | null>(null);
   const [draftText, setDraftText] = useState("");
   const [draftResult, setDraftResult] = useState("");
   const [browserDemo, setBrowserDemo] = useState<BrowserDemo | null>(null);
@@ -225,6 +235,25 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       setMessage("Review the browser flow draft, then freeze it.");
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBrowserBusy(""); }
+  };
+
+  const captureSession = async () => {
+    if (!onCaptureSession || !captureSessionId) return;
+    setBusy("capture"); setError(""); setDraftResult("");
+    try {
+      const id = `captured-${captureName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "flow"}`;
+      const result = await onCaptureSession({
+        sessionId: captureSessionId, id, name: captureName.trim() || "Captured finance flow",
+        inputSlots: JSON.parse(captureInputSlots) as unknown[], bindings: JSON.parse(captureBindings) as unknown[],
+      });
+      if (result.errors?.length) throw new Error(result.errors.join("\n"));
+      if (!result.flow) throw new Error("The session produced no replayable flow.");
+      setCaptureReview(result.capture ?? null);
+      setDraftText(JSON.stringify(result.flow, null, 2));
+      setDraftResult(`Captured ${result.flow.steps?.length ?? 0} steps · review and freeze`);
+      setMessage("Captured the completed session. Review the steps and parameterize the inputs before freezing.");
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
   };
 
   const draftLocally = async () => {
@@ -468,6 +497,30 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
           <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveRoles(actorRoles)}>Save roles</Button>
         </div>
       </details>
+
+      {onCaptureSession ? (
+        <section className="rounded-lg border border-border p-4" data-flow-capture>
+          <h2 className="text-sm font-medium">Capture a completed session</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Turn supported completed tool calls from a conversation into a flow draft. Unsupported tools block capture instead of being silently skipped.</p>
+          <div className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_auto]">
+            <select aria-label="Session to capture" className="h-8 rounded border border-border bg-background px-2 text-xs" value={captureSessionId} onChange={(event) => setCaptureSessionId(event.target.value)}>
+              <option value="">Choose session</option>
+              {captureSessions.map((session) => <option key={session.id} value={session.id}>{session.title || session.id}</option>)}
+            </select>
+            <input aria-label="Captured flow name" className="h-8 rounded border border-border bg-background px-2 text-xs" value={captureName} onChange={(event) => setCaptureName(event.target.value)} />
+            <Button size="sm" disabled={!captureSessionId || Boolean(busy)} onClick={() => void captureSession()}>Capture as flow</Button>
+          </div>
+          <div className="mt-3 grid gap-2 md:grid-cols-2">
+            <label className="space-y-1 text-xs"><span className="text-muted-foreground">Input slots JSON</span><textarea className="min-h-20 w-full rounded border border-border bg-background p-2 font-mono text-[11px]" value={captureInputSlots} onChange={(event) => setCaptureInputSlots(event.target.value)} /></label>
+            <label className="space-y-1 text-xs"><span className="text-muted-foreground">Bindings JSON</span><textarea className="min-h-20 w-full rounded border border-border bg-background p-2 font-mono text-[11px]" value={captureBindings} onChange={(event) => setCaptureBindings(event.target.value)} /></label>
+          </div>
+          {captureReview ? <div className="mt-3 space-y-2" data-capture-review>
+            <div className="text-xs text-muted-foreground">{captureReview.calls?.length ?? 0} captured steps · {captureReview.unsupported?.length ?? 0} unsupported</div>
+            {(captureReview.calls ?? []).map((call, index) => <div key={`${call.tool}-${index}`} className="rounded border border-border px-2 py-1 font-mono text-[11px]"><span className="font-semibold">{index + 1}. {call.operation ?? call.tool}</span><pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{JSON.stringify(call.input, null, 2)}</pre></div>)}
+            {(captureReview.unsupported ?? []).map((call) => <div key={call.tool} className="text-xs text-destructive">{call.tool}: {call.reason}</div>)}
+          </div> : null}
+        </section>
+      ) : null}
 
       <section className="rounded-lg border border-border p-4" data-flow-local-author>
         <h2 className="text-sm font-medium">Draft with a local model</h2>

@@ -38,6 +38,22 @@ test("full app smoke: shell, chat surface, local flow draft, freeze, run, eviden
     await expect(page.getByRole("button", { name: "Dashboard" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Library" })).toBeVisible();
     await expect(page.locator('[contenteditable="true"]').first()).toBeVisible();
+    const captured = await page.evaluate(async () => (window as any).__OPENWORK_ELECTRON__.invokeDesktop("financeFlowCapture", {
+      sessionId: "capture-e2e",
+      id: "captured-e2e",
+      name: "Captured e2e",
+      messages: [{
+        id: "msg_capture",
+        parts: [{
+          id: "part_capture", messageID: "msg_capture", type: "tool",
+          tool: "yoraito-finance_finance_operation_run", callID: "call_capture",
+          state: { status: "completed", input: { op: "table.read", input: { content: "a,b\n1,2", headerRow: 0 } }, output: { headers: ["a", "b"], rows: [] } },
+        }],
+      }],
+    }));
+    expect(captured.errors).toEqual([]);
+    expect(captured.flow.id).toBe("captured-e2e");
+    expect(captured.flow.steps[0].op).toBe("table.read");
     await page.getByRole("button", { name: "Flows", exact: true }).click();
     await page.getByPlaceholder("Read the orders file, map the columns, deduplicate order IDs, and write a revenue workbook").fill("Write a small artifact");
     await page.getByLabel("Local model URL").fill(`http://127.0.0.1:${modelPort}/v1`);
