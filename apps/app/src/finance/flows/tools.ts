@@ -401,7 +401,7 @@ export function createFlowTools(
     description: "Ask a local OpenAI-compatible model for a compact flow draft, validate it, and return it without saving. No cloud fallback.",
     category: "workflow",
     sideEffect: "network",
-    exposure: "internal",
+    exposure: "agent",
     inputSchema: z.object({
       description: z.string().min(1).max(8_000),
       inputs: z.array(z.string().min(1)).max(40).optional(),
