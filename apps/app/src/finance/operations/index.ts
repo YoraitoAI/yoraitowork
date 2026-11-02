@@ -8,6 +8,7 @@ export { reportOperations, reportPackTool } from "./report";
 export { shellOperations, shellRunTool } from "./shell";
 export { computerOperations, computerProgramTool } from "./computer";
 export { humanOperations, humanStepTool } from "./human";
+export { databaseOperations } from "./database";
 export {
   tableDedupeTool,
   tableFilterTool,

@@ -197,7 +197,8 @@ export async function captureSessionTools(input: {
               if (type === "press") group.code.push(`await tools.ui.click({ target: ${JSON.stringify(target)} });`);
               else group.code.push(`await tools.ui.fill({ target: ${JSON.stringify(target)}, text: ${JSON.stringify(typeof action.text === "string" ? action.text : "")} });`);
             } else if (type === "key" && typeof action.key === "string") {
-              group.code.push(`await tools.ui.key({ key: ${JSON.stringify(action.key)}${Array.isArray(action.modifiers) && action.modifiers.length ? `, modifiers: ${JSON.stringify(action.modifiers)}` : ""} });`);
+              if (typeof action.ref === "string") group.code.push(`await tools.ui.observe({ screenshot: true }); await tools.ui.act({ action: ${JSON.stringify(action)} });`);
+              else group.code.push(`await tools.ui.key({ key: ${JSON.stringify(action.key)}${Array.isArray(action.modifiers) && action.modifiers.length ? `, modifiers: ${JSON.stringify(action.modifiers)}` : ""} });`);
             } else if (["click", "double_click", "triple_click", "type", "move", "scroll", "drag", "wait"].includes(type)) {
               group.code.push(`await tools.ui.observe({ screenshot: true }); await tools.ui.act({ action: ${JSON.stringify(action)} });`);
             } else {
