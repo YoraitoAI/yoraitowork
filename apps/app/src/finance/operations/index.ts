@@ -7,6 +7,7 @@ export { workbookTemplateOperations, workbookTemplateTool } from "./workbook-tem
 export { reportOperations, reportPackTool } from "./report";
 export { shellOperations, shellRunTool } from "./shell";
 export { computerOperations, computerProgramTool } from "./computer";
+export { humanOperations, humanStepTool } from "./human";
 export {
   tableDedupeTool,
   tableFilterTool,

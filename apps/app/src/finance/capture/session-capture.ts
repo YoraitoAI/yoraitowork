@@ -210,8 +210,14 @@ export async function captureSessionTools(input: {
       if (browserTool) {
         used = true;
         if (part.tool === "browser_tabs") continue;
-        if (part.tool === "browser_handoff" || part.tool === "browser_extract") {
-          unsupported.push({ callId: part.callID, tool: part.tool, reason: part.tool === "browser_handoff" ? "Browser handoff requires a person, so it cannot be replayed." : "Browser text extraction needs a deterministic selector, not a natural-language question." });
+        if (part.tool === "browser_handoff") {
+          await flushBrowser();
+          const handoffInput = { prompt: "Complete the browser sign-in or handoff, then approve to continue.", instructions: "Finish the required browser step in the OpenWork browser, then approve this flow step." } as unknown as Record<string, JsonValue>;
+          calls.push({ callId: part.callID, tool: part.tool, operation: "human.step", status: "completed", input: handoffInput, inputHash: await sha256(handoffInput), source: { sessionId: input.sessionId, messageId: message.id, partId: part.id } });
+          continue;
+        }
+        if (part.tool === "browser_extract") {
+          unsupported.push({ callId: part.callID, tool: part.tool, reason: "Browser text extraction needs a deterministic selector, not a natural-language question." });
           continue;
         }
         if (part.tool === "browser_observe") {
