@@ -6,6 +6,7 @@ import { defineFinanceTool, type FinanceTool, type FinanceToolRegistry } from ".
 import { flowApprovalSchema, flowDefinitionSchema, flowInputsSchema, flowRunManifestSchema, flowRunResultSchema, flowRunStateSchema, type FlowDefinition } from "./schema";
 import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
 import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
+import { verifyDecision } from "../actor/signature";
 import { patchStepInput } from "./authoring";
 import type { FlowLedger } from "./ledger";
 import type { FlowReplayStore } from "./replay";
@@ -265,12 +266,27 @@ export function createFlowTools(
       ok: z.boolean(),
       error: z.string().optional(),
       events: z.number().int().nonnegative(),
+      approvals: z.number().int().nonnegative().optional(),
+      signed: z.number().int().nonnegative().optional(),
+      signaturesOk: z.boolean().optional(),
     }),
     async run() {
       if (!options.ledger) return { ok: false, error: "No ledger is configured.", events: 0 };
       const result = await options.ledger.verify();
       const events = (await options.ledger.read()).length;
-      return { ...result, events };
+      const approvals = await options.approvals?.list() ?? [];
+      const signedApprovals = approvals.filter((approval) => approval.decisionSignature);
+      const key = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();
+      const signaturesOk = signedApprovals.length === 0
+        ? undefined
+        : Boolean(key) && (await Promise.all(signedApprovals.map((approval) => verifyDecision(key!, {
+          approval: approval.payloadHash,
+          actorId: approval.approvedById ?? approval.approvedBy,
+          role: approval.approvedRole ?? "reviewer",
+          at: approval.approvedAt,
+          decision: "approved",
+        }, approval.decisionSignature!)))).every(Boolean);
+      return { ...result, events, approvals: approvals.length, signed: signedApprovals.length, ...(signaturesOk === undefined ? {} : { signaturesOk }) };
     },
   });
 
