@@ -99,8 +99,13 @@ test("records a browser task, creates a flow, and replays it with evidence", asy
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     browser = await chromium.connectOverCDP("http://127.0.0.1:9363");
-    const page = browser.contexts().flatMap((context) => context.pages()).find((candidate) => candidate.url().includes("app-dist")) ?? browser.contexts()[0]!.pages()[0]!;
-    await page.waitForSelector("text=What do you need done", { timeout: 120_000 });
+    let page: any;
+    const pageDeadline = Date.now() + 120_000;
+    while (Date.now() < pageDeadline && !page) {
+      page = browser.contexts().flatMap((context) => context.pages()).find((candidate) => candidate.url().includes("app-dist")) ?? browser.contexts()[0]?.pages()[0];
+      if (!page) await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    await page?.waitForSelector("text=What do you need done", { timeout: 120_000 });
     await page.evaluate((target) => (window as any).__OPENWORK_ELECTRON__.browser.createTab(target, "browser-demo-e2e"), url);
     fixture = await attachFixture("http://127.0.0.1:9363", url);
     await page.waitForTimeout(3000);

@@ -451,6 +451,9 @@ export type DesktopCommandMap = {
   financeFlowResume: { args: [runId: string, approvalId: string]; result: unknown };
   financeLocalActor: { args: []; result: { username: string; id: string; roles: string[] } };
   financeActorSaveRoles: { args: [roles: string[]]; result: unknown };
+  financeClientList: { args: []; result: unknown };
+  financeClientCreate: { args: [input: { name: string; id?: string; baseCurrency?: string }]; result: unknown };
+  financeClientSetActive: { args: [id: string]; result: unknown };
   financeBrowserDemo: { args: [command: Record<string, unknown>]; result: unknown };
   financeConnectorList: { args: []; result: unknown[] };
   financeConnectorSave: { args: [id: string, config: Record<string, unknown>]; result: unknown };

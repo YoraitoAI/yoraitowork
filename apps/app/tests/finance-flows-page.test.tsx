@@ -30,6 +30,7 @@ describe("finance flows page", () => {
         if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
         if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
         if (command === "financeConnectorList") return [];
+        if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
         if (command === "financeFlowApprove") { status = "approved"; return { id: args[0], status: "approved" }; }
         if (command === "financeFlowRunStored") return { status: "ok" };
         if (command === "financeFlowDraft") return { ok: true, errors: [], hash: "c".repeat(64) };
@@ -95,6 +96,7 @@ describe("finance flows page", () => {
         if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
         if (command === "financeBrowserDemo") { const input = typeof args[0] === "string" ? JSON.parse(args[0]) as { action?: string } : args[0] as { action?: string }; return input?.action === "read" ? { demonstration: demo, tabs: [] } : { demonstration: demo }; }
         if (command === "financeConnectorList") return [];
+        if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
         return null;
       },
     };
