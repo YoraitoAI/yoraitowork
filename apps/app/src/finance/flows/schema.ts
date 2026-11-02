@@ -82,6 +82,12 @@ export const flowRunManifestSchema = z.object({
   inputShape: z.record(z.string(), z.array(z.string())),
   steps: z.array(flowStepReceiptSchema),
   outputs: z.record(z.string(), z.unknown()),
+  cellEvidence: z.array(z.object({
+    stepId: z.string(), op: z.string(), sheet: z.string(), cell: z.string(),
+    value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+    formula: z.string().optional(), source: z.string().optional(), valueHash: z.string(),
+    inputHash: z.string(), outputHash: z.string(),
+  })).optional(),
   startedAt: z.string(),
   finishedAt: z.string(),
   runHash: z.string(),

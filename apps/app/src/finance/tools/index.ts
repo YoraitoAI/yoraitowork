@@ -8,7 +8,7 @@ import { payrollTools } from "./payroll-tools";
 import { bankFeedTools } from "./bank-feed-tools";
 import { taxTools } from "./tax-tools";
 import { connectorHealthTools } from "./connector-health-tools";
-import { artifactOperations, browserOperations, decisionOperations, documentOperations, sqlOperations, tableOperations } from "../operations";
+import { artifactOperations, browserOperations, decisionOperations, documentOperations, sqlOperations, tableOperations, workbookTemplateOperations, reportOperations } from "../operations";
 import { createFlowTools, type FlowApprovalStore, type FlowDraftStore, type FlowLedger, type FlowReplayStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "../flows";
 import type { ApprovalStoreLike } from "../approvals";
 
@@ -23,7 +23,7 @@ export function createFinanceToolRegistry(options: {
   flowDraftStore?: FlowDraftStore;
 } = {}): FinanceToolRegistry {
   const registry = new FinanceToolRegistry();
-  for (const operation of [...tableOperations, ...artifactOperations, ...sqlOperations, ...documentOperations, ...decisionOperations, ...browserOperations]) registry.register(operation);
+  for (const operation of [...tableOperations, ...artifactOperations, ...sqlOperations, ...documentOperations, ...decisionOperations, ...browserOperations, ...workbookTemplateOperations, ...reportOperations]) registry.register(operation);
   for (const tool of analysisTools) registry.register(tool);
   for (const tool of quickBooksTools) registry.register(tool);
   for (const tool of createFlowTools(registry, {
