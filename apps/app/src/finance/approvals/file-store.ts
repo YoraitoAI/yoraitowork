@@ -74,9 +74,19 @@ export class FileApprovalStore implements ApprovalStoreLike {
     await this.ensureLoaded();
     const proposal = this.require(id);
     if (proposal.status !== "pending") throw new ApprovalError("not_pending", `Proposal ${id} is ${proposal.status}, not pending.`);
-    if (approver.trim() === proposal.proposedBy.trim()) throw new ApprovalError("self_approval", "The proposer cannot approve their own action.");
-    const decisionHash = await sha256({ proposal: proposal.payloadHash, action: proposal.action, approver: approver.trim(), at, decision: "approved" });
-    const next: ApprovalProposal = { ...proposal, status: "approved", approvedBy: approver.trim(), approvedAt: at, decisionHash };
+    const actorName = process.env.YORAITO_ACTOR_NAME?.trim() || approver.trim();
+    const roles = (process.env.YORAITO_ACTOR_ROLES ?? "").split(",").filter(Boolean);
+    if (roles.length && !roles.includes("reviewer") && !roles.includes("admin")) throw new ApprovalError("not_approved", "This local actor does not have the reviewer role.");
+    if (actorName === proposal.proposedBy.trim()) throw new ApprovalError("self_approval", "The proposer cannot approve their own action.");
+    const decisionHash = await sha256({ proposal: proposal.payloadHash, action: proposal.action, approver: actorName, at, decision: "approved" });
+    const actorId = process.env.YORAITO_ACTOR_ID?.trim();
+    const key = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();
+    let decisionSignature: string | undefined;
+    if (key) {
+      const { createHmac } = await import("node:crypto");
+      decisionSignature = createHmac("sha256", Buffer.from(key, "base64")).update(JSON.stringify({ proposal: proposal.payloadHash, action: proposal.action, actorId, role: "reviewer", at, decision: "approved" })).digest("hex");
+    }
+    const next: ApprovalProposal = { ...proposal, status: "approved", approvedBy: actorName, ...(actorId ? { approvedById: actorId } : {}), ...(roles.length ? { approvedRole: "reviewer" } : {}), approvedAt: at, decisionHash, ...(decisionSignature ? { decisionSignature } : {}) };
     this.proposals.set(id, next);
     await this.persist(next);
     return structuredClone(next);

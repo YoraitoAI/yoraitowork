@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { app, shell } from "electron";
 import { financeConnectorEnv } from "./finance-connectors.mjs";
+import { financeActorEnv, financeLocalActor as readLocalActor, signActorDecision } from "./finance-actor.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -52,7 +53,7 @@ async function call(tool, args = {}) {
   const transport = new StdioClientTransport({
     command: command.command,
     args: command.args,
-    env: { ...command.env, ...financeEnv(), ...(await financeConnectorEnv()), YORAITO_MODEL_SURFACE: "workbench" },
+    env: { ...command.env, ...financeEnv(), ...(await financeConnectorEnv()), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench" },
     stderr: "pipe",
   });
   const client = new Client({ name: "yoraito-workbench", version: "1.0.0" });
@@ -108,20 +109,21 @@ export function financeFlowApprovals(runId) {
   return call("finance_flow_approvals", runId ? { runId } : {});
 }
 
-export async function financeFlowApprove(approvalId, approver) {
+export async function financeFlowApprove(approvalId) {
   const id = String(approvalId ?? "").trim();
-  const actor = String(approver ?? "").trim();
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid approval id.");
-  if (!actor) throw new Error("An approver name is required.");
+  const actor = await readLocalActor();
+  if (!actor.roles.includes("reviewer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the reviewer role.");
   const dir = financeEnv().YORAITO_APPROVAL_DIR;
   const file = path.join(dir, `${id}.json`);
   const { readFile, writeFile, mkdir, rename } = await import("node:fs/promises");
   const approval = JSON.parse(await readFile(file, "utf8"));
   if (approval.status !== "pending") throw new Error(`Approval ${id} is ${approval.status}.`);
-  if (approval.proposedBy === actor) throw new Error("The proposer cannot approve their own action.");
+  if (approval.proposedBy === actor.id || approval.proposedBy === actor.name) throw new Error("The proposer cannot approve their own action.");
   const at = new Date().toISOString();
-  const decisionHash = sha256({ approval: approval.payloadHash, approver: actor, at, decision: "approved" });
-  const next = { ...approval, status: "approved", approvedBy: actor, approvedAt: at, decisionHash };
+  const decisionHash = sha256({ approval: approval.payloadHash, approver: actor.id, at, decision: "approved" });
+  const signature = await signActorDecision({ approval: approval.payloadHash, actorId: actor.id, role: "reviewer", at, decision: "approved" });
+  const next = { ...approval, status: "approved", approvedBy: actor.name, approvedById: actor.id, approvedRole: "reviewer", approvedAt: at, decisionHash, decisionSignature: signature };
   await mkdir(dir, { recursive: true });
   const temporary = `${file}.${process.pid}.tmp`;
   await writeFile(temporary, JSON.stringify(next, null, 2), { mode: 0o600 });
@@ -138,7 +140,7 @@ export function financeConnectorHealth(id) {
 }
 
 export function financeLocalActor() {
-  return { username: os.userInfo().username };
+  return readLocalActor().then((actor) => ({ username: actor.name, ...actor }));
 }
 
 

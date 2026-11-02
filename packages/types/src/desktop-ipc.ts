@@ -449,7 +449,8 @@ export type DesktopCommandMap = {
   financeFlowApprovals: { args: [runId?: string]; result: unknown[] };
   financeFlowApprove: { args: [approvalId: string, approver: string]; result: unknown };
   financeFlowResume: { args: [runId: string, approvalId: string]; result: unknown };
-  financeLocalActor: { args: []; result: { username: string } };
+  financeLocalActor: { args: []; result: { username: string; id: string; roles: string[] } };
+  financeActorSaveRoles: { args: [roles: string[]]; result: unknown };
   financeBrowserDemo: { args: [command: Record<string, unknown>]; result: unknown };
   financeConnectorList: { args: []; result: unknown[] };
   financeConnectorSave: { args: [id: string, config: Record<string, unknown>]; result: unknown };

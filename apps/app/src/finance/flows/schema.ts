@@ -131,8 +131,11 @@ export const flowApprovalSchema = z.object({
   proposedBy: z.string(),
   proposedAt: z.string(),
   approvedBy: z.string().optional(),
+  approvedById: z.string().optional(),
+  approvedRole: z.string().optional(),
   approvedAt: z.string().optional(),
   decisionHash: z.string().optional(),
+  decisionSignature: z.string().optional(),
 });
 
 export const flowRunStateSchema = z.object({
