@@ -27,7 +27,7 @@ describe("finance flows page", () => {
         if (command === "financeFlowDrafts") return [];
         if (command === "financeFlowList") return [{ id: "revenue-scenario", name: "Revenue scenario", version: 1, pack: "close", frozenHash: "a".repeat(64) }];
         if (command === "financeFlowRuns") return [];
-        if (command === "financeLocalActor") return { username: "reviewer" };
+        if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
         if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
         if (command === "financeConnectorList") return [];
         if (command === "financeFlowApprove") { status = "approved"; return { id: args[0], status: "approved" }; }
@@ -92,7 +92,7 @@ describe("finance flows page", () => {
         calls.push(`${command}:${args.join(",")}`);
         if (command === "financeDecisionList" || command === "financeScheduleList" || command === "financeFlowDrafts" || command === "financeFlowRuns" || command === "financeFlowApprovals") return [];
         if (command === "financeFlowList") return [];
-        if (command === "financeLocalActor") return { username: "reviewer" };
+        if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
         if (command === "financeBrowserDemo") { const input = typeof args[0] === "string" ? JSON.parse(args[0]) as { action?: string } : args[0] as { action?: string }; return input?.action === "read" ? { demonstration: demo, tabs: [] } : { demonstration: demo }; }
         if (command === "financeConnectorList") return [];
         return null;

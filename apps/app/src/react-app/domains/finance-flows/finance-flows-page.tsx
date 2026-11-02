@@ -128,6 +128,7 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [selectedRun, setSelectedRun] = useState<RunSummary | null>(null);
   const [evidence, setEvidence] = useState<unknown>(null);
   const [actor, setActor] = useState("");
+  const [actorRoles, setActorRoles] = useState<string[]>([]);
   const [authorPrompt, setAuthorPrompt] = useState("");
   const [draftText, setDraftText] = useState("");
   const [draftResult, setDraftResult] = useState("");
@@ -164,7 +165,9 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       setSchedules(nextSchedules as ScheduleSummary[]);
       const drafts = nextDrafts as FlowSummary[];
       if (drafts[0]) setDraftText((current) => current || JSON.stringify(drafts[0], null, 2));
-      setActor((current) => current || (identity as { username: string }).username);
+      const identityValue = identity as { username: string; roles?: string[] };
+      setActor((current) => current || identityValue.username);
+      setActorRoles(identityValue.roles ?? []);
     } catch (nextError) { setError(errorText(nextError)); }
   }, []);
 
@@ -334,6 +337,13 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
     finally { setBusy(""); }
   };
 
+  const saveRoles = async (roles: string[]) => {
+    setBusy("roles"); setError(""); setMessage("");
+    try { const next = await desktopBridge.financeActorSaveRoles(roles) as { roles?: string[] }; setActorRoles(next.roles ?? roles); setMessage("Local roles saved."); }
+    catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
   const saveSchedule = async () => {
     if (!scheduleFlow) return;
     setBusy("schedule"); setError("");
@@ -381,8 +391,9 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
           <p className="mt-1 text-sm text-muted-foreground">Draft, run, inspect, and approve repeatable finance processes.</p>
         </div>
         <div className="flex items-center gap-2">
-          <label className="text-xs text-muted-foreground" htmlFor="flow-actor">Approver</label>
-          <input id="flow-actor" className="h-8 w-40 rounded-md border border-border bg-background px-2 text-sm" value={actor} onChange={(event) => setActor(event.target.value)} />
+          <span className="text-xs text-muted-foreground">Local actor</span>
+          <span className="rounded border border-border px-2 py-1 text-sm" data-local-actor>{actor}</span>
+          <span className="font-mono text-[11px] text-muted-foreground">{actorRoles.join(", ") || "no roles"}</span>
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={Boolean(busy)}><RefreshCw className="size-3.5" /> Refresh</Button>
           {onClose ? <Button variant="ghost" size="sm" onClick={onClose}>Back to chat</Button> : null}
         </div>
@@ -391,6 +402,15 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       {!window.__OPENWORK_ELECTRON__ ? <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow authoring and approvals require the desktop app.</p> : null}
       {error ? <p className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</p> : null}
       {message ? <p className="rounded-md border border-border p-3 text-sm">{message}</p> : null}
+
+      <details className="rounded-lg border border-border p-4" data-local-access>
+        <summary className="cursor-pointer text-sm font-medium">Local access and roles</summary>
+        <p className="mt-2 text-xs text-muted-foreground">The local operating-system account is the authenticated actor. Approvals require the reviewer or admin role and are signed with an OS-protected key.</p>
+        <div className="mt-3 flex flex-wrap gap-4">
+          {["admin", "preparer", "reviewer", "auditor"].map((role) => <label key={role} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={actorRoles.includes(role)} disabled={Boolean(busy)} onChange={(event) => setActorRoles((current) => event.target.checked ? [...new Set([...current, role])] : current.filter((entry) => entry !== role))} />{role}</label>)}
+          <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveRoles(actorRoles)}>Save roles</Button>
+        </div>
+      </details>
 
       {onAuthor ? (
         <section className="rounded-lg border border-border p-4" data-flow-author>
@@ -530,7 +550,7 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
                 <div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.action} · {approval.stepId} · {approval.runId}</div>
                 <div className="mt-1 font-mono text-[11px] text-muted-foreground">payload {approval.payloadHash.slice(0, 16)}…</div>
               </div>
-              <Button size="sm" disabled={!actor.trim() || busy === approval.id} onClick={() => void approve(approval)}><Check className="size-3.5" /> Approve</Button>
+              <Button size="sm" disabled={!actor.trim() || (!actorRoles.includes("reviewer") && !actorRoles.includes("admin")) || busy === approval.id} onClick={() => void approve(approval)}><Check className="size-3.5" /> Approve</Button>
             </div>
           </div>
         ))}

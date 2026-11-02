@@ -72,13 +72,21 @@ test("packaged workbench: run, approve, resume, and inspect evidence", async () 
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     browser = await chromium.connectOverCDP("http://127.0.0.1:9361", { timeout: 120_000 });
-    const page = browser.contexts().flatMap((context) => context.pages()).find((candidate) => candidate.url().includes("app-dist")) ?? browser.contexts()[0]?.pages()[0];
+    let page: any;
+    const pageDeadline = Date.now() + 120_000;
+    while (Date.now() < pageDeadline && !page) {
+      page = browser.contexts().flatMap((context) => context.pages()).find((candidate) => candidate.url().includes("app-dist")) ?? browser.contexts()[0]?.pages()[0];
+      if (!page) await new Promise((resolve) => setTimeout(resolve, 500));
+    }
     expect(page).toBeTruthy();
     await page!.waitForSelector("text=What do you need done", { timeout: 120_000 });
     await page!.getByRole("button", { name: "Flows", exact: true }).click();
     await expect(page!.getByText("Waiting for approval")).toBeVisible({ timeout: 60_000 });
     await page!.getByRole("button", { name: /Approve/ }).click();
     await expect(page!.getByText("Approved, ready to resume")).toBeVisible({ timeout: 60_000 });
+    const signed = await page!.evaluate(() => (window as any).__OPENWORK_ELECTRON__.invokeDesktop("financeFlowApprovals"));
+    expect((signed as Array<{ status: string; decisionSignature?: string; approvedRole?: string }>).find((approval) => approval.status === "approved")).toMatchObject({ approvedRole: "reviewer" });
+    expect((signed as Array<{ decisionSignature?: string }>).find((approval) => approval.decisionSignature)?.decisionSignature).toHaveLength(64);
     await page!.getByRole("button", { name: /Resume/ }).click();
     await expect(page!.getByText(/completed/i)).toBeVisible({ timeout: 60_000 });
     await expect(page!.getByText("Exceptions")).toBeVisible();

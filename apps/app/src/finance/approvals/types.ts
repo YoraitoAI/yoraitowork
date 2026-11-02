@@ -10,7 +10,10 @@ export type ApprovalProposal = {
   proposedBy: string;
   proposedAt: string;
   approvedBy?: string;
+  approvedById?: string;
+  approvedRole?: string;
   approvedAt?: string;
+  decisionSignature?: string;
   rejectedBy?: string;
   rejectedAt?: string;
   committedAt?: string;

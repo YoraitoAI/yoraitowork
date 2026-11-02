@@ -103,6 +103,7 @@ import { startFlowScheduler } from "./flow-scheduler.mjs";
 import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-demo.mjs";
 import { financeConnectorDelete, financeConnectorList, financeConnectorSave } from "./finance-connectors.mjs";
 import { financeConnectorOAuth } from "./finance-oauth-connection.mjs";
+import { financeActorSaveRoles } from "./finance-actor.mjs";
 import {
   financeDecisionList,
   financeDecisionRecord,
@@ -1997,7 +1998,8 @@ const desktopCommandHandlers = {
   "financeFlowRevealArtifact": async (_event, path) => financeFlowRevealArtifact(path),
   "financeFlowRuns": async (_event, flowId) => financeFlowRuns(flowId),
   "financeFlowApprovals": async (_event, runId) => financeFlowApprovals(runId),
-  "financeFlowApprove": async (_event, approvalId, approver) => financeFlowApprove(approvalId, approver),
+  "financeFlowApprove": async (_event, approvalId) => financeFlowApprove(approvalId),
+  "financeActorSaveRoles": async (_event, roles) => financeActorSaveRoles(roles),
   "financeFlowResume": async (_event, runId, approvalId) => financeFlowResume(runId, approvalId),
   "financeLocalActor": async () => financeLocalActor(),
   "financeConnectorHealth": async (_event, id) => financeConnectorHealth(id),
