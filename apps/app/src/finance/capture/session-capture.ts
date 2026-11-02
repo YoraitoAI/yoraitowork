@@ -93,6 +93,24 @@ function observationElements(value: unknown): Map<string, { role?: string; name?
   return result;
 }
 
+function computerElements(value: unknown): Map<string, { role?: string; name?: string }> {
+  const result = new Map<string, { role?: string; name?: string }>();
+  const body = parsed(value);
+  const add = (elements: unknown) => {
+    if (!Array.isArray(elements)) return;
+    for (const entry of elements) {
+      if (!entry || typeof entry !== "object") continue;
+      const item = entry as Record<string, unknown>;
+      if (typeof item.ref !== "string" || typeof item.role !== "string") continue;
+      const name = typeof item.name === "string" ? item.name : typeof item.label === "string" ? item.label : undefined;
+      result.set(item.ref, { role: item.role, ...(name ? { name } : {}) });
+    }
+  };
+  add(body?.elements);
+  add((body?.diff as Record<string, unknown> | undefined)?.added);
+  return result;
+}
+
 export async function captureSessionTools(input: {
   sessionId: string;
   messages: MessageLike[];
@@ -107,6 +125,21 @@ export async function captureSessionTools(input: {
   const suggestions: CaptureInputSuggestion[] = [];
   let browserGroup: { startUrl: string; actions: Array<{ kind: "click" | "fill" | "select" | "key"; target: { role?: string; name?: string; tag?: string }; value?: string; key?: string }>; source: CapturedToolCall["source"]; callId: string } | null = null;
   const browserRefs = new Map<string, Map<string, { role?: string; name?: string; tag?: string }>>();
+  let computerGroup: { code: string[]; source: CapturedToolCall["source"]; callId: string } | null = null;
+  const computerRefs = new Map<string, Map<string, { role?: string; name?: string }>>();
+  const flushComputer = async () => {
+    if (!computerGroup) return;
+    const group = computerGroup;
+    computerGroup = null;
+    if (!group.code.length) return;
+    const code = `// Captured OpenWork computer actions\n${group.code.join("\n")}`;
+    const input = { sessionId: "{{inputs.computerSessionId}}", surface: "computer", code } as unknown as Record<string, JsonValue>;
+    calls.push({ callId: group.callId, tool: "computer", operation: "computer.program", status: "completed", input, inputHash: await sha256(input), source: group.source });
+  };
+  const openComputer = (part: { callID: string; id: string }, message: { id: string }, code: string) => {
+    computerGroup ??= { code: [], source: { sessionId: input.sessionId, messageId: message.id, partId: part.id }, callId: part.callID };
+    computerGroup.code.push(code);
+  };
   const flushBrowser = async () => {
     if (!browserGroup) return;
     const group = browserGroup;
@@ -123,6 +156,55 @@ export async function captureSessionTools(input: {
       if (part.type !== "tool" || !part.tool || !part.callID || part.state?.status !== "completed") continue;
       const rawInput = (part.state.input ?? {}) as Record<string, unknown>;
       const browserTool = /^browser_(?:open|navigate|observe|act|tabs|handoff|extract)$/.test(part.tool);
+      const computerTool = /^computer_(?:open|observe|act|run|script)$/.test(part.tool);
+      if (computerTool) {
+        used = true;
+        if (part.tool === "computer_run" || part.tool === "computer_script") {
+          const code = typeof rawInput.code === "string" ? rawInput.code : "";
+          if (!code) { unsupported.push({ callId: part.callID, tool: part.tool, reason: "Computer program had no code." }); continue; }
+          await flushBrowser();
+          await flushComputer();
+          const inputValue = { sessionId: "{{inputs.computerSessionId}}", surface: typeof rawInput.surface === "string" ? rawInput.surface : "computer", code, ...(rawInput.input === undefined ? {} : { input: rawInput.input }) } as unknown as Record<string, JsonValue>;
+          calls.push({ callId: part.callID, tool: part.tool, operation: "computer.program", status: "completed", input: inputValue, inputHash: await sha256(inputValue), source: { sessionId: input.sessionId, messageId: message.id, partId: part.id } });
+          continue;
+        }
+        if (part.tool === "computer_open") {
+          await flushBrowser(); await flushComputer();
+          const appId = typeof rawInput.app_id === "string" ? rawInput.app_id : typeof rawInput.appId === "string" ? rawInput.appId : "";
+          const mode = typeof rawInput.mode === "string" ? rawInput.mode : "control";
+          const line = appId
+            ? `await tools.ui.open({ appId: ${JSON.stringify(appId)}, mode: ${JSON.stringify(mode)}, purpose: ${JSON.stringify("Replay captured task")} });`
+            : `await tools.ui.open({ mode: ${JSON.stringify(mode)}, purpose: ${JSON.stringify("Replay captured task")} });`;
+          openComputer(part as { callID: string; id: string }, message, line);
+          continue;
+        }
+        if (part.tool === "computer_observe") {
+          const refs = computerElements(part.state.output);
+          if (refs.size) computerRefs.set("computer", refs);
+          continue;
+        }
+        if (part.tool === "computer_act") {
+          if (!computerGroup) { unsupported.push({ callId: part.callID, tool: part.tool, reason: "Computer action has no captured open/observe context." }); continue; }
+          const group = computerGroup;
+          const refs = computerRefs.get("computer") ?? new Map();
+          const actions = Array.isArray(rawInput.actions) ? rawInput.actions : rawInput.action ? [rawInput.action] : [];
+          for (const rawAction of actions) {
+            if (!rawAction || typeof rawAction !== "object") continue;
+            const action = rawAction as Record<string, unknown>;
+            const type = typeof action.type === "string" ? action.type : "";
+            const target = typeof action.ref === "string" ? refs.get(action.ref) : undefined;
+            if (["press", "set_value"].includes(type) && target) {
+              if (type === "press") group.code.push(`await tools.ui.click({ target: ${JSON.stringify(target)} });`);
+              else group.code.push(`await tools.ui.fill({ target: ${JSON.stringify(target)}, text: ${JSON.stringify(typeof action.text === "string" ? action.text : "")} });`);
+            } else if (type === "key" && typeof action.key === "string") {
+              group.code.push(`await tools.ui.key({ key: ${JSON.stringify(action.key)}${Array.isArray(action.modifiers) && action.modifiers.length ? `, modifiers: ${JSON.stringify(action.modifiers)}` : ""} });`);
+            } else {
+              unsupported.push({ callId: part.callID, tool: part.tool, reason: `Computer action ${type || "unknown"} needs coordinates, a screenshot observation, or a script and is not replayable yet.` });
+            }
+          }
+          continue;
+        }
+      }
       if (browserTool) {
         used = true;
         if (part.tool === "browser_tabs") continue;
@@ -210,6 +292,7 @@ export async function captureSessionTools(input: {
     if (used) sourceMessageIds.push(message.id);
   }
   await flushBrowser();
+  await flushComputer();
   if (unsupported.length) warnings.push(`${unsupported.length} tool call${unsupported.length === 1 ? "" : "s"} cannot be replayed yet.`);
   const seen = new Set<string>();
   calls.forEach((call, stepIndex) => {

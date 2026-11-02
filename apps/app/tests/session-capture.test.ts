@@ -72,6 +72,22 @@ describe("session capture", () => {
     expect(capture.calls[0]?.input).toMatchObject({ startUrl: "https://example.test/", actions: [{ kind: "fill", target: { role: "textbox", name: "Name" }, value: "Acme" }, { kind: "click", target: { role: "button", name: "Search" } }] });
   });
 
+  test("captures element-level computer actions as a replayable program", async () => {
+    const registry = createFinanceToolRegistry();
+    const capture = await captureSessionTools({
+      sessionId: "ses_computer_actions", tools: registry,
+      messages: [{ id: "m", parts: [
+        { id: "p1", messageID: "m", type: "tool", tool: "computer_open", callID: "c1", state: { status: "completed", input: { app_id: "notes", mode: "control" }, output: "{}" } },
+        { id: "p2", messageID: "m", type: "tool", tool: "computer_observe", callID: "c2", state: { status: "completed", input: {}, output: JSON.stringify({ elements: [{ ref: "r1", role: "button", label: "Save" }] }) } },
+        { id: "p3", messageID: "m", type: "tool", tool: "computer_act", callID: "c3", state: { status: "completed", input: { action: { type: "press", ref: "r1" } }, output: "{}" } },
+      ] }],
+    });
+    expect(capture.unsupported).toEqual([]);
+    expect(capture.calls[0]?.operation).toBe("computer.program");
+    expect(String(capture.calls[0]?.input.code)).toContain("tools.ui.click");
+    expect(String(capture.calls[0]?.input.code)).toContain("Save");
+  });
+
   test("captures a computer program and adds the required session input and approval", async () => {
     const registry = createFinanceToolRegistry();
     const capture = await captureSessionTools({
