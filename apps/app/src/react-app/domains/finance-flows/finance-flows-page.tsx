@@ -5,6 +5,7 @@ import { Check, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "@/app/lib/desktop";
 import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/authoring";
+import { browserDemoToFlow } from "@/finance/flows/browser";
 
 type FlowStep = {
   id: string;
@@ -64,6 +65,27 @@ type DecisionTable = {
   decisions: Array<{ match: Record<string, unknown>; result?: Record<string, unknown>; label?: string; approvedBy?: string }>;
 };
 
+type BrowserDemoStep = {
+  id: number;
+  kind: "navigate" | "click" | "fill" | "select" | "key" | "extract" | "note";
+  target?: { role?: string; name?: string; tag?: string };
+  parameter?: string;
+  field?: string;
+  key?: string;
+  explanation: string;
+  revision?: number;
+};
+
+type BrowserDemo = {
+  id: string;
+  phase: "recording" | "paused" | "draft";
+  tabId: string;
+  steps: BrowserDemoStep[];
+  notice?: string;
+};
+
+type BrowserTab = { id: string; origin: string };
+
 type ApprovalSummary = {
   id: string;
   runId: string;
@@ -101,6 +123,10 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [authorPrompt, setAuthorPrompt] = useState("");
   const [draftText, setDraftText] = useState("");
   const [draftResult, setDraftResult] = useState("");
+  const [browserDemo, setBrowserDemo] = useState<BrowserDemo | null>(null);
+  const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>([]);
+  const [browserName, setBrowserName] = useState("Browser workflow");
+  const [browserBusy, setBrowserBusy] = useState("");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -130,6 +156,49 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  const browserCommand = useCallback(async (command: Record<string, unknown>) => {
+    const result = await desktopBridge.financeBrowserDemo(command) as { demonstration?: BrowserDemo | null; tabs?: BrowserTab[] };
+    if (result?.demonstration !== undefined) setBrowserDemo(result.demonstration);
+    if (result?.tabs) setBrowserTabs(result.tabs);
+    return result;
+  }, []);
+
+  useEffect(() => {
+    if (!window.__OPENWORK_ELECTRON__) return;
+    void browserCommand({ action: "read" }).catch(() => undefined);
+  }, [browserCommand]);
+
+  useEffect(() => {
+    if (!browserDemo || browserDemo.phase !== "recording") return;
+    const timer = window.setInterval(() => { void browserCommand({ action: "read" }).catch(() => undefined); }, 1500);
+    return () => window.clearInterval(timer);
+  }, [browserCommand, browserDemo?.phase, browserDemo?.id]);
+
+  const browserStep = async (action: Record<string, unknown>, busyKey = "browser") => {
+    setBrowserBusy(busyKey); setError("");
+    try { await browserCommand(action); }
+    catch (nextError) { setError(errorText(nextError)); }
+    finally { setBrowserBusy(""); }
+  };
+
+  const editBrowserStep = async (step: BrowserDemoStep, patch: { explanation?: string; parameter?: string; field?: string }) => {
+    if (!browserDemo || browserDemo.phase !== "draft") return;
+    await browserStep({ action: "edit", stepId: step.id, expectedRevision: step.revision ?? 0, explanation: patch.explanation ?? step.explanation, ...(patch.parameter ? { parameter: patch.parameter } : {}), ...(patch.field ? { field: patch.field } : {}) }, `step-${step.id}`);
+  };
+
+  const createBrowserFlow = async () => {
+    if (!browserDemo || browserDemo.phase !== "draft") return;
+    setBrowserBusy("flow"); setError("");
+    try {
+      const id = `browser-${browserName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workflow"}`;
+      const flow = browserDemoToFlow({ demo: browserDemo, id, name: browserName.trim() || "Browser workflow" });
+      setDraftText(JSON.stringify(flow, null, 2));
+      setDraftResult(`Browser flow draft created · ${flow.steps.length} step`);
+      setMessage("Review the browser flow draft, then freeze it.");
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBrowserBusy(""); }
+  };
 
   const draftFlow = useMemo(() => {
     try { return JSON.parse(draftText) as FlowSummary; } catch { return null; }
@@ -281,6 +350,48 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
           </div>
         </section>
       ) : null}
+
+      <details className="rounded-lg border border-border p-4" data-browser-demonstration>
+        <summary className="cursor-pointer text-sm font-medium">Record or convert a browser task</summary>
+        <p className="mt-2 text-xs text-muted-foreground">Choose a browser tab, perform the task once, select the values to extract, then create a replayable flow. Entered values and navigation addresses are never stored in the demonstration.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "tabs" })}>Find browser tabs</Button>
+          {browserTabs.map((tab) => <Button key={tab.id} size="sm" variant="outline" disabled={Boolean(browserBusy) || Boolean(browserDemo)} onClick={() => void browserStep({ action: "start", tabId: tab.id })}>Start in {tab.origin}</Button>)}
+        </div>
+        {browserDemo ? (
+          <div className="mt-4 space-y-3" data-browser-demo-phase={browserDemo.phase}>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded bg-muted px-2 py-1 font-mono">{browserDemo.phase}</span>
+              <span className="font-mono text-muted-foreground">{browserDemo.id}</span>
+              {browserDemo.phase === "recording" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "pause" })}>Pause</Button> : null}
+              {browserDemo.phase === "paused" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "resume" })}>Resume</Button> : null}
+              {browserDemo.phase === "recording" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "pick" })}>Select information</Button> : null}
+              {browserDemo.phase !== "draft" ? <Button size="sm" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "finish" })}>Finish recording</Button> : null}
+              <Button size="sm" variant="ghost" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "discard" })}>Discard</Button>
+            </div>
+            {browserDemo.notice ? <p className="text-xs text-warning">{browserDemo.notice}</p> : null}
+            <ol className="space-y-2">
+              {browserDemo.steps.map((step) => (
+                <li key={step.id} className="rounded border border-border px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span><span className="font-mono text-muted-foreground">{step.id}</span> <span className="font-medium">{step.kind}</span> {step.target?.role ? <span className="ml-1 font-mono text-muted-foreground">{step.target.role}</span> : null} {step.target?.name ? <span className="ml-1">{step.target.name}</span> : null}</span>
+                    {browserDemo.phase === "draft" && (step.kind === "fill" || step.kind === "select") ? <input aria-label={`Parameter for step ${step.id}`} className="h-7 w-40 rounded border border-border bg-background px-2 font-mono text-[11px]" defaultValue={step.parameter ?? ""} placeholder="parameter" onBlur={(event) => { if (event.target.value.trim()) void editBrowserStep(step, { parameter: event.target.value.trim() }); }} /> : null}
+                    {browserDemo.phase === "draft" && step.kind === "extract" ? <input aria-label={`Field for step ${step.id}`} className="h-7 w-40 rounded border border-border bg-background px-2 font-mono text-[11px]" defaultValue={step.field ?? ""} placeholder="field" onBlur={(event) => { if (event.target.value.trim()) void editBrowserStep(step, { field: event.target.value.trim() }); }} /> : null}
+                  </div>
+                  {browserDemo.phase === "draft" ? <input aria-label={`Explanation for step ${step.id}`} className="mt-1 h-7 w-full rounded border border-border bg-background px-2 text-[11px]" defaultValue={step.explanation} placeholder="Explain what this step does" onBlur={(event) => void editBrowserStep(step, { explanation: event.target.value })} /> : null}
+                  {step.explanation && browserDemo.phase !== "draft" ? <div className="mt-1 text-muted-foreground">{step.explanation}</div> : null}
+                </li>
+              ))}
+            </ol>
+            {browserDemo.phase === "draft" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input aria-label="Browser flow name" className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-sm" value={browserName} onChange={(event) => setBrowserName(event.target.value)} />
+                <Button size="sm" disabled={!browserName.trim() || Boolean(browserBusy)} onClick={() => void createBrowserFlow()}>Create flow draft</Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </details>
 
       <details className="rounded-lg border border-border p-4" data-flow-draft>
         <summary className="cursor-pointer text-sm font-medium">Draft, review, or freeze a flow</summary>
@@ -452,9 +563,12 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
           </div>
           <div className="space-y-2" data-flow-artifacts>
             <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
-            {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : Object.entries(selectedRun.outputs ?? {}).map(([name, output]) => {
-              const record = output as { path?: string; sha256?: string };
-              return <div key={name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name}</span>{record?.path ? <span className="ml-2 font-mono text-muted-foreground">{record.path}</span> : null}{record?.sha256 ? <span className="ml-2 font-mono text-[11px] text-muted-foreground">{record.sha256.slice(0, 16)}…</span> : null}{record?.path ? <Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(record.path!)}>Reveal</Button> : null}</div>;
+            {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : Object.entries(selectedRun.outputs ?? {}).flatMap(([name, output]) => {
+              if (Array.isArray(output)) {
+                return output.filter((entry): entry is string => typeof entry === "string").map((path, index) => <div key={`${name}-${index}`} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name} {index + 1}</span><span className="ml-2 font-mono text-muted-foreground">{path}</span><Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button></div>);
+              }
+              const record = output as { path?: string; sha256?: string; screenshots?: string[] };
+              return [<div key={name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name}</span>{record?.path ? <span className="ml-2 font-mono text-muted-foreground">{record.path}</span> : null}{record?.sha256 ? <span className="ml-2 font-mono text-[11px] text-muted-foreground">{record.sha256.slice(0, 16)}…</span> : null}{record?.path ? <Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(record.path!)}>Reveal</Button> : null}</div>, ...(record?.screenshots ?? []).map((path, index) => <div key={`${name}-shot-${index}`} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name} screenshot {index + 1}</span><span className="ml-2 font-mono text-muted-foreground">{path}</span><Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button></div>)];
             })}
           </div>
           <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => void openRun(selectedRun)}>Refresh evidence</Button>{evidence ? <span className="text-xs text-muted-foreground">Evidence loaded</span> : null}</div>

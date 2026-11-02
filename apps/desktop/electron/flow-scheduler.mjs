@@ -37,6 +37,7 @@ export function isDue(schedule, now = new Date()) {
   return !Number.isFinite(last) || now.getTime() - last >= schedule.intervalMinutes * 60_000;
 }
 
+/** @param {{ dir: string, run: (schedule: any) => Promise<any>, notify?: (notification: { title: string, body?: string }) => void, now?: () => Date }} options */
 export function startFlowScheduler({ dir, run, notify = () => undefined, now = () => new Date() }) {
   let stopped = false;
   let tickInFlight = false;

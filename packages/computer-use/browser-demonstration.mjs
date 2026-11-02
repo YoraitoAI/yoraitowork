@@ -49,10 +49,11 @@ function pageRecorder(makePrivacyFilter) {
   const collect = () => {
     if (!recording) return;
     for (const element of document.querySelectorAll("input,textarea,select")) {
-      if (privacy.remember(element.value, protectedField(element))) {
+      const value = /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} */ (element).value;
+      if (privacy.remember(value, protectedField(element))) {
         const snapshot = privacy.snapshot();
         // A separate private message feeds only the guest's in-memory filter.
-        globalThis.__openworkDemonstrationEvent(JSON.stringify(snapshot.concealed ? { kind: "privacy", overflow: true } : { kind: "privacy", value: element.value, sensitive: protectedField(element) }));
+        globalThis.__openworkDemonstrationEvent(JSON.stringify(snapshot.concealed ? { kind: "privacy", overflow: true } : { kind: "privacy", value, sensitive: protectedField(element) }));
       }
     }
   };
@@ -152,7 +153,7 @@ function connect(url, onEvent, onClose = () => {}) {
 export function createBrowserDemonstration({ path, endpoint = "http://127.0.0.1:9222", allowed = publicDestination, now = Date.now }) {
   let demo = null, owner = null, wire = null, scriptId = null, contextId = null, frameId = null;
   let lastField = null, connectionGeneration = 0;
-  let until = 0, serial = Promise.resolve(), writing = Promise.resolve(), events = Promise.resolve(), loaded = false;
+  let until = 0, serial = /** @type {Promise<any>} */ (Promise.resolve()), writing = Promise.resolve(), events = Promise.resolve(), loaded = false;
   const enqueue = work => { events = events.catch(() => {}).then(work).catch(() => {}); };
   const contexts = new Map();
   const privacy = privacyFilter();
@@ -248,7 +249,10 @@ export function createBrowserDemonstration({ path, endpoint = "http://127.0.0.1:
     const response = await fetch(`${endpoint}/json/list`, { signal: AbortSignal.timeout(5000), redirect: "error" });
     if (!response.ok) throw new Error("The browser is unavailable.");
     const targets = await response.json();
-    return targets.filter(target => target.type === "page").slice(0, 12);
+    return targets.filter(target => {
+      if (target.type !== "page") return false;
+      try { return ["http:", "https:"].includes(new URL(target.url).protocol); } catch { return false; }
+    }).slice(0, 12);
   }
   // Teaching records one tab, so bring it to the front where the person is watching. Best effort: recording works anyway.
   const show = id => fetch(`${endpoint}/json/activate/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(5000), redirect: "error" }).then(response => response.body?.cancel(), () => {});
@@ -319,7 +323,7 @@ export function createBrowserDemonstration({ path, endpoint = "http://127.0.0.1:
   }
   return {
     isTeaching() { return demo !== null && demo.phase !== "draft"; },
-    command(sessionId, input) { const result = serial.then(() => command(sessionId, input)); serial = result.catch(() => {}); return result; },
+    command(sessionId, input) { const result = serial.then(() => command(sessionId, input)); serial = result.catch(() => {}); return /** @type {any} */ (result); },
     async close() { await detach(); if (demo?.phase === "recording") { demo.phase = "paused"; await persist(); } await writing; privacy.clear(); },
   };
 }

@@ -303,11 +303,24 @@ export function createFlowTools(
       const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : input.path.toLowerCase().endsWith(".pdf") ? "pdf" : "json");
       let encoded: Uint8Array;
       if (format === "zip") {
+        const { existsSync } = await import("node:fs");
+        const { readFile } = await import("node:fs/promises");
+        const { basename } = await import("node:path");
+        const paths = new Set<string>();
+        const collect = (value: unknown, key = "") => {
+          if (typeof value === "string" && (key === "screenshots" || key.endsWith("_screenshots")) && existsSync(value)) paths.add(value);
+          else if (Array.isArray(value)) value.forEach((entry) => collect(entry, key));
+          else if (value && typeof value === "object") for (const [entryKey, entry] of Object.entries(value)) collect(entry, entryKey);
+        };
+        collect(run.outputs);
+        collect(run.steps.map((step) => step.output));
+        const screenshots = await Promise.all([...paths].map(async (file, index) => ({ name: `screenshots/${String(index + 1).padStart(2, "0")}-${basename(file)}`, data: new Uint8Array(await readFile(file)) })));
         encoded = await buildZip([
           { name: "manifest.json", data: utf8Bytes(JSON.stringify(run, null, 2)) },
           { name: "approvals.json", data: utf8Bytes(JSON.stringify(approvals, null, 2)) },
           { name: "ledger.jsonl", data: utf8Bytes(ledger.map((event) => JSON.stringify(event)).join("\n") + "\n") },
           { name: "verification.json", data: utf8Bytes(JSON.stringify(verification, null, 2)) },
+          ...screenshots,
         ]);
       } else if (format === "pdf") {
         const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");

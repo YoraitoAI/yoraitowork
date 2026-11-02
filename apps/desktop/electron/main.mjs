@@ -100,6 +100,7 @@ import { attachFloatingViewWindow, floatingViewWindowOptions } from "./floating-
 import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.mjs";
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
+import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-demo.mjs";
 import {
   financeDecisionList,
   financeDecisionRecord,
@@ -1965,7 +1966,7 @@ function applyNativeTheme(mode) {
 // DesktopCommandMap contract (packages/types/src/desktop-ipc.ts): a missing,
 // extra, or renamed command fails `pnpm --filter @openwork/desktop
 // typecheck:electron`.
-/** @type {import("@openwork/types/desktop-ipc").DesktopCommandHandlers<import("electron").IpcMainInvokeEvent>} */
+/** @type {{ list: () => unknown[]; save: (schedule: unknown) => unknown; remove: (id: string) => unknown; tick: () => unknown[] } | null} */
 let flowSchedulerHandlers = null;
 function installFlowScheduleHandlers(scheduler) {
   flowSchedulerHandlers = scheduler;
@@ -1996,6 +1997,7 @@ const desktopCommandHandlers = {
   "financeFlowApprove": async (_event, approvalId, approver) => financeFlowApprove(approvalId, approver),
   "financeFlowResume": async (_event, runId, approvalId) => financeFlowResume(runId, approvalId),
   "financeLocalActor": async () => financeLocalActor(),
+  "financeBrowserDemo": async (_event, command) => financeBrowserDemo(command),
   "workspaceBootstrap": async (event, ...args) => {
       return workspaceStore.readWorkspaceState();
   },
@@ -3079,7 +3081,7 @@ or use: pnpm dev:worktree`);
   }
 } else {
   app.on("before-quit", (event) => quitSequencer.handleBeforeQuit(event));
-  app.on("will-quit", () => quitSequencer.handleWillQuit());
+  app.on("will-quit", () => { void closeFinanceBrowserDemo().catch(() => undefined); quitSequencer.handleWillQuit(); });
 
   app.on("second-instance", (_event, argv) => {
     runDetachedTask("focus second instance", async () => {
