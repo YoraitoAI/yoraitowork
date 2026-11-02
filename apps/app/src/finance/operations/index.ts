@@ -2,7 +2,7 @@ export { artifactOperations, artifactWriteTool, checkEqualsTool, workbookWriteTo
 export { querySqlTool, sqlOperations } from "./sql";
 export { documentExtractTool, documentOperations } from "./document";
 export { decisionApplyTool, decisionGetTool, decisionListTool, decisionOperations, decisionRecordTool, decisionSaveTool } from "./decision";
-export { browserOperations, browserRunTool } from "./browser";
+export { browserActionsTool, browserOperations, browserRunTool } from "./browser";
 export { workbookTemplateOperations, workbookTemplateTool } from "./workbook-template";
 export { reportOperations, reportPackTool } from "./report";
 export {

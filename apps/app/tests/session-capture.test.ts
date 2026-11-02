@@ -47,6 +47,22 @@ describe("session capture", () => {
     expect(capture.calls[0]?.input).toEqual({ content: "a,b\n1,2", headerRow: 0 });
   });
 
+  test("groups browser navigation, observation, and actions into one replayable step", async () => {
+    const registry = createFinanceToolRegistry();
+    const capture = await captureSessionTools({
+      sessionId: "ses_browser", tools: registry,
+      messages: [{ id: "m", parts: [
+        { id: "p1", messageID: "m", type: "tool", tool: "browser_open", callID: "b1", state: { status: "completed", input: { url: "https://example.test/" }, output: "{}" } },
+        { id: "p2", messageID: "m", type: "tool", tool: "browser_observe", callID: "b2", state: { status: "completed", input: { tabId: "tab" }, output: JSON.stringify({ elements: [{ ref: "r1", role: "textbox", name: "Name" }, { ref: "r2", role: "button", name: "Search" }] }) } },
+        { id: "p3", messageID: "m", type: "tool", tool: "browser_act", callID: "b3", state: { status: "completed", input: { tabId: "tab", observationId: "o1", actions: [{ type: "fill", ref: "r1", text: "Acme" }, { type: "click", ref: "r2" }] }, output: "{}" } },
+      ] }],
+    });
+    expect(capture.unsupported).toEqual([]);
+    expect(capture.calls).toHaveLength(1);
+    expect(capture.calls[0]?.operation).toBe("browser.actions");
+    expect(capture.calls[0]?.input).toMatchObject({ startUrl: "https://example.test/", actions: [{ kind: "fill", target: { role: "textbox", name: "Name" }, value: "Acme" }, { kind: "click", target: { role: "button", name: "Search" } }] });
+  });
+
   test("converts a captured finance call into a validated flow and rejects unsupported steps", async () => {
     const registry = createFinanceToolRegistry();
     const capture = await captureSessionTools({
