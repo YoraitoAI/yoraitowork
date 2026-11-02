@@ -10,6 +10,7 @@ describe("finance tool registry", () => {
       "browser.actions",
       "browser.run",
       "check.equals",
+      "computer.program",
       "decision.apply",
       "decision.get",
       "decision.list",
@@ -83,7 +84,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(76);
+    expect(financeTools.list()).toHaveLength(77);
     expect(financeTools.mcpTools()).toHaveLength(54);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
