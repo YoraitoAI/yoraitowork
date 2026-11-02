@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { app, shell } from "electron";
 import { financeConnectorEnv } from "./finance-connectors.mjs";
+import { financeClientEnv } from "./finance-client-context.mjs";
 import { financeActorEnv, financeLocalActor as readLocalActor, signActorDecision } from "./finance-actor.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -36,24 +37,17 @@ function sha256(value) {
   return createHash("sha256").update(JSON.stringify(stable(value))).digest("hex");
 }
 
-function financeEnv() {
-  const root = app.getPath("userData");
-  return {
-    YORAITO_FLOW_DIR: process.env.YORAITO_FLOW_DIR ?? path.join(root, "finance", "flows"),
-    YORAITO_RUN_DIR: process.env.YORAITO_RUN_DIR ?? path.join(root, "finance", "runs"),
-    YORAITO_RUN_STATE_DIR: process.env.YORAITO_RUN_STATE_DIR ?? path.join(root, "finance", "run-states"),
-    YORAITO_APPROVAL_DIR: process.env.YORAITO_APPROVAL_DIR ?? path.join(root, "finance", "approvals"),
-    YORAITO_JOURNAL_APPROVAL_DIR: process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(root, "finance", "journal-approvals"),
-    YORAITO_LEDGER_PATH: process.env.YORAITO_LEDGER_PATH ?? path.join(root, "finance", "ledger.jsonl"),
-  };
+async function financeEnv(clientId) {
+  return financeClientEnv(clientId);
 }
 
-async function call(tool, args = {}) {
+async function call(tool, args = {}, clientId) {
   const command = sidecarCommand();
+  const env = await financeEnv(clientId);
   const transport = new StdioClientTransport({
     command: command.command,
     args: command.args,
-    env: { ...command.env, ...financeEnv(), ...(await financeConnectorEnv()), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench" },
+    env: { ...command.env, ...env, ...(await financeConnectorEnv(env.YORAITO_CONNECTOR_FILE)), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench" },
     stderr: "pipe",
   });
   const client = new Client({ name: "yoraito-workbench", version: "1.0.0" });
@@ -93,8 +87,8 @@ export function financeFlowFreeze(flow) {
   return call("finance_flow_freeze", { flow });
 }
 
-export function financeFlowRunStored(id, inputs = {}) {
-  return call("finance_flow_run_stored", { id, inputs });
+export function financeFlowRunStored(id, inputs = {}, clientId) {
+  return call("finance_flow_run_stored", { id, inputs }, clientId);
 }
 
 export function financeFlowRuns(flowId) {
@@ -114,7 +108,7 @@ export async function financeFlowApprove(approvalId) {
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid approval id.");
   const actor = await readLocalActor();
   if (!actor.roles.includes("reviewer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the reviewer role.");
-  const dir = financeEnv().YORAITO_APPROVAL_DIR;
+  const dir = (await financeEnv()).YORAITO_APPROVAL_DIR;
   const file = path.join(dir, `${id}.json`);
   const { readFile, writeFile, mkdir, rename } = await import("node:fs/promises");
   const approval = JSON.parse(await readFile(file, "utf8"));

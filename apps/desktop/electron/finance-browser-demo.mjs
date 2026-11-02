@@ -1,13 +1,13 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { app } from "electron";
 import { createBrowserDemonstration } from "@openwork/computer-use/browser-demonstration";
 import { publicDestination } from "@openwork/computer-use/chromium";
+import { financeClientEnv } from "./finance-client-context.mjs";
 
 let recorder = null;
 
-function demoPath() {
-  return path.join(app.getPath("userData"), "finance", "browser-demonstration.json");
+async function demoPath() {
+  return (await financeClientEnv()).YORAITO_BROWSER_DEMO_FILE;
 }
 
 function cdpEndpoint() {
@@ -27,17 +27,17 @@ async function allowedDestination(value) {
   return publicDestination(value);
 }
 
-function getRecorder() {
+async function getRecorder() {
   if (!recorder) {
-    const target = demoPath();
+    const target = await demoPath();
     mkdirSync(path.dirname(target), { recursive: true });
     recorder = createBrowserDemonstration({ path: target, endpoint: cdpEndpoint(), allowed: allowedDestination });
   }
   return recorder;
 }
 
-export function financeBrowserDemo(command) {
-  return getRecorder().command("yoraito-workbench", command);
+export async function financeBrowserDemo(command) {
+  return (await getRecorder()).command("yoraito-workbench", command);
 }
 
 export async function closeFinanceBrowserDemo() {

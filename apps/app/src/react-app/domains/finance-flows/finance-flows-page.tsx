@@ -87,6 +87,9 @@ type BrowserDemo = {
 
 type BrowserTab = { id: string; origin: string };
 
+type ClientSummary = { id: string; name: string; baseCurrency: string; active?: boolean };
+type ClientList = { activeId: string; clients: ClientSummary[] };
+
 type ConnectorStatus = {
   id: string;
   configured: boolean;
@@ -129,6 +132,8 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [evidence, setEvidence] = useState<unknown>(null);
   const [actor, setActor] = useState("");
   const [actorRoles, setActorRoles] = useState<string[]>([]);
+  const [clients, setClients] = useState<ClientSummary[]>([]);
+  const [activeClientId, setActiveClientId] = useState("");
   const [authorPrompt, setAuthorPrompt] = useState("");
   const [draftText, setDraftText] = useState("");
   const [draftResult, setDraftResult] = useState("");
@@ -158,6 +163,9 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       ]);
       const connectorList = await desktopBridge.financeConnectorList() as ConnectorStatus[];
       setConnectors(Array.isArray(connectorList) ? connectorList : []);
+      const clientList = await desktopBridge.financeClientList() as ClientList;
+      setClients(Array.isArray(clientList?.clients) ? clientList.clients : []);
+      setActiveClientId(clientList?.activeId ?? "");
       setFlows(nextFlows as FlowSummary[]);
       setRuns((nextRuns as RunSummary[]).slice().sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, 30));
       setApprovals(nextApprovals as ApprovalSummary[]);
@@ -298,6 +306,32 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
     finally { setBusy(""); }
   };
 
+  const switchClient = async (id: string) => {
+    if (!id || id === activeClientId) return;
+    setBusy("client"); setError(""); setMessage("");
+    try {
+      await desktopBridge.financeClientSetActive(id);
+      setSelectedRun(null); setEvidence(null); setConnectorHealth({});
+      await load();
+      setMessage(`Switched to ${clients.find((client) => client.id === id)?.name ?? id}.`);
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const createClient = async () => {
+    const name = window.prompt("Client or entity name");
+    if (!name?.trim()) return;
+    const currency = window.prompt("Base currency", "USD") ?? "USD";
+    setBusy("client"); setError(""); setMessage("");
+    try {
+      const created = await desktopBridge.financeClientCreate({ name: name.trim(), baseCurrency: currency.trim().toUpperCase() }) as ClientSummary;
+      await desktopBridge.financeClientSetActive(created.id);
+      await load();
+      setMessage(`Created and switched to ${created.name}.`);
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
   const saveConnector = async (id: string) => {
     setBusy(`connector-${id}`); setError(""); setMessage("");
     try {
@@ -306,6 +340,9 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       setConnectorDrafts((current) => { const next = { ...current }; delete next[id]; return next; });
       const connectorList = await desktopBridge.financeConnectorList() as ConnectorStatus[];
       setConnectors(Array.isArray(connectorList) ? connectorList : []);
+      const clientList = await desktopBridge.financeClientList() as ClientList;
+      setClients(Array.isArray(clientList?.clients) ? clientList.clients : []);
+      setActiveClientId(clientList?.activeId ?? "");
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
   };
@@ -391,6 +428,11 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
           <p className="mt-1 text-sm text-muted-foreground">Draft, run, inspect, and approve repeatable finance processes.</p>
         </div>
         <div className="flex items-center gap-2">
+          <label className="text-xs text-muted-foreground" htmlFor="finance-client">Client</label>
+          <select id="finance-client" className="h-8 max-w-48 rounded-md border border-border bg-background px-2 text-sm" value={activeClientId} disabled={Boolean(busy)} onChange={(event) => void switchClient(event.target.value)}>
+            {clients.length === 0 ? <option value="">No client</option> : clients.map((client) => <option key={client.id} value={client.id}>{client.name} · {client.baseCurrency}</option>)}
+          </select>
+          <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void createClient()}>New client</Button>
           <span className="text-xs text-muted-foreground">Local actor</span>
           <span className="rounded border border-border px-2 py-1 text-sm" data-local-actor>{actor}</span>
           <span className="font-mono text-[11px] text-muted-foreground">{actorRoles.join(", ") || "no roles"}</span>

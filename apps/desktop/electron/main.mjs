@@ -104,6 +104,8 @@ import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-d
 import { financeConnectorDelete, financeConnectorList, financeConnectorSave } from "./finance-connectors.mjs";
 import { financeConnectorOAuth } from "./finance-oauth-connection.mjs";
 import { financeActorSaveRoles } from "./finance-actor.mjs";
+import { financeClientCreate, financeClientEnv, financeClientList, financeClientSetActive } from "./finance-client-context.mjs";
+import { clearFinanceConnectorCache } from "./finance-connectors.mjs";
 import {
   financeDecisionList,
   financeDecisionRecord,
@@ -1976,6 +1978,24 @@ function installFlowScheduleHandlers(scheduler) {
   flowSchedulerHandlers = scheduler;
 }
 
+let activeFlowScheduler = null;
+async function startYoraitoFlowScheduler() {
+  activeFlowScheduler?.stop();
+  const active = await financeClientList();
+  const clientId = active.activeId;
+  const env = await financeClientEnv(clientId);
+  const scheduler = startFlowScheduler({
+    dir: env.YORAITO_SCHEDULE_DIR,
+    run: (schedule) => financeFlowRunStored(schedule.flowId, schedule.inputs, clientId),
+    notify: ({ title, body }) => {
+      if (ElectronNotification.isSupported()) new ElectronNotification({ title, body }).show();
+    },
+  });
+  activeFlowScheduler = scheduler;
+  installFlowScheduleHandlers(scheduler);
+  return scheduler;
+}
+
 const desktopCommandHandlers = {
   "__startNativeDictation": async (event, requestId) => startNativeDictation.start(event, mainWindow, requestId),
   "__cancelNativeDictationStart": async (event, requestId) => startNativeDictation.cancel(event, requestId),
@@ -2000,6 +2020,15 @@ const desktopCommandHandlers = {
   "financeFlowApprovals": async (_event, runId) => financeFlowApprovals(runId),
   "financeFlowApprove": async (_event, approvalId) => financeFlowApprove(approvalId),
   "financeActorSaveRoles": async (_event, roles) => financeActorSaveRoles(roles),
+  "financeClientList": async () => financeClientList(),
+  "financeClientCreate": async (_event, input) => financeClientCreate(input),
+  "financeClientSetActive": async (_event, id) => {
+    const client = await financeClientSetActive(id);
+    clearFinanceConnectorCache();
+    await closeFinanceBrowserDemo().catch(() => undefined);
+    await startYoraitoFlowScheduler();
+    return client;
+  },
   "financeFlowResume": async (_event, runId, approvalId) => financeFlowResume(runId, approvalId),
   "financeLocalActor": async () => financeLocalActor(),
   "financeConnectorHealth": async (_event, id) => financeConnectorHealth(id),
@@ -3173,19 +3202,15 @@ or use: pnpm dev:worktree`);
         console.warn("[ui-control] failed to start", error);
       });
     }
+    if (DESKTOP_DISTRIBUTION.flavor === "yoraito") {
+      await financeClientList().catch((error) => console.warn("[finance-clients] failed to initialize", error?.message ?? error));
+    }
     if (!desktopActivationRequired(DESKTOP_DISTRIBUTION, bootstrapConfig)) {
       startRuntimeBootstrap();
     }
     if (DESKTOP_DISTRIBUTION.flavor === "yoraito") {
-      const flowScheduler = startFlowScheduler({
-        dir: path.join(app.getPath("userData"), "finance", "schedules"),
-        run: (schedule) => financeFlowRunStored(schedule.flowId, schedule.inputs),
-        notify: ({ title, body }) => {
-          if (ElectronNotification.isSupported()) new ElectronNotification({ title, body }).show();
-        },
-      });
-      app.once("quit", () => flowScheduler.stop());
-      installFlowScheduleHandlers(flowScheduler);
+      await startYoraitoFlowScheduler();
+      app.once("quit", () => activeFlowScheduler?.stop());
     }
 
     queueDeepLinks(forwardedDeepLinks(process.argv));

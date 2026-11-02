@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { app, safeStorage } from "electron";
+import { financeClientEnv } from "./finance-client-context.mjs";
 export const CONNECTOR_IDS = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft"];
 const REQUIRED = {
   quickbooks: ["realmId", "clientId", "clientSecret", "refreshToken"],
@@ -55,28 +56,32 @@ function envFor(store) {
   return env;
 }
 
-const FILE = () => path.join(app.getPath("userData"), "finance", "connectors.enc");
+async function filePath(override) {
+  if (override) return override;
+  return (await financeClientEnv()).YORAITO_CONNECTOR_FILE;
+}
 let cached = null;
 
-async function load() {
+async function load(override) {
   if (cached) return cached;
+  const file = await filePath(override);
   let encrypted;
-  try { encrypted = await readFile(FILE()); } catch (error) { if (error?.code === "ENOENT") { cached = {}; return cached; } throw error; }
+  try { encrypted = await readFile(file); } catch (error) { if (error?.code === "ENOENT") { cached = {}; return cached; } throw error; }
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Operating-system secure storage is unavailable for connector credentials.");
   try {
     cached = JSON.parse(safeStorage.decryptString(encrypted));
   } catch {
-    const quarantine = `${FILE()}.unreadable-${Date.now()}`;
-    await rename(FILE(), quarantine).catch(() => undefined);
+    const quarantine = `${file}.unreadable-${Date.now()}`;
+    await rename(file, quarantine).catch(() => undefined);
     throw new Error("The saved connector credentials could not be decrypted. They were moved aside; re-enter them.");
   }
   if (!cached || typeof cached !== "object" || Array.isArray(cached)) cached = {};
   return cached;
 }
 
-async function persist(value) {
+async function persist(value, override) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Operating-system secure storage is unavailable for connector credentials.");
-  const file = FILE();
+  const file = await filePath(override);
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temporary, safeStorage.encryptString(JSON.stringify(value)), { mode: 0o600 });
@@ -84,12 +89,16 @@ async function persist(value) {
   cached = value;
 }
 
-export async function financeConnectorList() {
-  return status(await load());
+export async function financeConnectorList(override) {
+  return status(await load(override));
 }
 
-export async function financeConnectorSave(id, config) {
-  const store = await load();
+export function clearFinanceConnectorCache() {
+  cached = null;
+}
+
+export async function financeConnectorSave(id, config, override) {
+  const store = await load(override);
   const provided = config && typeof config === "object" ? config : {};
   const merged = { ...(store[id] ?? {}) };
   for (const [key, value] of Object.entries(provided)) {
@@ -97,22 +106,22 @@ export async function financeConnectorSave(id, config) {
     merged[key] = value;
   }
   const next = { ...store, [id]: validate(String(id), merged) };
-  await persist(next);
+  await persist(next, override);
   return { ok: true, connector: status(next).find((item) => item.id === id) };
 }
 
-export async function financeConnectorDelete(id) {
-  const store = await load();
+export async function financeConnectorDelete(id, override) {
+  const store = await load(override);
   const next = { ...store };
   delete next[id];
-  await persist(next);
+  await persist(next, override);
   return { ok: true };
 }
 
-export async function financeConnectorEnv() {
-  return envFor(await load());
+export async function financeConnectorEnv(override) {
+  return envFor(await load(override));
 }
 
-export async function financeConnectorValues(id) {
-  return { ...((await load())[String(id)] ?? {}) };
+export async function financeConnectorValues(id, override) {
+  return { ...((await load(override))[String(id)] ?? {}) };
 }

@@ -1915,27 +1915,27 @@ export function createRuntimeManager({
     if (candidate === packaged) {
       process.env.YORAITO_FINANCE_MCP_RUNTIME = "electron";
       process.env.YORAITO_MODEL_SURFACE = process.env.YORAITO_MODEL_SURFACE ?? "flow-analysis";
-      process.env.YORAITO_FLOW_DIR = process.env.YORAITO_FLOW_DIR ?? path.join(app.getPath("userData"), "finance", "flows");
-      process.env.YORAITO_RUN_DIR = process.env.YORAITO_RUN_DIR ?? path.join(app.getPath("userData"), "finance", "runs");
-      process.env.YORAITO_RUN_STATE_DIR = process.env.YORAITO_RUN_STATE_DIR ?? path.join(app.getPath("userData"), "finance", "run-states");
-      process.env.YORAITO_APPROVAL_DIR = process.env.YORAITO_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "approvals");
-      process.env.YORAITO_JOURNAL_APPROVAL_DIR = process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "journal-approvals");
-      process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "ledger.jsonl");
-      process.env.YORAITO_REPLAY_DIR = process.env.YORAITO_REPLAY_DIR ?? path.join(app.getPath("userData"), "finance", "replay");
-      process.env.YORAITO_DRAFT_DIR = process.env.YORAITO_DRAFT_DIR ?? path.join(app.getPath("userData"), "finance", "drafts");
+      process.env.YORAITO_FLOW_DIR = process.env.YORAITO_FLOW_DIR ?? path.join(app.getPath("userData"), "finance", "active", "flows");
+      process.env.YORAITO_RUN_DIR = process.env.YORAITO_RUN_DIR ?? path.join(app.getPath("userData"), "finance", "active", "runs");
+      process.env.YORAITO_RUN_STATE_DIR = process.env.YORAITO_RUN_STATE_DIR ?? path.join(app.getPath("userData"), "finance", "active", "run-states");
+      process.env.YORAITO_APPROVAL_DIR = process.env.YORAITO_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "active", "approvals");
+      process.env.YORAITO_JOURNAL_APPROVAL_DIR = process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "active", "journal-approvals");
+      process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "active", "ledger.jsonl");
+      process.env.YORAITO_REPLAY_DIR = process.env.YORAITO_REPLAY_DIR ?? path.join(app.getPath("userData"), "finance", "active", "replay");
+      process.env.YORAITO_DRAFT_DIR = process.env.YORAITO_DRAFT_DIR ?? path.join(app.getPath("userData"), "finance", "active", "drafts");
       delete process.env.YORAITO_FINANCE_MCP_COMMAND;
       return;
     }
     process.env.YORAITO_FINANCE_MCP_RUNTIME = "bun";
     process.env.YORAITO_MODEL_SURFACE = process.env.YORAITO_MODEL_SURFACE ?? "flow-analysis";
-    process.env.YORAITO_FLOW_DIR = process.env.YORAITO_FLOW_DIR ?? path.join(app.getPath("userData"), "finance", "flows");
-    process.env.YORAITO_RUN_DIR = process.env.YORAITO_RUN_DIR ?? path.join(app.getPath("userData"), "finance", "runs");
-    process.env.YORAITO_RUN_STATE_DIR = process.env.YORAITO_RUN_STATE_DIR ?? path.join(app.getPath("userData"), "finance", "run-states");
-    process.env.YORAITO_APPROVAL_DIR = process.env.YORAITO_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "approvals");
-    process.env.YORAITO_JOURNAL_APPROVAL_DIR = process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "journal-approvals");
-    process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "ledger.jsonl");
-    process.env.YORAITO_REPLAY_DIR = process.env.YORAITO_REPLAY_DIR ?? path.join(app.getPath("userData"), "finance", "replay");
-    process.env.YORAITO_DRAFT_DIR = process.env.YORAITO_DRAFT_DIR ?? path.join(app.getPath("userData"), "finance", "drafts");
+    process.env.YORAITO_FLOW_DIR = process.env.YORAITO_FLOW_DIR ?? path.join(app.getPath("userData"), "finance", "active", "flows");
+    process.env.YORAITO_RUN_DIR = process.env.YORAITO_RUN_DIR ?? path.join(app.getPath("userData"), "finance", "active", "runs");
+    process.env.YORAITO_RUN_STATE_DIR = process.env.YORAITO_RUN_STATE_DIR ?? path.join(app.getPath("userData"), "finance", "active", "run-states");
+    process.env.YORAITO_APPROVAL_DIR = process.env.YORAITO_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "active", "approvals");
+    process.env.YORAITO_JOURNAL_APPROVAL_DIR = process.env.YORAITO_JOURNAL_APPROVAL_DIR ?? path.join(app.getPath("userData"), "finance", "active", "journal-approvals");
+    process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "active", "ledger.jsonl");
+    process.env.YORAITO_REPLAY_DIR = process.env.YORAITO_REPLAY_DIR ?? path.join(app.getPath("userData"), "finance", "active", "replay");
+    process.env.YORAITO_DRAFT_DIR = process.env.YORAITO_DRAFT_DIR ?? path.join(app.getPath("userData"), "finance", "active", "drafts");
     if (!process.env.YORAITO_FINANCE_MCP_COMMAND?.trim()) {
       // The managed engine may start with a narrower PATH than the desktop.
       const resolved = spawnSync(process.platform === "win32" ? "where" : "which", ["bun"], { encoding: "utf8" });
