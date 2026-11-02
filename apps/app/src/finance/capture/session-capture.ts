@@ -61,6 +61,29 @@ function nativeAdapter(tool: string, input: Record<string, unknown>): { operatio
   return { unsupported: `No capture adapter for tool ${tool}.` };
 }
 
+function parsed(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object") return value as Record<string, unknown>;
+  if (typeof value === "string") { try { const next = JSON.parse(value); return next && typeof next === "object" ? next as Record<string, unknown> : null; } catch { return null; } }
+  return null;
+}
+
+function observationElements(value: unknown): Map<string, { role?: string; name?: string; tag?: string }> {
+  const result = new Map<string, { role?: string; name?: string; tag?: string }>();
+  const body = parsed(value);
+  const add = (elements: unknown) => {
+    if (!Array.isArray(elements)) return;
+    for (const entry of elements) {
+      if (!entry || typeof entry !== "object") continue;
+      const item = entry as Record<string, unknown>;
+      if (typeof item.ref !== "string" || typeof item.role !== "string") continue;
+      result.set(item.ref, { role: item.role, ...(typeof item.name === "string" ? { name: item.name } : {}), ...(typeof item.tag === "string" ? { tag: item.tag } : {}) });
+    }
+  };
+  add(body?.elements);
+  add((body?.diff as Record<string, unknown> | undefined)?.added);
+  return result;
+}
+
 export async function captureSessionTools(input: {
   sessionId: string;
   messages: MessageLike[];
@@ -72,6 +95,16 @@ export async function captureSessionTools(input: {
   const calls: CapturedToolCall[] = [];
   const unsupported: UnsupportedCapture[] = [];
   const warnings: string[] = [];
+  let browserGroup: { startUrl: string; actions: Array<{ kind: "click" | "fill" | "select" | "key"; target: { role?: string; name?: string; tag?: string }; value?: string; key?: string }>; source: CapturedToolCall["source"]; callId: string } | null = null;
+  const browserRefs = new Map<string, Map<string, { role?: string; name?: string; tag?: string }>>();
+  const flushBrowser = async () => {
+    if (!browserGroup) return;
+    const group = browserGroup;
+    browserGroup = null;
+    if (!group.actions.length) return;
+    const input = { startUrl: group.startUrl, actions: group.actions } as unknown as Record<string, JsonValue>;
+    calls.push({ callId: group.callId, tool: "browser", operation: "browser.actions", status: "completed", input, inputHash: await sha256(input), source: group.source, ...(group.actions.length ? { warning: undefined } : {}) });
+  };
   const sourceMessageIds: string[] = [];
   for (const message of input.messages) {
     if (selected && !selected.has(message.id)) continue;
@@ -79,6 +112,57 @@ export async function captureSessionTools(input: {
     for (const part of message.parts) {
       if (part.type !== "tool" || !part.tool || !part.callID || part.state?.status !== "completed") continue;
       const rawInput = (part.state.input ?? {}) as Record<string, unknown>;
+      const browserTool = /^browser_(?:open|navigate|observe|act|tabs|handoff|extract)$/.test(part.tool);
+      if (browserTool) {
+        used = true;
+        if (part.tool === "browser_tabs") continue;
+        if (part.tool === "browser_handoff" || part.tool === "browser_extract") {
+          unsupported.push({ callId: part.callID, tool: part.tool, reason: part.tool === "browser_handoff" ? "Browser handoff requires a person, so it cannot be replayed." : "Browser text extraction needs a deterministic selector, not a natural-language question." });
+          continue;
+        }
+        if (part.tool === "browser_observe") {
+          const tab = typeof rawInput.tabId === "string" ? rawInput.tabId : "";
+          const refs = observationElements(part.state.output);
+          if (refs.size) browserRefs.set(tab, refs);
+          else if (part.state.output !== undefined) {
+            const refsAfter = observationElements(part.state.output);
+            if (refsAfter.size) browserRefs.set(tab, refsAfter);
+          }
+          continue;
+        }
+        if (part.tool === "browser_open" || part.tool === "browser_navigate") {
+          await flushBrowser();
+          const startUrl = typeof rawInput.url === "string" ? rawInput.url : "";
+          if (!startUrl) { unsupported.push({ callId: part.callID, tool: part.tool, reason: "Browser navigation had no URL." }); continue; }
+          browserGroup = { startUrl, actions: [], callId: part.callID, source: { sessionId: input.sessionId, messageId: message.id, partId: part.id } };
+          continue;
+        }
+        if (part.tool === "browser_act") {
+          if (!browserGroup) { unsupported.push({ callId: part.callID, tool: part.tool, reason: "Browser action has no captured navigation." }); continue; }
+          const tab = typeof rawInput.tabId === "string" ? rawInput.tabId : "";
+          const refs = browserRefs.get(tab) ?? new Map();
+          const rawActions = Array.isArray(rawInput.actions) ? rawInput.actions : rawInput.action ? [rawInput.action] : [];
+          for (const rawAction of rawActions) {
+            if (!rawAction || typeof rawAction !== "object") continue;
+            const action = rawAction as Record<string, unknown>;
+            const type = typeof action.type === "string" ? action.type : "";
+            if (!["click", "fill", "select", "key"].includes(type)) {
+              unsupported.push({ callId: part.callID, tool: part.tool, reason: `Browser action type ${type || "unknown"} is not replayable.` });
+              continue;
+            }
+            const target = typeof action.ref === "string" ? refs.get(action.ref) : undefined;
+            if (!target) { unsupported.push({ callId: part.callID, tool: part.tool, reason: `Browser action references an unknown element ${String(action.ref ?? "")}.` }); continue; }
+            browserGroup.actions.push({
+              kind: type as "click" | "fill" | "select" | "key", target,
+              ...(typeof action.text === "string" ? { value: action.text } : {}),
+              ...(Array.isArray(action.values) && typeof action.values[0] === "string" ? { value: action.values[0] } : {}),
+              ...(typeof action.key === "string" ? { key: action.key } : {}),
+            });
+          }
+          continue;
+        }
+      }
+      await flushBrowser();
       const operation = financeOperation(part.tool, operations);
       let operationName = operation;
       let mappedInput: Record<string, unknown> | undefined;
@@ -115,6 +199,7 @@ export async function captureSessionTools(input: {
     }
     if (used) sourceMessageIds.push(message.id);
   }
+  await flushBrowser();
   if (unsupported.length) warnings.push(`${unsupported.length} tool call${unsupported.length === 1 ? "" : "s"} cannot be replayed yet.`);
   return { sourceSessionId: input.sessionId, sourceMessageIds, calls, unsupported, warnings };
 }

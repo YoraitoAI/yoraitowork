@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserRunTool } from "../src/finance/operations/browser";
+import { browserActionsTool, browserRunTool } from "../src/finance/operations/browser";
 
 describe("browser demonstration replay", () => {
   test("navigates, fills, clicks, extracts, and writes screenshots", async () => {
@@ -35,6 +35,30 @@ describe("browser demonstration replay", () => {
       server.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  }, 60_000);
+
+  test("replays captured browser actions with accessible targets", async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(`<!doctype html><label>Name<input aria-label="Name"></label><button onclick="document.querySelector('h1').textContent='Hello '+document.querySelector('input').value">Greet</button><h1>Waiting</h1>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-browser-actions-"));
+    try {
+      const result = await browserActionsTool.run({
+        startUrl: `http://127.0.0.1:${address.port}`,
+        screenshotDir: dir,
+        actions: [
+          { kind: "fill", target: { role: "textbox", name: "Name" }, value: "Ada" },
+          { kind: "click", target: { role: "button", name: "Greet" } },
+        ],
+      }) as { screenshots: string[]; steps: number };
+      expect(result.steps).toBe(2);
+      expect(result.screenshots).toHaveLength(2);
+      expect(statSync(result.screenshots[1]!).size).toBeGreaterThan(0);
+    } finally { server.close(); rmSync(dir, { recursive: true, force: true }); }
   }, 60_000);
 });
 

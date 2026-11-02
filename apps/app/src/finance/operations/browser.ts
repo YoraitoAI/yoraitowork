@@ -317,4 +317,71 @@ export const browserRunTool = defineFinanceTool({
   },
 });
 
-export const browserOperations: FinanceTool[] = [browserRunTool];
+
+
+const actionSchema = z.object({
+  kind: z.enum(["click", "fill", "select", "key"]),
+  target: targetSchema,
+  value: z.string().optional(),
+  key: z.enum(["Enter", "Tab", "Escape"]).optional(),
+});
+
+export const browserActionsTool = defineFinanceTool({
+  name: "browser.actions",
+  title: "Replay browser actions",
+  description: "Replay a captured sequence of browser actions in the built-in browser. Targets come from accessible role/name descriptors, not transient refs.",
+  category: "workflow",
+  sideEffect: "network",
+  inputSchema: z.object({
+    startUrl: z.string().url(),
+    actions: z.array(actionSchema).min(1),
+    endpoint: z.string().optional(),
+    screenshotDir: z.string().min(1).optional(),
+  }),
+  outputSchema: z.object({ screenshots: z.array(z.string()), steps: z.number().int().nonnegative() }),
+  async run(input) {
+    const driver = await openReplayTab(input.startUrl, input.endpoint);
+    const connection = driver.connection;
+    const sessionId = driver.sessionId;
+    const screenshots: string[] = [];
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const { randomUUID } = await import("node:crypto");
+    const screenshotDir = input.screenshotDir || join(process.env.YORAITO_RUN_DIR?.trim() || "runs", `browser-actions-${randomUUID()}`);
+    await mkdir(screenshotDir, { recursive: true });
+    try {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const state = await connection.send("Runtime.evaluate", { expression: "({ href: location.href, ready: document.readyState, body: document.body?.innerText?.slice(0, 100) ?? '' })", returnByValue: true }, sessionId);
+        const value = (state.result as { value?: { href?: string; ready?: string; body?: string } } | undefined)?.value;
+        if (value?.href?.startsWith(input.startUrl) && value.ready === "complete" && (value.body?.length ?? 0) > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      for (const [index, action] of input.actions.entries()) {
+        const found = await connection.send("Runtime.evaluate", { expression: findExpression(action.target), returnByValue: true }, sessionId);
+        const result = found.result as { value?: { ok?: boolean; count?: number; candidates?: unknown[] } } | undefined;
+        if (!result?.value?.ok) throw new Error(`Browser action ${index + 1} could not find the target (${result?.value?.count ?? 0} matches).`);
+        const expression = (() => {
+          if (action.kind === "click") return domFunction("const element = globalThis.__yoraitoReplayElement; if (element instanceof HTMLElement) element.click(); return { ok: true };");
+          if (action.kind === "fill") return domFunction(`const element = globalThis.__yoraitoReplayElement; const value = ${JSON.stringify(action.value ?? "")}; if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) { const setter = Object.getOwnPropertyDescriptor(element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, "value")?.set; setter?.call(element, value); element.dispatchEvent(new Event("input", { bubbles: true })); element.dispatchEvent(new Event("change", { bubbles: true })); } return { ok: true };`);
+          if (action.kind === "select") return domFunction(`const element = globalThis.__yoraitoReplayElement; const value = ${JSON.stringify(action.value ?? "")}; if (element instanceof HTMLSelectElement) { element.value = value; element.dispatchEvent(new Event("input", { bubbles: true })); element.dispatchEvent(new Event("change", { bubbles: true })); } return { ok: true };`);
+          return domFunction(`const element = globalThis.__yoraitoReplayElement; const key = ${JSON.stringify(action.key ?? "Enter")}; element.focus(); element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); element.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true })); return { ok: true };`);
+        })();
+        const executed = await connection.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId);
+        if ((executed.result as { exceptionDetails?: unknown } | undefined)?.exceptionDetails) throw new Error(`Browser action ${index + 1} failed.`);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        let shot: Record<string, unknown> | undefined;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try { shot = await connection.send("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false }, sessionId); break; }
+          catch (error) { if (attempt === 2) throw error; await new Promise((resolve) => setTimeout(resolve, 200)); }
+        }
+        const path = join(screenshotDir, `action-${index + 1}.png`);
+        await writeFile(path, Buffer.from(String(shot?.data ?? ""), "base64"));
+        screenshots.push(path);
+      }
+      return { screenshots, steps: input.actions.length };
+    } finally { await driver.close().catch(() => undefined); }
+  },
+});
+
+export const browserOperations: FinanceTool[] = [browserRunTool, browserActionsTool];
