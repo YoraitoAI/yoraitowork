@@ -473,6 +473,22 @@ async function buildManifest(input: {
     inputShape: input.inputShape,
     steps: input.receipts,
     outputs: outputValue(input.flow, input.steps),
+    cellEvidence: input.receipts.flatMap((receipt) => {
+      const cells = (receipt.output as { cells?: unknown } | undefined)?.cells;
+      if (!Array.isArray(cells)) return [];
+      return cells.flatMap((cell) => {
+        if (!cell || typeof cell !== "object") return [];
+        const value = cell as { sheet?: unknown; cell?: unknown; value?: unknown; formula?: unknown; source?: unknown; valueHash?: unknown };
+        if (typeof value.sheet !== "string" || typeof value.cell !== "string" || typeof value.valueHash !== "string") return [];
+        return [{
+          stepId: receipt.stepId, op: receipt.op, sheet: value.sheet, cell: value.cell,
+          ...(value.value === undefined ? {} : { value: value.value as string | number | boolean | null }),
+          ...(typeof value.formula === "string" ? { formula: value.formula } : {}),
+          ...(typeof value.source === "string" ? { source: value.source } : {}),
+          valueHash: value.valueHash, inputHash: receipt.inputHash, outputHash: receipt.outputHash,
+        }];
+      });
+    }),
     startedAt: input.startedAt,
     finishedAt,
   };
