@@ -27,7 +27,8 @@
     "prepare:sidecar": "node ./scripts/prepare-sidecar.mjs",
     "package:yoraito": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yoraito.yml",
     "package:yoraito:dir": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yoraito.yml --dir",
-    "package:yoraito:dev": "node ./scripts/package-yoraito-dev.mjs"
+    "package:yoraito:dev": "node ./scripts/package-yoraito-dev.mjs",
+    "package:yoraito:release": "node ./scripts/package-yoraito-release.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.3.1",
