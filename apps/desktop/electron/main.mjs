@@ -101,6 +101,7 @@ import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
 import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-demo.mjs";
+import { financeConnectorDelete, financeConnectorList, financeConnectorSave } from "./finance-connectors.mjs";
 import {
   financeDecisionList,
   financeDecisionRecord,
@@ -1998,6 +1999,9 @@ const desktopCommandHandlers = {
   "financeFlowResume": async (_event, runId, approvalId) => financeFlowResume(runId, approvalId),
   "financeLocalActor": async () => financeLocalActor(),
   "financeBrowserDemo": async (_event, command) => financeBrowserDemo(command),
+  "financeConnectorList": async () => financeConnectorList(),
+  "financeConnectorSave": async (_event, id, config) => financeConnectorSave(id, config),
+  "financeConnectorDelete": async (_event, id) => financeConnectorDelete(id),
   "workspaceBootstrap": async (event, ...args) => {
       return workspaceStore.readWorkspaceState();
   },

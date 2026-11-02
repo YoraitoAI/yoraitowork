@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { createQuickBooksClient, quickBooksConfigFromEnv } from "../connectors/quickbooks";
+import { createQuickBooksClient, quickBooksConfigFromEnv, quickBooksConnectionFromEnv } from "../connectors/quickbooks";
 import { quickBooksConnectionSchema, quickBooksResultSchema } from "./schemas";
 import { defineFinanceTool } from "./registry";
 
@@ -10,10 +10,10 @@ const companyTool = defineFinanceTool({
   description: "Read the QuickBooks company profile for a connected realm. Read-only.",
   category: "statements",
   sideEffect: "network",
-  inputSchema: z.object({ config: quickBooksConnectionSchema }),
+  inputSchema: z.object({ config: quickBooksConnectionSchema.optional() }),
   outputSchema: quickBooksResultSchema,
   async run(input) {
-    return { data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config)).getCompany() };
+    return { data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config ?? quickBooksConnectionFromEnv())).getCompany() };
   },
 });
 
@@ -24,14 +24,14 @@ const invoicesTool = defineFinanceTool({
   category: "statements",
   sideEffect: "network",
   inputSchema: z.object({
-    config: quickBooksConnectionSchema,
+    config: quickBooksConnectionSchema.optional(),
     since: z.string().optional(),
     limit: z.number().int().min(1).max(1000).optional(),
   }),
   outputSchema: quickBooksResultSchema,
   async run(input) {
     return {
-      data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config)).listInvoices({
+      data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config ?? quickBooksConnectionFromEnv())).listInvoices({
         since: input.since,
         limit: input.limit,
       }),
@@ -46,14 +46,14 @@ const expensesTool = defineFinanceTool({
   category: "statements",
   sideEffect: "network",
   inputSchema: z.object({
-    config: quickBooksConnectionSchema,
+    config: quickBooksConnectionSchema.optional(),
     since: z.string().optional(),
     limit: z.number().int().min(1).max(1000).optional(),
   }),
   outputSchema: quickBooksResultSchema,
   async run(input) {
     return {
-      data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config)).listExpenses({
+      data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config ?? quickBooksConnectionFromEnv())).listExpenses({
         since: input.since,
         limit: input.limit,
       }),
@@ -68,12 +68,12 @@ const balanceSheetTool = defineFinanceTool({
   category: "statements",
   sideEffect: "network",
   inputSchema: z.object({
-    config: quickBooksConnectionSchema,
+    config: quickBooksConnectionSchema.optional(),
     asOf: z.string().optional(),
   }),
   outputSchema: quickBooksResultSchema,
   async run(input) {
-    return { data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config)).getBalanceSheet({ asOf: input.asOf }) };
+    return { data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config ?? quickBooksConnectionFromEnv())).getBalanceSheet({ asOf: input.asOf }) };
   },
 });
 
@@ -84,13 +84,13 @@ const profitLossTool = defineFinanceTool({
   category: "statements",
   sideEffect: "network",
   inputSchema: z.object({
-    config: quickBooksConnectionSchema,
+    config: quickBooksConnectionSchema.optional(),
     start: z.string(),
     end: z.string(),
   }),
   outputSchema: quickBooksResultSchema,
   async run(input) {
-    return { data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config)).getProfitLoss({ start: input.start, end: input.end }) };
+    return { data: await createQuickBooksClient(quickBooksConfigFromEnv(input.config ?? quickBooksConnectionFromEnv())).getProfitLoss({ start: input.start, end: input.end }) };
   },
 });
 
@@ -101,7 +101,7 @@ const transactionSearchTool = defineFinanceTool({
   category: "statements",
   sideEffect: "network",
   inputSchema: z.object({
-    config: quickBooksConnectionSchema,
+    config: quickBooksConnectionSchema.optional(),
     entity: z.enum(["Purchase", "Deposit", "JournalEntry", "Transfer"]),
     start: z.string().min(1),
     end: z.string().min(1),
@@ -109,7 +109,7 @@ const transactionSearchTool = defineFinanceTool({
   }),
   outputSchema: z.unknown(),
   async run(input) {
-    const client = createQuickBooksClient(quickBooksConfigFromEnv(input.config));
+    const client = createQuickBooksClient(quickBooksConfigFromEnv(input.config ?? quickBooksConnectionFromEnv()));
     return client.searchTransactions({ entity: input.entity, start: input.start, end: input.end, limit: input.limit });
   },
 });

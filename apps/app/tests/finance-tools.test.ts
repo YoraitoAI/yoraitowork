@@ -22,6 +22,9 @@ describe("finance tool registry", () => {
       "finance.analysis.trend",
       "finance.analysis.valuation",
       "finance.analysis.working_capital",
+      "finance.avalara.calculate_tax",
+      "finance.bank.accounts",
+      "finance.bank.transactions",
       "finance.drive.read",
       "finance.drive.search",
       "finance.email.attachment",
@@ -44,6 +47,9 @@ describe("finance tool registry", () => {
       "finance.flow.run_stored",
       "finance.flow.runs",
       "finance.flow.verify",
+      "finance.gusto.employees",
+      "finance.gusto.payroll",
+      "finance.gusto.payrolls",
       "finance.journal.approve",
       "finance.journal.commit",
       "finance.journal.list",
@@ -66,8 +72,8 @@ describe("finance tool registry", () => {
       "table.to_rows",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(59);
-    expect(financeTools.mcpTools()).toHaveLength(42);
+    expect(financeTools.list()).toHaveLength(65);
+    expect(financeTools.mcpTools()).toHaveLength(48);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");

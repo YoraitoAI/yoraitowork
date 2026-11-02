@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { createQuickBooksClient, quickBooksConfigFromEnv } from "../connectors/quickbooks";
+import { createQuickBooksClient, quickBooksConfigFromEnv, quickBooksConnectionFromEnv } from "../connectors/quickbooks";
 import { sha256 } from "../hash";
 import { normalizedJournalSchema } from "../journal/schema";
 import { journalApprovalStore } from "../journal/store";
@@ -17,7 +17,7 @@ const postJournalTool = defineFinanceTool({
   category: "statements",
   sideEffect: "write",
   inputSchema: z.object({
-    config: quickBooksConnectionSchema,
+    config: quickBooksConnectionSchema.optional(),
     proposalId: z.string().min(1),
     journal: normalizedJournalSchema,
   }),
@@ -34,7 +34,7 @@ const postJournalTool = defineFinanceTool({
   }),
   async run(input) {
     await store.verify(input.proposalId, { journal: input.journal });
-    const client = createQuickBooksClient(quickBooksConfigFromEnv(input.config));
+    const client = createQuickBooksClient(quickBooksConfigFromEnv(input.config ?? quickBooksConnectionFromEnv()));
     const journalHash = await sha256(input.journal);
     const posted = await client.createJournalEntry({
       date: input.journal.date,
@@ -81,7 +81,7 @@ const voidJournalTool = defineFinanceTool({
   category: "statements",
   sideEffect: "write",
   inputSchema: z.object({
-    config: quickBooksConnectionSchema,
+    config: quickBooksConnectionSchema.optional(),
     id: z.string().min(1),
     syncToken: z.string().optional(),
   }),
@@ -93,7 +93,7 @@ const voidJournalTool = defineFinanceTool({
     receiptHash: z.string(),
   }),
   async run(input) {
-    const client = createQuickBooksClient(quickBooksConfigFromEnv(input.config));
+    const client = createQuickBooksClient(quickBooksConfigFromEnv(input.config ?? quickBooksConnectionFromEnv()));
     const current = input.syncToken ? { id: input.id, syncToken: input.syncToken } : await client.getJournalEntry(input.id);
     const voided = await client.voidJournalEntry({ id: current.id, syncToken: current.syncToken });
     return {

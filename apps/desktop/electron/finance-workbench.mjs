@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { app, shell } from "electron";
+import { financeConnectorEnv } from "./finance-connectors.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -51,7 +52,7 @@ async function call(tool, args = {}) {
   const transport = new StdioClientTransport({
     command: command.command,
     args: command.args,
-    env: { ...command.env, ...financeEnv(), YORAITO_MODEL_SURFACE: "workbench" },
+    env: { ...command.env, ...financeEnv(), ...(await financeConnectorEnv()), YORAITO_MODEL_SURFACE: "workbench" },
     stderr: "pipe",
   });
   const client = new Client({ name: "yoraito-workbench", version: "1.0.0" });

@@ -89,6 +89,17 @@ export function quickBooksConfigFromEnv(
   };
 }
 
+export function quickBooksConnectionFromEnv(environment: Record<string, string | undefined> = process.env): QuickBooksConnection {
+  const realmId = environment.YORAITO_QB_REALM_ID?.trim();
+  if (!realmId) throw new QuickBooksError("auth", "QuickBooks is not configured. Set the QuickBooks realm ID.");
+  return {
+    realmId,
+    sandbox: environment.YORAITO_QB_SANDBOX === "true",
+    apiBaseUrl: environment.YORAITO_QB_API_BASE_URL?.trim(),
+    oauthBaseUrl: environment.YORAITO_QB_OAUTH_BASE_URL?.trim(),
+  };
+}
+
 export type QuickBooksJournalLine = {
   accountId: string;
   amount: number;
