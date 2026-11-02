@@ -314,7 +314,20 @@ export function createFlowTools(
       if (!run) throw new Error(`Unknown run: ${input.runId}`);
       const approvals = await approvalsStore.list(input.runId);
       const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
-      const verification = options.ledger ? await options.ledger.verify() : { ok: false, error: "No ledger is configured." };
+      const ledgerVerification = options.ledger ? await options.ledger.verify() : { ok: false, error: "No ledger is configured." };
+      const signatureKey = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();
+      const signedApprovals = approvals.filter((approval) => approval.decisionSignature);
+      const signatureVerification = {
+        signed: signedApprovals.length,
+        ok: signedApprovals.length === 0 ? null : Boolean(signatureKey) && (await Promise.all(signedApprovals.map((approval) => verifyDecision(signatureKey!, {
+          approval: approval.payloadHash,
+          actorId: approval.approvedById ?? approval.approvedBy,
+          role: approval.approvedRole ?? "reviewer",
+          at: approval.approvedAt,
+          decision: "approved",
+        }, approval.decisionSignature!)))).every(Boolean),
+      };
+      const verification = { ...ledgerVerification, signatureVerification };
       const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, approvals, ledger, verification };
       const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : input.path.toLowerCase().endsWith(".pdf") ? "pdf" : "json");
       let encoded: Uint8Array;
@@ -348,7 +361,8 @@ export function createFlowTools(
           `Run: ${run.runId}`,
           `Flow: ${run.flowId} v${run.flowVersion}`,
           `Run hash: ${run.runHash}`,
-          `Ledger verified: ${String(verification.ok)}`,
+          `Ledger verified: ${String(ledgerVerification.ok)}`,
+          `Approvals signed: ${signatureVerification.signed}; signatures verified: ${String(signatureVerification.ok)}`,
           "",
           "Steps:",
           ...run.steps.map((step) => `${step.stepId}  ${step.op}  ${step.mode}  ${step.outputHash}`),

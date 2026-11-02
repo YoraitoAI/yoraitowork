@@ -55,6 +55,7 @@ describe("finance tool registry", () => {
       "finance.journal.commit",
       "finance.journal.list",
       "finance.journal.propose",
+      "finance.journal.verify_approval",
       "finance.quickbooks.balance_sheet",
       "finance.quickbooks.company",
       "finance.quickbooks.expenses",
@@ -75,8 +76,8 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(68);
-    expect(financeTools.mcpTools()).toHaveLength(49);
+    expect(financeTools.list()).toHaveLength(69);
+    expect(financeTools.mcpTools()).toHaveLength(50);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");

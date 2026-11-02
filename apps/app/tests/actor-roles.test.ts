@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canAudit, canPrepare, canReview } from "../src/finance/actor";
 import { FileApprovalStore } from "../src/finance/approvals/file-store";
+import { createFinanceToolRegistry } from "../src/finance/tools";
 
 const saved = Object.fromEntries(["YORAITO_ACTOR_ID", "YORAITO_ACTOR_NAME", "YORAITO_ACTOR_ROLES", "YORAITO_ACTOR_SIGNING_KEY"].map((key) => [key, process.env[key]]));
 afterEach(() => {
@@ -34,6 +35,25 @@ describe("local actor roles and signed approvals", () => {
       expect(approved.approvedRole).toBe("reviewer");
       expect(approved.decisionSignature).toHaveLength(64);
       expect(approved.decisionHash).toHaveLength(64);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("verifies a signed journal approval", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-actor-"));
+    process.env.YORAITO_ACTOR_ID = "local:reviewer";
+    process.env.YORAITO_ACTOR_NAME = "reviewer";
+    process.env.YORAITO_ACTOR_ROLES = "reviewer";
+    process.env.YORAITO_ACTOR_SIGNING_KEY = Buffer.alloc(32, 5).toString("base64");
+    try {
+      const store = new FileApprovalStore(dir);
+      const registry = createFinanceToolRegistry({ journalApprovalStore: store });
+      const proposal = await registry.call("finance.journal.propose", {
+        proposedBy: "agent",
+        journal: { entity: "E2E", period: "2026-09", date: "2026-09-30", currency: "USD", memo: "Signed", lines: [{ account: "1100", debit: 10, credit: 0 }, { account: "6100", debit: 0, credit: 10 }] },
+      }) as { proposal: { id: string } };
+      await registry.call("finance.journal.approve", { proposalId: proposal.proposal.id, approver: "x" });
+      const verified = await registry.call("finance.journal.verify_approval", { proposalId: proposal.proposal.id }) as { ok: boolean; approvedRole?: string };
+      expect(verified).toMatchObject({ ok: true, approvedRole: "reviewer" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
