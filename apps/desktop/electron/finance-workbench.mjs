@@ -133,6 +133,10 @@ export function financeFlowResume(runId, approvalId) {
   return call("finance_flow_resume", { runId, approvalId });
 }
 
+export function financeConnectorHealth(id) {
+  return call("finance_connector_health", { id });
+}
+
 export function financeLocalActor() {
   return { username: os.userInfo().username };
 }

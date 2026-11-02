@@ -102,6 +102,7 @@ import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
 import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-demo.mjs";
 import { financeConnectorDelete, financeConnectorList, financeConnectorSave } from "./finance-connectors.mjs";
+import { financeConnectorOAuth } from "./finance-oauth-connection.mjs";
 import {
   financeDecisionList,
   financeDecisionRecord,
@@ -116,6 +117,7 @@ import {
   financeFlowRunStored,
   financeFlowResume,
   financeFlowRuns,
+  financeConnectorHealth,
   financeLocalActor,
 } from "./finance-workbench.mjs";
 import { createWindowStateStore } from "./window-state.mjs";
@@ -1998,10 +2000,12 @@ const desktopCommandHandlers = {
   "financeFlowApprove": async (_event, approvalId, approver) => financeFlowApprove(approvalId, approver),
   "financeFlowResume": async (_event, runId, approvalId) => financeFlowResume(runId, approvalId),
   "financeLocalActor": async () => financeLocalActor(),
+  "financeConnectorHealth": async (_event, id) => financeConnectorHealth(id),
   "financeBrowserDemo": async (_event, command) => financeBrowserDemo(command),
   "financeConnectorList": async () => financeConnectorList(),
   "financeConnectorSave": async (_event, id, config) => financeConnectorSave(id, config),
   "financeConnectorDelete": async (_event, id) => financeConnectorDelete(id),
+  "financeConnectorOAuth": async (_event, id) => financeConnectorOAuth(id),
   "workspaceBootstrap": async (event, ...args) => {
       return workspaceStore.readWorkspaceState();
   },

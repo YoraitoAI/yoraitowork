@@ -29,6 +29,7 @@ export function startFakeConnectors({ port = 0 } = {}) {
       if (url.pathname === "/plaid/accounts/get") return json(res, 200, { accounts: [{ account_id: "acc1", name: "Checking", balances: { current: 1000 } }] });
       if (url.pathname === "/plaid/transactions/get") return json(res, 200, { transactions: [{ transaction_id: "t1", amount: 12.5, date: "2026-09-30", name: "Vendor" }], total_transactions: 1 });
     }
+    if (url.pathname === "/avalara/api/v2/utilities/ping") return json(res, 200, { version: "1.0", authenticated: true });
     if (url.pathname === "/avalara/api/v2/transactions/create") {
       state.avalaraAuth = String(req.headers.authorization ?? "");
       state.avalaraBody = JSON.parse(body || "{}");

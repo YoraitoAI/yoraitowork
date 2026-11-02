@@ -37,12 +37,30 @@ export function avalaraConfigFromEnv(environment: Record<string, string | undefi
 }
 
 type FetchLike = typeof fetch;
-export type AvalaraClient = { calculateTax(invoice: AvalaraInvoice): Promise<unknown> };
+export type AvalaraClient = { calculateTax(invoice: AvalaraInvoice): Promise<unknown>; ping(): Promise<unknown> };
 
 export function createAvalaraClient(config: AvalaraConfig, fetchImpl: FetchLike = fetch): AvalaraClient {
   const base = (config.apiBaseUrl ?? (config.environment === "production" ? "https://rest.avatax.com" : "https://sandbox-rest.avatax.com")).replace(/\/$/, "");
   const timeoutMs = config.timeoutMs ?? 20_000;
+  const request = async (path: string, init: RequestInit = {}): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchImpl(`${base}${path}`, {
+        ...init, signal: controller.signal,
+        headers: { Authorization: `Basic ${btoa(`${config.accountId}:${config.licenseKey}`)}`, Accept: "application/json", ...(init.headers ?? {}) },
+      });
+      if (!response.ok) throw new AvalaraError(failureForStatus(response.status), `Avalara returned HTTP ${response.status}.`, response.status);
+      return response;
+    } catch (error) {
+      if (error instanceof AvalaraError) throw error;
+      if (error instanceof DOMException && error.name === "AbortError") throw new AvalaraError("unreachable", "Avalara did not respond before the timeout.");
+      throw new AvalaraError("unreachable", "Could not reach Avalara.");
+    } finally { clearTimeout(timer); }
+  };
+
   return {
+    async ping() { return (await request("/api/v2/utilities/ping")).json(); },
     async calculateTax(invoice) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);

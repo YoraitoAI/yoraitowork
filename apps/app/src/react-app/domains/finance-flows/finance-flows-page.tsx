@@ -137,6 +137,7 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [browserBusy, setBrowserBusy] = useState("");
   const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
   const [connectorDrafts, setConnectorDrafts] = useState<Record<string, Record<string, string | boolean>>>({});
+  const [connectorHealth, setConnectorHealth] = useState<Record<string, { ok: boolean; latencyMs: number; error?: string; code?: string }>>({});
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -302,6 +303,26 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       setConnectorDrafts((current) => { const next = { ...current }; delete next[id]; return next; });
       const connectorList = await desktopBridge.financeConnectorList() as ConnectorStatus[];
       setConnectors(Array.isArray(connectorList) ? connectorList : []);
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const authorizeConnector = async (id: string) => {
+    setBusy(`connector-${id}`); setError(""); setMessage("");
+    try {
+      await desktopBridge.financeConnectorOAuth(id);
+      setMessage(`${id} connected with OAuth.`);
+      setConnectors(await desktopBridge.financeConnectorList() as ConnectorStatus[]);
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const checkConnector = async (id: string) => {
+    setBusy(`connector-${id}`); setError(""); setMessage("");
+    try {
+      const result = await desktopBridge.financeConnectorHealth(id) as { ok: boolean; latencyMs: number; error?: string; code?: string };
+      setConnectorHealth((current) => ({ ...current, [id]: result }));
+      setMessage(result.ok ? `${id} is reachable (${result.latencyMs} ms).` : `${id} check failed: ${result.error ?? result.code ?? "unknown error"}`);
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
   };
@@ -486,7 +507,13 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
                     return <label key={field.key} className="space-y-1 text-xs"><span className="text-muted-foreground">{field.label}</span><input className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]" type={field.kind === "secret" ? "password" : "text"} value={String(draft[field.key] ?? (field.kind === "secret" ? "" : saved ?? ""))} placeholder={field.kind === "secret" && secretSaved ? "Saved; enter to replace" : field.placeholder ?? ""} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.value } }))} /></label>;
                   })}
                 </div>
-                <div className="mt-2 flex items-center gap-2"><Button size="sm" disabled={Boolean(busy)} onClick={() => void saveConnector(definition.id)}>Save</Button>{status?.configured ? <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => void deleteConnector(definition.id)}>Remove</Button> : null}</div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveConnector(definition.id)}>Save</Button>
+                  {["quickbooks", "gusto", "google", "microsoft"].includes(definition.id) ? <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void authorizeConnector(definition.id)}>Connect with browser</Button> : null}
+                  {status?.configured ? <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void checkConnector(definition.id)}>Check</Button> : null}
+                  {status?.configured ? <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => void deleteConnector(definition.id)}>Remove</Button> : null}
+                  {connectorHealth[definition.id] ? <span className={connectorHealth[definition.id]!.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>{connectorHealth[definition.id]!.ok ? `Reachable · ${connectorHealth[definition.id]!.latencyMs} ms` : connectorHealth[definition.id]!.error ?? connectorHealth[definition.id]!.code}</span> : null}
+                </div>
               </details>
             );
           })}
