@@ -88,6 +88,20 @@ describe("session capture", () => {
     expect(String(capture.calls[0]?.input.code)).toContain("Save");
   });
 
+  test("captures browser checkbox and scroll actions", async () => {
+    const registry = createFinanceToolRegistry();
+    const capture = await captureSessionTools({
+      sessionId: "ses_browser_edges", tools: registry,
+      messages: [{ id: "m", parts: [
+        { id: "p1", messageID: "m", type: "tool", tool: "browser_open", callID: "b1", state: { status: "completed", input: { url: "https://example.test/" }, output: "{}" } },
+        { id: "p2", messageID: "m", type: "tool", tool: "browser_observe", callID: "b2", state: { status: "completed", input: { tabId: "tab" }, output: JSON.stringify({ elements: [{ ref: "r1", role: "checkbox", name: "Agree" }] }) } },
+        { id: "p3", messageID: "m", type: "tool", tool: "browser_act", callID: "b3", state: { status: "completed", input: { tabId: "tab", observationId: "o1", actions: [{ type: "set_checked", ref: "r1", checked: true }, { type: "scroll", x: 10, y: 20, deltaY: 400 }] }, output: "{}" } },
+      ] }],
+    });
+    expect(capture.calls[0]?.operation).toBe("browser.actions");
+    expect((capture.calls[0]?.input as { actions: unknown[] }).actions).toMatchObject([{ kind: "check", checked: true }, { kind: "scroll", deltaY: 400 }]);
+  });
+
   test("captures a computer program and adds the required session input and approval", async () => {
     const registry = createFinanceToolRegistry();
     const capture = await captureSessionTools({
