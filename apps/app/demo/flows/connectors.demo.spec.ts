@@ -95,6 +95,8 @@ test("connector credentials are encrypted, redacted, and survive restart", async
       expect(run.status).toBe("ok");
       expect(run.manifest.outputs.employees[0]).toMatchObject({ id: "emp-1", first_name: "Ada" });
     });
+    const health = await second.page.evaluate(() => (window as any).__OPENWORK_ELECTRON__.invokeDesktop("financeConnectorHealth", "gusto"));
+    expect(health).toMatchObject({ id: "gusto", ok: true });
   } finally {
     await first?.browser.close().catch(() => undefined);
     await second?.browser.close().catch(() => undefined);

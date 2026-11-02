@@ -25,6 +25,7 @@ describe("finance tool registry", () => {
       "finance.avalara.calculate_tax",
       "finance.bank.accounts",
       "finance.bank.transactions",
+      "finance.connector.health",
       "finance.drive.read",
       "finance.drive.search",
       "finance.email.attachment",
@@ -72,8 +73,8 @@ describe("finance tool registry", () => {
       "table.to_rows",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(65);
-    expect(financeTools.mcpTools()).toHaveLength(48);
+    expect(financeTools.list()).toHaveLength(66);
+    expect(financeTools.mcpTools()).toHaveLength(49);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");

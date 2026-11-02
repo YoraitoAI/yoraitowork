@@ -112,3 +112,7 @@ export async function financeConnectorDelete(id) {
 export async function financeConnectorEnv() {
   return envFor(await load());
 }
+
+export async function financeConnectorValues(id) {
+  return { ...((await load())[String(id)] ?? {}) };
+}

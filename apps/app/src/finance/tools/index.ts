@@ -7,6 +7,7 @@ import { cloudTools } from "./cloud-tools";
 import { payrollTools } from "./payroll-tools";
 import { bankFeedTools } from "./bank-feed-tools";
 import { taxTools } from "./tax-tools";
+import { connectorHealthTools } from "./connector-health-tools";
 import { artifactOperations, browserOperations, decisionOperations, documentOperations, sqlOperations, tableOperations } from "../operations";
 import { createFlowTools, type FlowApprovalStore, type FlowDraftStore, type FlowLedger, type FlowReplayStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "../flows";
 import type { ApprovalStoreLike } from "../approvals";
@@ -40,6 +41,7 @@ export function createFinanceToolRegistry(options: {
   for (const tool of payrollTools) registry.register(tool);
   for (const tool of bankFeedTools) registry.register(tool);
   for (const tool of taxTools) registry.register(tool);
+  for (const tool of connectorHealthTools) registry.register(tool);
   return registry;
 }
 

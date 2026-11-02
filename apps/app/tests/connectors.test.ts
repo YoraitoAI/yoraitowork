@@ -82,6 +82,17 @@ describe("payroll, bank, and tax connectors", () => {
     expect(server.state.avalaraAuth).toBe(`Basic ${btoa("aid:license")}`);
   });
 
+  test("checks connector health without writing", async () => {
+    await fake();
+    const health = await financeTools.call("finance.connector.health", { id: "gusto" }) as { ok: boolean; latencyMs: number };
+    expect(health.ok).toBe(true);
+    expect(health.latencyMs).toBeGreaterThanOrEqual(0);
+    const bank = await financeTools.call("finance.connector.health", { id: "plaid" }) as { ok: boolean };
+    expect(bank.ok).toBe(true);
+    const tax = await financeTools.call("finance.connector.health", { id: "avalara" }) as { ok: boolean };
+    expect(tax.ok).toBe(true);
+  });
+
   test("fails closed when a connector is not configured", async () => {
     await expect(financeTools.call("finance.bank.transactions", { start: "2026-09-01", end: "2026-09-30" })).rejects.toMatchObject({ code: "auth" });
   });
