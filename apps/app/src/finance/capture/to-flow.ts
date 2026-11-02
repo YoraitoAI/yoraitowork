@@ -27,6 +27,7 @@ export function captureToFlow(input: {
     ...(index > 0 ? { needs: [`step_${index}`] } : {}),
     ...(call.operation === "shell.run" ? { approval: { action: "shell.run", summary: "Run captured shell command" } } : {}),
     ...(call.operation === "computer.program" ? { approval: { action: "computer.program", summary: "Run captured computer program" } } : {}),
+    ...(call.operation === "browser.actions" && Array.isArray((call.input as { actions?: unknown[] }).actions) && (call.input as { actions: Array<{ kind?: string }> }).actions.some((action) => action.kind === "attach") ? { approval: { action: "browser.attach", summary: "Upload captured files to the browser" } } : {}),
     input: call.input as Record<string, never>,
   }));
   const flow = recordFlow({

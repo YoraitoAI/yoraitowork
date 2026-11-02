@@ -123,7 +123,7 @@ export async function captureSessionTools(input: {
   const unsupported: UnsupportedCapture[] = [];
   const warnings: string[] = [];
   const suggestions: CaptureInputSuggestion[] = [];
-  let browserGroup: { startUrl: string; actions: Array<{ kind: "click" | "fill" | "select" | "key"; target: { role?: string; name?: string; tag?: string }; value?: string; key?: string }>; source: CapturedToolCall["source"]; callId: string } | null = null;
+  let browserGroup: { startUrl: string; actions: Array<{ kind: "click" | "fill" | "select" | "key" | "check" | "scroll" | "attach"; target?: { role?: string; name?: string; tag?: string }; value?: string; key?: string; checked?: boolean; files?: string[]; x?: number; y?: number; deltaY?: number }>; source: CapturedToolCall["source"]; callId: string } | null = null;
   const browserRefs = new Map<string, Map<string, { role?: string; name?: string; tag?: string }>>();
   let computerGroup: { code: string[]; source: CapturedToolCall["source"]; callId: string } | null = null;
   const computerRefs = new Map<string, Map<string, { role?: string; name?: string }>>();
@@ -198,8 +198,10 @@ export async function captureSessionTools(input: {
               else group.code.push(`await tools.ui.fill({ target: ${JSON.stringify(target)}, text: ${JSON.stringify(typeof action.text === "string" ? action.text : "")} });`);
             } else if (type === "key" && typeof action.key === "string") {
               group.code.push(`await tools.ui.key({ key: ${JSON.stringify(action.key)}${Array.isArray(action.modifiers) && action.modifiers.length ? `, modifiers: ${JSON.stringify(action.modifiers)}` : ""} });`);
+            } else if (["click", "double_click", "triple_click", "type", "move", "scroll", "drag", "wait"].includes(type)) {
+              group.code.push(`await tools.ui.observe({ screenshot: true }); await tools.ui.act({ action: ${JSON.stringify(action)} });`);
             } else {
-              unsupported.push({ callId: part.callID, tool: part.tool, reason: `Computer action ${type || "unknown"} needs coordinates, a screenshot observation, or a script and is not replayable yet.` });
+              unsupported.push({ callId: part.callID, tool: part.tool, reason: `Computer action ${type || "unknown"} is not replayable yet.` });
             }
           }
           continue;
@@ -238,17 +240,23 @@ export async function captureSessionTools(input: {
             if (!rawAction || typeof rawAction !== "object") continue;
             const action = rawAction as Record<string, unknown>;
             const type = typeof action.type === "string" ? action.type : "";
-            if (!["click", "fill", "select", "key"].includes(type)) {
+            if (!["click", "fill", "select", "key", "set_checked", "scroll", "attach"].includes(type)) {
               unsupported.push({ callId: part.callID, tool: part.tool, reason: `Browser action type ${type || "unknown"} is not replayable.` });
               continue;
             }
             const target = typeof action.ref === "string" ? refs.get(action.ref) : undefined;
-            if (!target) { unsupported.push({ callId: part.callID, tool: part.tool, reason: `Browser action references an unknown element ${String(action.ref ?? "")}.` }); continue; }
+            if (type !== "scroll" && !target) { unsupported.push({ callId: part.callID, tool: part.tool, reason: `Browser action references an unknown element ${String(action.ref ?? "")}.` }); continue; }
             browserGroup.actions.push({
-              kind: type as "click" | "fill" | "select" | "key", target,
+              kind: type === "set_checked" ? "check" : type === "scroll" ? "scroll" : type as "click" | "fill" | "select" | "key",
+              ...(type === "scroll" ? {} : { target }),
               ...(typeof action.text === "string" ? { value: action.text } : {}),
               ...(Array.isArray(action.values) && typeof action.values[0] === "string" ? { value: action.values[0] } : {}),
               ...(typeof action.key === "string" ? { key: action.key } : {}),
+              ...(typeof action.checked === "boolean" ? { checked: action.checked } : {}),
+              ...(Array.isArray(action.files) ? { files: action.files.filter((file): file is string => typeof file === "string") } : {}),
+              ...(typeof action.x === "number" ? { x: action.x } : {}),
+              ...(typeof action.y === "number" ? { y: action.y } : {}),
+              ...(typeof action.deltaY === "number" ? { deltaY: action.deltaY } : {}),
             });
           }
           continue;

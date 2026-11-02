@@ -320,10 +320,15 @@ export const browserRunTool = defineFinanceTool({
 
 
 const actionSchema = z.object({
-  kind: z.enum(["click", "fill", "select", "key"]),
-  target: targetSchema,
+  kind: z.enum(["click", "fill", "select", "key", "check", "scroll", "attach"]),
+  target: targetSchema.optional(),
   value: z.string().optional(),
   key: z.enum(["Enter", "Tab", "Escape"]).optional(),
+  checked: z.boolean().optional(),
+  files: z.array(z.string().min(1)).min(1).max(10).optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  deltaY: z.number().optional(),
 });
 
 export const browserActionsTool = defineFinanceTool({
@@ -358,6 +363,14 @@ export const browserActionsTool = defineFinanceTool({
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
       for (const [index, action] of input.actions.entries()) {
+        if (action.kind === "scroll") {
+          await connection.send("Runtime.evaluate", { expression: `window.scrollTo(${Number(action.x ?? 0)}, ${Number(action.y ?? 0) + Number(action.deltaY ?? 0)});`, returnByValue: true }, sessionId);
+          const path = join(screenshotDir, `action-${index + 1}.png`);
+          const shot = await connection.send("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false }, sessionId);
+          await writeFile(path, Buffer.from(String(shot.data ?? ""), "base64"));
+          screenshots.push(path);
+          continue;
+        }
         const found = await connection.send("Runtime.evaluate", { expression: findExpression(action.target), returnByValue: true }, sessionId);
         const result = found.result as { value?: { ok?: boolean; count?: number; candidates?: unknown[] } } | undefined;
         if (!result?.value?.ok) throw new Error(`Browser action ${index + 1} could not find the target (${result?.value?.count ?? 0} matches).`);
@@ -365,6 +378,8 @@ export const browserActionsTool = defineFinanceTool({
           if (action.kind === "click") return domFunction("const element = globalThis.__yoraitoReplayElement; if (element instanceof HTMLElement) element.click(); return { ok: true };");
           if (action.kind === "fill") return domFunction(`const element = globalThis.__yoraitoReplayElement; const value = ${JSON.stringify(action.value ?? "")}; if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) { const setter = Object.getOwnPropertyDescriptor(element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, "value")?.set; setter?.call(element, value); element.dispatchEvent(new Event("input", { bubbles: true })); element.dispatchEvent(new Event("change", { bubbles: true })); } return { ok: true };`);
           if (action.kind === "select") return domFunction(`const element = globalThis.__yoraitoReplayElement; const value = ${JSON.stringify(action.value ?? "")}; if (element instanceof HTMLSelectElement) { element.value = value; element.dispatchEvent(new Event("input", { bubbles: true })); element.dispatchEvent(new Event("change", { bubbles: true })); } return { ok: true };`);
+          if (action.kind === "check") return domFunction(`const element = globalThis.__yoraitoReplayElement; if (element instanceof HTMLInputElement) { element.checked = ${Boolean(action.checked)}; element.dispatchEvent(new Event("input", { bubbles: true })); element.dispatchEvent(new Event("change", { bubbles: true })); } return { ok: true };`);
+          if (action.kind === "attach") return domFunction("return { ok: true };");
           return domFunction(`const element = globalThis.__yoraitoReplayElement; const key = ${JSON.stringify(action.key ?? "Enter")}; element.focus(); element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); element.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true })); return { ok: true };`);
         })();
         const executed = await connection.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId);
