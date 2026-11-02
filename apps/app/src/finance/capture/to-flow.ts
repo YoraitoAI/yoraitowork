@@ -21,6 +21,7 @@ export function captureToFlow(input: {
     id: `step_${index + 1}`,
     op: call.operation!,
     ...(index > 0 ? { needs: [`step_${index}`] } : {}),
+    ...(call.operation === "shell.run" ? { approval: { action: "shell.run", summary: "Run captured shell command" } } : {}),
     input: call.input as Record<string, never>,
   }));
   const flow = recordFlow({

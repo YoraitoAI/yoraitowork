@@ -72,6 +72,7 @@ describe("finance tool registry", () => {
       "query.sql",
       "query.sqlite",
       "report.pack",
+      "shell.run",
       "table.dedupe",
       "table.filter",
       "table.group",
@@ -82,7 +83,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(75);
+    expect(financeTools.list()).toHaveLength(76);
     expect(financeTools.mcpTools()).toHaveLength(54);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");

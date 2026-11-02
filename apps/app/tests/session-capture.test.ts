@@ -15,14 +15,14 @@ describe("session capture", () => {
         parts: [
           { id: "p1", messageID: "msg_1", type: "tool", callID: "call_1", tool: "yoraito-finance_finance_flow_draft", state: { status: "completed", input: { flow: {} }, output: "{}" } },
           { id: "p2", messageID: "msg_1", type: "tool", callID: "call_2", tool: "yoraito-finance_finance_analysis_working_capital", state: { status: "completed", input: { revenue: 1, refresh_token: "secret" }, output: { ok: true } } },
-          { id: "p3", messageID: "msg_1", type: "tool", callID: "call_3", tool: "bash", state: { status: "completed", input: { command: "echo hi" }, output: "hi" } },
+          { id: "p3", messageID: "msg_1", type: "tool", callID: "call_3", tool: "computer_run", state: { status: "completed", input: { surface: "computer", code: "return 1" }, output: "1" } },
         ],
       }],
     });
     expect(capture.calls).toHaveLength(1);
     expect(capture.calls[0]?.operation).toBe("finance.analysis.working_capital");
     expect(capture.calls[0]?.input.refresh_token).toBe("[redacted]");
-    expect(capture.unsupported.map((entry) => entry.tool)).toEqual(["yoraito-finance_finance_flow_draft", "bash"]);
+    expect(capture.unsupported.map((entry) => entry.tool)).toEqual(["yoraito-finance_finance_flow_draft", "computer_run"]);
   });
 
   test("saves a captured flow draft through the finance tool", async () => {
