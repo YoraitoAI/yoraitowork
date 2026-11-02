@@ -57,7 +57,12 @@ function nativeAdapter(tool: string, input: Record<string, unknown>): { operatio
   }
   if (tool === "browser" || tool.startsWith("browser_")) return { unsupported: "Browser task capture is not wired to a flow operation yet." };
   if (tool === "computer" || tool.startsWith("computer_")) return { unsupported: "Computer-use capture is not wired to a flow operation yet." };
-  if (tool === "bash" || tool === "shell") return { unsupported: "Shell capture is deliberately unsupported until a pinned, approved script operation exists." };
+  if (tool === "bash" || tool === "shell") {
+    const command = typeof input.command === "string" ? input.command : "";
+    if (!command) return { unsupported: "Shell call had no command." };
+    if (/authorization|bearer|password|secret|token|api[_-]?key/i.test(command)) return { unsupported: "Shell command contains a likely secret and was not captured." };
+    return { operation: "shell.run", input: { command, ...(typeof input.cwd === "string" ? { cwd: input.cwd } : {}) } };
+  }
   return { unsupported: `No capture adapter for tool ${tool}.` };
 }
 
