@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { desktopBridge } from "@/app/lib/desktop";
 import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/authoring";
 import { browserDemoToFlow } from "@/finance/flows/browser";
+import { connectorDefinitions } from "@/finance/connectors/credentials";
 
 type FlowStep = {
   id: string;
@@ -86,6 +87,13 @@ type BrowserDemo = {
 
 type BrowserTab = { id: string; origin: string };
 
+type ConnectorStatus = {
+  id: string;
+  configured: boolean;
+  values: Record<string, string | boolean>;
+  secrets: Record<string, boolean>;
+};
+
 type ApprovalSummary = {
   id: string;
   runId: string;
@@ -127,6 +135,8 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
   const [browserTabs, setBrowserTabs] = useState<BrowserTab[]>([]);
   const [browserName, setBrowserName] = useState("Browser workflow");
   const [browserBusy, setBrowserBusy] = useState("");
+  const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
+  const [connectorDrafts, setConnectorDrafts] = useState<Record<string, Record<string, string | boolean>>>({});
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -144,6 +154,8 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
         desktopBridge.financeScheduleList(),
         desktopBridge.financeLocalActor(),
       ]);
+      const connectorList = await desktopBridge.financeConnectorList() as ConnectorStatus[];
+      setConnectors(Array.isArray(connectorList) ? connectorList : []);
       setFlows(nextFlows as FlowSummary[]);
       setRuns((nextRuns as RunSummary[]).slice().sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, 30));
       setApprovals(nextApprovals as ApprovalSummary[]);
@@ -279,6 +291,25 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
       setMessage(`Recorded decision in ${tableId}`);
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const saveConnector = async (id: string) => {
+    setBusy(`connector-${id}`); setError(""); setMessage("");
+    try {
+      await desktopBridge.financeConnectorSave(id, connectorDrafts[id] ?? {});
+      setMessage(`${id} credentials saved in the operating-system credential store.`);
+      setConnectorDrafts((current) => { const next = { ...current }; delete next[id]; return next; });
+      const connectorList = await desktopBridge.financeConnectorList() as ConnectorStatus[];
+      setConnectors(Array.isArray(connectorList) ? connectorList : []);
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const deleteConnector = async (id: string) => {
+    setBusy(`connector-${id}`); setError(""); setMessage("");
+    try { await desktopBridge.financeConnectorDelete(id); setMessage(`${id} credentials removed.`); setConnectors(await desktopBridge.financeConnectorList() as ConnectorStatus[]); }
+    catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
   };
 
@@ -433,6 +464,33 @@ export function FinanceFlowsPage({ onClose, onAuthor }: { onClose?: () => void; 
             </ol>
           </div>
         ) : null}
+      </details>
+
+      <details className="rounded-lg border border-border p-4" data-finance-connectors>
+        <summary className="cursor-pointer text-sm font-medium">Connectors and credentials</summary>
+        <p className="mt-2 text-xs text-muted-foreground">Credentials are encrypted with operating-system secure storage. Secret values are never returned to this page or sent to the model.</p>
+        <div className="mt-3 space-y-3">
+          {connectorDefinitions.map((definition) => {
+            const status = connectors.find((entry) => entry.id === definition.id);
+            const draft = connectorDrafts[definition.id] ?? {};
+            return (
+              <details key={definition.id} className="rounded border border-border p-3" data-connector={definition.id}>
+                <summary className="cursor-pointer text-sm"><span className="font-medium">{definition.label}</span><span className="ml-2 text-xs text-muted-foreground">{status?.configured ? "configured" : "not configured"}</span></summary>
+                <p className="mt-1 text-xs text-muted-foreground">{definition.description}</p>
+                <div className="mt-2 grid gap-2 md:grid-cols-2">
+                  {definition.fields.map((field) => {
+                    const saved = status?.values[field.key];
+                    const secretSaved = status?.secrets[field.key];
+                    if (field.kind === "boolean") return <label key={field.key} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(draft[field.key] ?? saved)} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.checked } }))} />{field.label}</label>;
+                    if (field.kind === "select") return <label key={field.key} className="space-y-1 text-xs"><span className="text-muted-foreground">{field.label}</span><select className="h-8 w-full rounded border border-border bg-background px-2 text-xs" value={String(draft[field.key] ?? saved ?? field.options?.[0] ?? "")} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.value } }))}>{field.options?.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>;
+                    return <label key={field.key} className="space-y-1 text-xs"><span className="text-muted-foreground">{field.label}</span><input className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]" type={field.kind === "secret" ? "password" : "text"} value={String(draft[field.key] ?? (field.kind === "secret" ? "" : saved ?? ""))} placeholder={field.kind === "secret" && secretSaved ? "Saved; enter to replace" : field.placeholder ?? ""} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.value } }))} /></label>;
+                  })}
+                </div>
+                <div className="mt-2 flex items-center gap-2"><Button size="sm" disabled={Boolean(busy)} onClick={() => void saveConnector(definition.id)}>Save</Button>{status?.configured ? <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => void deleteConnector(definition.id)}>Remove</Button> : null}</div>
+              </details>
+            );
+          })}
+        </div>
       </details>
 
       <section className="space-y-3">

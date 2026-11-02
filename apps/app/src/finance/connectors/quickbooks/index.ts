@@ -2,6 +2,7 @@ export {
   QuickBooksError,
   createQuickBooksClient,
   quickBooksConfigFromEnv,
+  quickBooksConnectionFromEnv,
   type QuickBooksClient,
   type QuickBooksConfig,
   type QuickBooksConnection,

@@ -451,6 +451,9 @@ export type DesktopCommandMap = {
   financeFlowResume: { args: [runId: string, approvalId: string]; result: unknown };
   financeLocalActor: { args: []; result: { username: string } };
   financeBrowserDemo: { args: [command: Record<string, unknown>]; result: unknown };
+  financeConnectorList: { args: []; result: unknown[] };
+  financeConnectorSave: { args: [id: string, config: Record<string, unknown>]; result: unknown };
+  financeConnectorDelete: { args: [id: string]; result: unknown };
 
   workspaceBootstrap: { args: []; result: WorkspaceList };
   workspaceSetSelected: { args: [workspaceId: string]; result: WorkspaceList };
