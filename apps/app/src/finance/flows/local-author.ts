@@ -19,6 +19,7 @@ const OPERATIONS = `Available operations:
 - workbook.template {templatePath, path, cells:[{sheet, cell, value?, formula?, source?}]}
 - check.equals {label, actual, expected, tolerance?}
 - artifact.write {path, content, encoding?}
+- report.pack {path, title, items, cells, lineage?, evidence?}
 Use only these operations. A flow is data; do not invent client-specific operation names.`;
 
 const SYSTEM = `You draft Yoraito finance flows. Return ONLY one JSON object, no markdown.

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listZipEntries } from "@openwork/workbook";
+import { listZipEntries, readZipTextEntry, zipEntryMap } from "@openwork/workbook";
 import { reportPackTool } from "../src/finance/operations/report";
 
 describe("report.pack", () => {
@@ -17,6 +17,7 @@ describe("report.pack", () => {
         items: [{ name: "workbook.xlsx", path: source, mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }],
         cells: [{ sheet: "Summary", cell: "B2", value: 125, source: "steps.total", valueHash: "a".repeat(64) }],
         evidence: { runId: "run_1" },
+        lineage: [{ stepId: "query", snapshotId: "sep", queryHash: "b".repeat(64), rowLineage: { granularity: "row" } }],
       }) as { entries: string[]; sha256: string };
       expect(result.sha256).toHaveLength(64);
       expect(result.entries).toContain("items/workbook.xlsx");
@@ -24,6 +25,10 @@ describe("report.pack", () => {
       const entries = await listZipEntries(readFileSync(path));
       expect(entries.map((entry) => entry.name)).toContain("report.json");
       expect(entries.map((entry) => entry.name)).toContain("items/workbook.xlsx");
+      expect(entries.map((entry) => entry.name)).toContain("lineage.json");
+      const bytes = new Uint8Array(readFileSync(path));
+      const report = JSON.parse(await readZipTextEntry(bytes, zipEntryMap(entries), "report.json") ?? "{}") as { lineage: Array<{ snapshotId: string }> };
+      expect(report.lineage[0]?.snapshotId).toBe("sep");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
