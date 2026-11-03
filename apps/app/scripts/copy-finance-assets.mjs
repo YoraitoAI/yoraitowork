@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,3 +33,13 @@ try {
     } catch { /* not present on this host */ }
   }
 } catch { /* DuckDB not installed */ }
+
+try {
+  const duckdbRoot = join(appRoot, "dist-finance-mcp", "node_modules", "@duckdb");
+  const runtimeRoot = join(appRoot, "dist-finance-mcp", "duckdb-runtime", "node_modules", "@duckdb");
+  rmSync(join(appRoot, "dist-finance-mcp", "duckdb-runtime"), { recursive: true, force: true });
+  cpSync(duckdbRoot, runtimeRoot, { recursive: true, dereference: true });
+  console.log(`copied ${duckdbRoot} -> ${runtimeRoot}`);
+} catch (error) {
+  console.warn("DuckDB runtime copy skipped", error?.message ?? error);
+}

@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { runFlow, type FlowDefinition } from "../src/finance/flows";
 import { createFinanceToolRegistry } from "../src/finance/tools";
+import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
+import { dataParquetTool } from "../src/finance/operations/data-parquet";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 const root = join(import.meta.dir, "..", "test-support", "reference-client");
 
@@ -25,5 +29,36 @@ describe("reference client", () => {
     expect(september.manifest?.outputs.total).toMatchObject({ rows: [{ revenue: 300 }] });
     expect(october.manifest?.outputs.total).toMatchObject({ rows: [{ revenue: 450 }] });
     expect(september.manifest?.flowHash).toBe(october.manifest?.flowHash);
+  });
+
+  test("runs the same flow against September and October Parquet snapshots", async () => {
+    const saved = process.env.YORAITO_DATA_DIR;
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-reference-lake-"));
+    process.env.YORAITO_DATA_DIR = join(dir, "data");
+    try {
+      const snapshot = async (id: string, file: string) => {
+        await dataSnapshotTool.run({ snapshotId: id, entity: "Reference", period: id, sourceFiles: [{ path: join(root, file) }] });
+        await dataParquetTool.run({ snapshotId: id, file: `01-${file}`, table: "orders" });
+      };
+      await snapshot("sep", "orders-2026-09.csv");
+      await snapshot("oct", "orders-2026-10.csv");
+      const registry = createFinanceToolRegistry();
+      const flow: FlowDefinition = {
+        schemaVersion: 1, id: "reference-duckdb", name: "Reference DuckDB", version: 1, createdAt: "2026-11-02T00:00:00.000Z",
+        inputSlots: [{ name: "snapshotId", label: "Snapshot", required: true }],
+        steps: [{ id: "query", op: "query.duckdb", input: { snapshotId: "{{inputs.snapshotId}}", sql: "select sum(\"Subtotal\") as revenue from (select distinct \"Order ID\", \"Subtotal\" from orders)" } }],
+      };
+      const september = await runFlow(flow, { snapshotId: "sep" }, { tools: registry, randomId: () => "lake-sep" });
+      const october = await runFlow(flow, { snapshotId: "oct" }, { tools: registry, randomId: () => "lake-oct" });
+      const sepResult = (september.manifest?.steps[0]?.output as { rows?: unknown }) ?? {};
+      const octResult = (october.manifest?.steps[0]?.output as { rows?: unknown }) ?? {};
+      expect(september.status, september.error).toBe("ok");
+      expect(sepResult).toMatchObject({ rows: [{ revenue: 300 }] });
+      expect(octResult).toMatchObject({ rows: [{ revenue: 450 }] });
+      expect(september.manifest?.flowHash).toBe(october.manifest?.flowHash);
+    } finally {
+      if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
