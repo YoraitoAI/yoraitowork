@@ -52,6 +52,7 @@ export function createClientRegistry(root) {
       YORAITO_DRAFT_DIR: path.join(base, "drafts"),
       YORAITO_DECISION_DIR: path.join(base, "decisions"),
       YORAITO_SCHEDULE_DIR: path.join(base, "schedules"),
+      YORAITO_DATA_DIR: path.join(base, "data"),
       YORAITO_CONNECTOR_FILE: path.join(base, "connectors.enc"),
       YORAITO_BROWSER_DEMO_FILE: path.join(base, "browser-demonstration.json"),
     };

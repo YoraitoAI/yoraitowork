@@ -11,6 +11,9 @@ describe("finance tool registry", () => {
       "browser.run",
       "check.equals",
       "computer.program",
+      "data.inspect",
+      "data.parquet",
+      "data.snapshot",
       "decision.apply",
       "decision.get",
       "decision.list",
@@ -71,6 +74,7 @@ describe("finance tool registry", () => {
       "finance.quickbooks.profit_loss",
       "finance.quickbooks.transactions",
       "human.step",
+      "query.duckdb",
       "query.sql",
       "report.pack",
       "shell.run",
@@ -84,7 +88,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(77);
+    expect(financeTools.list()).toHaveLength(81);
     expect(financeTools.mcpTools()).toHaveLength(54);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
