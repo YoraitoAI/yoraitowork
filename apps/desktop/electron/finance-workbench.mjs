@@ -115,6 +115,18 @@ export function financeFlowEvidence(runId) {
   return call("finance_flow_evidence", { runId });
 }
 
+export async function financeDataSnapshotList() {
+  const result = await call("finance_operation_run", { op: "data.snapshots", input: {} });
+  return result?.output ?? { snapshots: [] };
+}
+
+export async function financeDataSnapshotInspect(snapshotId) {
+  const id = String(snapshotId ?? "").trim();
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid snapshot id.");
+  const result = await call("finance_operation_run", { op: "data.inspect", input: { snapshotId: id } });
+  return result?.output ?? null;
+}
+
 export function financeFlowApprovals(runId) {
   return call("finance_flow_approvals", runId ? { runId } : {});
 }

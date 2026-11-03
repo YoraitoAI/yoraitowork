@@ -127,6 +127,40 @@ describe("finance flows page", () => {
     }
   });
 
+  test("lists snapshots and inspects manifest and Parquet tables", async () => {
+    const calls: string[] = [];
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string, ...args: unknown[]) => {
+        calls.push(`${command}:${args.join(",")}`);
+        if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowRuns", "financeFlowApprovals", "financeConnectorList"].includes(command)) return [];
+        if (command === "financeFlowList") return [];
+        if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
+        if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
+        if (command === "financeDataSnapshotList") return { snapshots: [{ snapshotId: "sep", entity: "Reference", period: "2026-09", createdAt: "2026-11-03T00:00:00.000Z", files: 1, parquetTables: 1 }] };
+        if (command === "financeDataSnapshotInspect") return { snapshotId: "sep", manifest: { files: [{ name: "01-orders.csv", sourceHash: "a".repeat(64), bytes: 32 }] }, parquet: [{ table: "orders", file: "orders.parquet", bytes: 128 }] };
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => { root.render(<FinanceFlowsPage />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(container.textContent).toContain("Snapshots");
+      expect(container.textContent).toContain("sep");
+      const inspect = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Inspect"));
+      expect(inspect).toBeTruthy();
+      await act(async () => { inspect?.dispatchEvent(new MouseEvent("click", { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(container.querySelector("[data-snapshot-detail]")?.textContent).toContain("orders.parquet");
+      expect(container.querySelector("[data-snapshot-detail]")?.textContent).toContain("01-orders.csv");
+      expect(calls.some((call) => call.startsWith("financeDataSnapshotInspect:sep"))).toBe(true);
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+
   test("captures a session into a flow draft review", async () => {
     const calls: string[] = [];
     (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {

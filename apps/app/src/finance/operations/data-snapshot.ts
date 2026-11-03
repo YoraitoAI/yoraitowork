@@ -68,17 +68,66 @@ export const dataSnapshotTool = defineFinanceTool({
 export const dataInspectTool = defineFinanceTool({
   name: "data.inspect",
   title: "Inspect a data snapshot",
-  description: "Read a snapshot manifest and list its immutable source files and hashes.",
+  description: "Read a snapshot manifest and list its immutable source files, hashes, and Parquet tables.",
   category: "data",
   sideEffect: "read",
   inputSchema: z.object({ snapshotId: z.string().min(1) }),
-  outputSchema: z.object({ snapshotId: z.string(), manifest: z.record(z.string(), z.unknown()) }),
+  outputSchema: z.object({
+    snapshotId: z.string(), manifest: z.record(z.string(), z.unknown()),
+    parquet: z.array(z.object({ table: z.string(), file: z.string(), bytes: z.number().int().nonnegative() })),
+  }),
   async run(input) {
-    const { readFile } = await import("node:fs/promises");
+    const { readFile, readdir, stat } = await import("node:fs/promises");
     const { join } = await import("node:path");
-    const manifest = JSON.parse(await readFile(join(dataRoot(), "snapshots", input.snapshotId, "manifest.json"), "utf8")) as Record<string, unknown>;
-    return { snapshotId: input.snapshotId, manifest };
+    const dir = join(dataRoot(), "snapshots", input.snapshotId);
+    const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8")) as Record<string, unknown>;
+    let parquet: Array<{ table: string; file: string; bytes: number }> = [];
+    try {
+      const files = (await readdir(join(dir, "parquet"))).filter((file) => file.endsWith(".parquet"));
+      parquet = await Promise.all(files.map(async (file) => ({
+        table: file.slice(0, -".parquet".length), file, bytes: (await stat(join(dir, "parquet", file))).size,
+      })));
+    } catch { parquet = []; }
+    return { snapshotId: input.snapshotId, manifest, parquet };
   },
 });
 
-export const dataSnapshotOperations: FinanceTool[] = [dataSnapshotTool, dataInspectTool];
+export const dataSnapshotListTool = defineFinanceTool({
+  name: "data.snapshots",
+  title: "List data snapshots",
+  description: "List immutable client snapshots with entity, period, source file count, and Parquet table count.",
+  category: "data",
+  sideEffect: "read",
+  inputSchema: z.object({}),
+  outputSchema: z.object({ snapshots: z.array(z.object({
+    snapshotId: z.string(), entity: z.string().nullable(), period: z.string().nullable(), createdAt: z.string(),
+    files: z.number().int().nonnegative(), parquetTables: z.number().int().nonnegative(),
+  })) }),
+  async run() {
+    const { readFile, readdir } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    let ids: string[] = [];
+    try { ids = (await readdir(join(dataRoot(), "snapshots"))).filter((id) => !id.startsWith(".")); } catch { ids = []; }
+    const snapshots = await Promise.all(ids.map(async (snapshotId) => {
+      const dir = join(dataRoot(), "snapshots", snapshotId);
+      try {
+        const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8")) as {
+          entity?: unknown; period?: unknown; createdAt?: unknown; files?: unknown;
+        };
+        let parquetTables = 0;
+        try { parquetTables = (await readdir(join(dir, "parquet"))).filter((file) => file.endsWith(".parquet")).length; } catch { parquetTables = 0; }
+        return {
+          snapshotId,
+          entity: typeof manifest.entity === "string" ? manifest.entity : null,
+          period: typeof manifest.period === "string" ? manifest.period : null,
+          createdAt: typeof manifest.createdAt === "string" ? manifest.createdAt : "",
+          files: Array.isArray(manifest.files) ? manifest.files.length : 0,
+          parquetTables,
+        };
+      } catch { return null; }
+    }));
+    return { snapshots: snapshots.filter((snapshot): snapshot is NonNullable<typeof snapshot> => snapshot !== null).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
+  },
+});
+
+export const dataSnapshotOperations: FinanceTool[] = [dataSnapshotTool, dataInspectTool, dataSnapshotListTool];
