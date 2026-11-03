@@ -13,6 +13,7 @@ const OPERATIONS = `Available operations:
 - data.snapshot {sourceFiles:[{path,label?}], entity?, period?, snapshotId?} -> immutable snapshot
 - data.parquet {snapshotId, file, table} -> Parquet table
 - query.duckdb {snapshotId, sql} -> rows with lineage
+- data.records {tables:[{table,records,filename?}], entity?, period?} -> snapshot + Parquet
 - data.inspect {snapshotId} -> manifest
 - data.contract {snapshotId, table, columns:[{name,type?}], allowExtraColumns?} -> schema gate
 - workbook.write {path, sheets:[{name, header?, rows}]} 
