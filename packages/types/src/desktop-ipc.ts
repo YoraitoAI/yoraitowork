@@ -445,6 +445,8 @@ export type DesktopCommandMap = {
   financeFlowCapture: { args: [input: { sessionId: string; messages: unknown[]; id: string; name: string; inputSlots?: unknown[]; bindings?: unknown[] }]; result: unknown };
   financeFlowFreeze: { args: [flow: unknown]; result: unknown };
   financeFlowEvidence: { args: [runId: string]; result: unknown };
+  financeDataSnapshotList: { args: []; result: unknown };
+  financeDataSnapshotInspect: { args: [snapshotId: string]; result: unknown };
   financeFlowRunStored: { args: [id: string, inputs?: Record<string, unknown>]; result: unknown };
   financeFlowRevealArtifact: { args: [path: string]; result: unknown };
   financeFlowRuns: { args: [flowId?: string]; result: unknown[] };

@@ -15,6 +15,7 @@ describe("finance tool registry", () => {
       "data.inspect",
       "data.parquet",
       "data.snapshot",
+      "data.snapshots",
       "decision.apply",
       "decision.get",
       "decision.list",
@@ -89,7 +90,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(82);
+    expect(financeTools.list()).toHaveLength(83);
     expect(financeTools.mcpTools()).toHaveLength(54);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");

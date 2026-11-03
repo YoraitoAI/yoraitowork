@@ -90,6 +90,21 @@ type BrowserTab = { id: string; origin: string };
 type ClientSummary = { id: string; name: string; baseCurrency: string; active?: boolean };
 type ClientList = { activeId: string; clients: ClientSummary[] };
 
+type SnapshotSummary = {
+  snapshotId: string;
+  entity: string | null;
+  period: string | null;
+  createdAt: string;
+  files: number;
+  parquetTables: number;
+};
+
+type SnapshotDetail = {
+  snapshotId: string;
+  manifest: { files?: Array<{ name: string; sourceHash: string; bytes: number }> };
+  parquet: Array<{ table: string; file: string; bytes: number }>;
+};
+
 type ConnectorStatus = {
   id: string;
   configured: boolean;
@@ -155,6 +170,9 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   const [browserName, setBrowserName] = useState("Browser workflow");
   const [browserBusy, setBrowserBusy] = useState("");
   const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
+  const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
+  const [selectedSnapshot, setSelectedSnapshot] = useState<SnapshotDetail | null>(null);
+  const [snapshotBusy, setSnapshotBusy] = useState("");
   const [connectorDrafts, setConnectorDrafts] = useState<Record<string, Record<string, string | boolean>>>({});
   const [connectorHealth, setConnectorHealth] = useState<Record<string, { ok: boolean; latencyMs: number; error?: string; code?: string }>>({});
   const [busy, setBusy] = useState("");
@@ -165,7 +183,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     if (!window.__OPENWORK_ELECTRON__) return;
     setError("");
     try {
-      const [nextFlows, nextDrafts, nextRuns, nextApprovals, nextDecisions, nextSchedules, identity] = await Promise.all([
+      const [nextFlows, nextDrafts, nextRuns, nextApprovals, nextDecisions, nextSchedules, identity, snapshotList] = await Promise.all([
         desktopBridge.financeFlowList(),
         desktopBridge.financeFlowDrafts(),
         desktopBridge.financeFlowRuns(),
@@ -173,6 +191,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         desktopBridge.financeDecisionList(),
         desktopBridge.financeScheduleList(),
         desktopBridge.financeLocalActor(),
+        desktopBridge.financeDataSnapshotList(),
       ]);
       const connectorList = await desktopBridge.financeConnectorList() as ConnectorStatus[];
       setConnectors(Array.isArray(connectorList) ? connectorList : []);
@@ -184,6 +203,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       setApprovals(nextApprovals as ApprovalSummary[]);
       setDecisions(nextDecisions as DecisionTable[]);
       setSchedules(nextSchedules as ScheduleSummary[]);
+      setSnapshots(Array.isArray((snapshotList as { snapshots?: SnapshotSummary[] })?.snapshots) ? (snapshotList as { snapshots: SnapshotSummary[] }).snapshots : []);
       const drafts = nextDrafts as FlowSummary[];
       if (drafts[0]) setDraftText((current) => current || JSON.stringify(drafts[0], null, 2));
       const identityValue = identity as { username: string; roles?: string[] };
@@ -324,6 +344,13 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
+  };
+
+  const inspectSnapshot = async (snapshotId: string) => {
+    setSnapshotBusy(snapshotId); setError("");
+    try { setSelectedSnapshot(await desktopBridge.financeDataSnapshotInspect(snapshotId) as SnapshotDetail); }
+    catch (nextError) { setError(errorText(nextError)); }
+    finally { setSnapshotBusy(""); }
   };
 
   const openRun = async (run: RunSummary) => {
@@ -661,6 +688,22 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           })}
         </div>
       </details>
+
+      <section className="space-y-3" data-flow-snapshots>
+        <h2 className="text-sm font-medium">Snapshots</h2>
+        {snapshots.length === 0 ? <p className="text-sm text-muted-foreground">No immutable snapshots yet. Snapshot a source file before querying it.</p> : snapshots.map((snapshot) => (
+          <div key={snapshot.snapshotId} className="rounded-lg border border-border p-3" data-snapshot={snapshot.snapshotId}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div><div className="font-mono text-xs">{snapshot.snapshotId}</div><div className="text-xs text-muted-foreground">{snapshot.entity ?? "No entity"}{snapshot.period ? ` · ${snapshot.period}` : ""} · {snapshot.files} source files · {snapshot.parquetTables} Parquet tables</div></div>
+              <Button size="sm" variant="outline" disabled={snapshotBusy === snapshot.snapshotId} onClick={() => void inspectSnapshot(snapshot.snapshotId)}>Inspect</Button>
+            </div>
+            {selectedSnapshot?.snapshotId === snapshot.snapshotId ? <div className="mt-2 space-y-2 rounded border border-border bg-muted/40 p-2 text-[11px]" data-snapshot-detail>
+              <div className="space-y-1">{(selectedSnapshot.manifest.files ?? []).map((file) => <div key={file.name} className="flex flex-wrap justify-between gap-2 font-mono"><span>{file.name}</span><span className="text-muted-foreground">{file.bytes} bytes · {file.sourceHash.slice(0, 16)}…</span></div>)}</div>
+              {selectedSnapshot.parquet.length === 0 ? <p className="text-muted-foreground">No Parquet tables yet.</p> : <div className="flex flex-wrap gap-2">{selectedSnapshot.parquet.map((table) => <span key={table.table} className="rounded bg-background px-2 py-1 font-mono">{table.table} · {table.file} · {table.bytes} bytes</span>)}</div>}
+            </div> : null}
+          </div>
+        ))}
+      </section>
 
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Waiting for approval</h2>
