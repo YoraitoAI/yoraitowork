@@ -342,7 +342,7 @@ describe("flow evidence zip", () => {
       expect(exported.sha256).toHaveLength(64);
       expect(exported.events).toBeGreaterThan(0);
       const entries = await listZipEntries(readFileSync(path));
-      expect(entries.map((entry) => entry.name).sort()).toEqual(["approvals.json", "ledger.jsonl", "manifest.json", "verification.json"]);
+      expect(entries.map((entry) => entry.name).sort()).toEqual(["approvals.json", "ledger.jsonl", "lineage.json", "manifest.json", "verification.json"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

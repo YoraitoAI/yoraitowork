@@ -30,21 +30,26 @@ async function readPack(path) {
     const entries = listZipEntries(bytes);
     const map = zipEntryMap(entries);
     const manifest = JSON.parse(await readZipTextEntry(bytes, map, "manifest.json") ?? "null");
+    const lineage = JSON.parse(await readZipTextEntry(bytes, map, "lineage.json") ?? "[]");
     const ledger = (await readZipTextEntry(bytes, map, "ledger.jsonl") ?? "").split("\n").filter(Boolean).map((line) => JSON.parse(line));
     const verification = JSON.parse(await readZipTextEntry(bytes, map, "verification.json") ?? "null");
-    return { manifest, ledger, verification };
+    return { manifest, lineage, ledger, verification };
   }
   const pack = JSON.parse(new TextDecoder().decode(bytes));
-  return { manifest: pack.run, ledger: pack.ledger ?? [], verification: pack.verification };
+  return { manifest: pack.run, lineage: pack.lineage ?? pack.run?.dataEvidence ?? [], ledger: pack.ledger ?? [], verification: pack.verification };
 }
 
 export async function verifyEvidenceFile(path) {
   const pack = await readPack(path);
   const chain = verifyLedger(pack.ledger);
+  const { runHash, ...manifestBody } = pack.manifest ?? {};
+  const manifestHashOk = typeof runHash === "string" && sha256(manifestBody) === runHash;
   return {
-    ok: Boolean(pack.manifest?.runId) && Boolean(pack.verification?.ok) && chain.ok,
+    ok: Boolean(pack.manifest?.runId) && Boolean(pack.verification?.ok) && chain.ok && manifestHashOk,
     runId: pack.manifest?.runId ?? null,
     recordedVerification: pack.verification?.ok ?? null,
+    manifestHashOk,
+    lineageEntries: Array.isArray(pack.lineage) ? pack.lineage.length : 0,
     chain,
   };
 }

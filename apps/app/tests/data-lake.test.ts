@@ -7,6 +7,7 @@ import { dataParquetTool } from "../src/finance/operations/data-parquet";
 import { queryDuckdbTool } from "../src/finance/operations/duckdb-query";
 import { dataContractTool } from "../src/finance/operations/data-contract";
 import { dataInspectTool, dataSnapshotListTool } from "../src/finance/operations/data-snapshot";
+import { dataIngestTool } from "../src/finance/operations/data-ingest";
 
 const saved = process.env.YORAITO_DATA_DIR;
 afterEach(() => { if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved; });
@@ -56,6 +57,11 @@ describe("local Parquet/DuckDB data lake", () => {
       expect(inspected.parquet).toEqual([{ table: "orders", file: "orders.parquet", bytes: expect.any(Number) }]);
       const snapshots = await dataSnapshotListTool.run({}) as { snapshots: Array<{ snapshotId: string; files: number; parquetTables: number }> };
       expect(snapshots.snapshots).toContainEqual({ snapshotId: "sep", entity: "Reference", period: "2026-09", createdAt: expect.any(String), files: 1, parquetTables: 1 });
+      const second = join(dir, "payroll.csv");
+      writeFileSync(second, "employee,amount\nA,50\nB,60\n");
+      const ingest = await dataIngestTool.run({ snapshotId: "batched", entity: "Reference", period: "2026-09", sources: [{ path: source, table: "orders" }, { path: second, table: "payroll" }] }) as { snapshotId: string; parquet: Array<{ table: string; rows: number }> };
+      expect(ingest.snapshotId).toBe("batched");
+      expect(ingest.parquet).toMatchObject([{ table: "orders", rows: 2 }, { table: "payroll", rows: 2 }]);
       await expect(dataContractTool.run({ snapshotId: "sep", table: "orders", columns: [{ name: "id" }, { name: "missing" }] })).rejects.toThrow("Schema contract failed");
       await expect(dataContractTool.run({ snapshotId: "sep", table: "orders", columns: [{ name: "id", type: "VARCHAR" }] })).rejects.toThrow("Schema contract failed");
     } finally { rmSync(dir, { recursive: true, force: true }); }
