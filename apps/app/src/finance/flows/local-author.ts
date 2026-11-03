@@ -3,7 +3,7 @@ import { validateFlowDefinition } from "./runner";
 import { flowDefinitionSchema, type FlowDefinition } from "./schema";
 
 const OPERATIONS = `Available operations:
-- table.read {content, headerRow?} -> table
+- table.read {content, headerRow?} -> table {headers, rows}
 - table.map {table, mapping: {sourceColumn: semanticName}}
 - table.filter {table, column, equals?}
 - table.dedupe {table, key}
@@ -14,12 +14,13 @@ const OPERATIONS = `Available operations:
 - data.parquet {snapshotId, file, table} -> Parquet table
 - query.duckdb {snapshotId, sql} -> rows with lineage
 - data.records {tables:[{table,records,filename?}], entity?, period?} -> snapshot + Parquet
+- document.extract {path, format?: "text"|"pdf", maxChars?} -> {text, chars, sha256}
 - data.inspect {snapshotId} -> manifest
 - data.contract {snapshotId, table, columns:[{name,type?}], allowExtraColumns?} -> schema gate
-- workbook.write {path, sheets:[{name, header?, rows}]} 
+- workbook.write {path, sheets:[{name, header?: boolean, rows}]}
 - workbook.template {templatePath, path, cells:[{sheet, cell, value?, formula?, source?}]}
 - check.equals {label, actual, expected, tolerance?}
-- artifact.write {path, content, encoding?}
+- artifact.write {path, content, encoding?: "utf8"|"base64"}
 - report.pack {path, title, items, cells, lineage?, evidence?}
 Use only these operations. A flow is data; do not invent client-specific operation names.`;
 
@@ -28,12 +29,16 @@ Schema: {"schemaVersion":1,"id":"slug","name":"name","version":1,"createdAt":"IS
 ${OPERATIONS}
 Rules:
 - Inputs are referenced as {{inputs.name}}.
+- Every input slot must be used by at least one step.
 - Prior step values are referenced as {{steps.id}} or {{steps.id.field}}.
+Example document flow: {"schemaVersion":1,"id":"doc","name":"Doc","version":1,"createdAt":"2026-01-01T00:00:00.000Z","inputSlots":[{"name":"documentPath","label":"Document","required":true},{"name":"outputPath","label":"Output","required":true}],"steps":[{"id":"extract","op":"document.extract","input":{"path":"{{inputs.documentPath}}"}},{"id":"write","op":"artifact.write","needs":["extract"],"input":{"path":"{{inputs.outputPath}}","content":"{{steps.extract.text}}"}}],"outputs":[{"name":"output","from":"steps.write"}]}
 - "needs" contains only earlier step ids, never input names.
 - Browser downloads appear as downloads; pass them directly to data.ingest.
 - Prefer data.ingest -> data.contract -> query.duckdb for downloaded files and exports.
 - Use table.read only for pasted table content, not live files.
 - Use deterministic operations only; never put literal calculated numbers in workbook rows.
+- Use only the exact enum values shown above; omit optional format for plain text.
+- Refer to exact output fields: document.extract text is steps.<id>.text, not .content.
 - Every workbook output must trace to a prior step or input.
 - Keep flows small: 2-6 steps.`;
 
@@ -53,6 +58,7 @@ export async function draftFlowWithLocalModel(
       content: `Draft a flow for this finance task. Available inputs: ${(input.inputs ?? []).join(", ") || "infer them"}.\n\nTask: ${input.description}`,
     },
   ], fetchImpl);
+  if (process.env.YORAITO_DEBUG_LOCAL_AUTHOR === "1") console.error(reply.content.slice(0, 8_000));
   const match = /\{[\s\S]*\}/.exec(reply.content);
   if (!match) throw new Error("The local model did not return JSON.");
   let value: unknown;

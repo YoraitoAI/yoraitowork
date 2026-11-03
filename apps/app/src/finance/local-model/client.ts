@@ -7,8 +7,10 @@ export type LocalModelConfig = {
   thinking?: "auto" | "off" | "on";
   /** Escape hatch for provider-specific body fields (for example chat_template_kwargs). */
   extraBody?: Record<string, unknown>;
-  /** Maximum completion tokens; defaults to 400. */
+  /** Maximum completion tokens; defaults to 400 and is capped at 4096. */
   maxTokens?: number;
+  /** Maximum total prompt characters before the request is refused. */
+  maxPromptChars?: number;
 };
 
 export type LocalModelFailure =
@@ -17,7 +19,8 @@ export type LocalModelFailure =
   | "unauthorized"
   | "model_missing"
   | "server_error"
-  | "bad_response";
+  | "bad_response"
+  | "too_large";
 
 export class LocalModelError extends Error {
   readonly code: LocalModelFailure;
@@ -131,6 +134,12 @@ export async function chatLocalModel(
   messages: LocalModelMessage[],
   fetchImpl: FetchLike = fetch,
 ): Promise<LocalModelReply> {
+  const promptChars = messages.reduce((total, message) => total + message.content.length, 0);
+  const maxPromptChars = config.maxPromptChars ?? 24_000;
+  if (promptChars > maxPromptChars) {
+    throw new LocalModelError("too_large", `Local model prompt is ${promptChars} characters; the limit is ${maxPromptChars}.`);
+  }
+  const maxTokens = Math.min(Math.max(1, config.maxTokens ?? 400), 4_096);
   const thinkingOff =
     config.thinking === "off" ||
     ((config.thinking ?? "auto") === "auto" && /qwen3/i.test(config.model));
@@ -144,7 +153,7 @@ export async function chatLocalModel(
         messages,
         temperature: 0,
         stream: false,
-        max_tokens: config.maxTokens ?? 400,
+        max_tokens: maxTokens,
         ...(thinkingOff ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         ...(config.extraBody ?? {}),
       }),

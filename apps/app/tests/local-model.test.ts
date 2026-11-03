@@ -100,6 +100,15 @@ describe("chatLocalModel", () => {
     await expect(promise).rejects.toMatchObject({ code: "bad_response" });
   });
 
+  test("refuses an oversized prompt before sending it", async () => {
+    const server = await fake("ok");
+    const promise = chatLocalModel(
+      { baseUrl: server.url, model: "yoraito-essential-v1", maxPromptChars: 10 },
+      [{ role: "user", content: "this prompt is longer than ten characters" }],
+    );
+    await expect(promise).rejects.toMatchObject({ code: "too_large" });
+  });
+
   test("throws a typed timeout when the model is too slow", async () => {
     const server = await fake("slow");
     const promise = chatLocalModel(
