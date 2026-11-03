@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserActionsTool, browserRunTool } from "../src/finance/operations/browser";
+import { dataIngestTool } from "../src/finance/operations/data-ingest";
+import { queryDuckdbTool } from "../src/finance/operations/duckdb-query";
 
 describe("browser demonstration replay", () => {
   test("navigates, fills, clicks, extracts, and writes screenshots", async () => {
@@ -32,6 +34,42 @@ describe("browser demonstration replay", () => {
       expect(result.screenshots).toHaveLength(4);
       expect(statSync(result.screenshots[0]!).size).toBeGreaterThan(0);
     } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("downloads a file and ingests it into the data lake", async () => {
+    const server = createServer((req, res) => {
+      if (req.url === "/orders.csv") {
+        res.writeHead(200, { "content-type": "text/csv", "content-disposition": "attachment; filename=orders.csv" });
+        res.end("id,amount\n1,100\n2,200\n");
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(`<!doctype html><a href="/orders.csv" download>Download orders</a>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-browser-download-"));
+    const saved = process.env.YORAITO_DATA_DIR;
+    process.env.YORAITO_DATA_DIR = join(dir, "data");
+    try {
+      const downloaded = await browserActionsTool.run({
+        startUrl: `http://127.0.0.1:${address.port}`,
+        screenshotDir: join(dir, "shots"),
+        actions: [{ kind: "click", target: { role: "link", name: "Download orders" } }],
+      }) as { downloads: Array<{ path: string; filename: string }> };
+      expect(downloaded.downloads).toHaveLength(1);
+      expect(downloaded.downloads[0]?.filename).toBe("orders.csv");
+      expect(readFileSync(downloaded.downloads[0]!.path, "utf8")).toContain("2,200");
+      const ingest = await dataIngestTool.run({ snapshotId: "browser", sources: downloaded.downloads }) as { parquet: Array<{ table: string; rows: number }> };
+      expect(ingest.parquet).toMatchObject([{ table: "orders", rows: 2 }]);
+      const query = await queryDuckdbTool.run({ snapshotId: "browser", sql: "select sum(amount) as total from orders" }) as { rows: Array<{ total: number }> };
+      expect(query.rows[0]?.total).toBe(300);
+    } finally {
+      if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved;
       server.close();
       rmSync(dir, { recursive: true, force: true });
     }

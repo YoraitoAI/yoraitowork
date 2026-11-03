@@ -9,7 +9,7 @@ const OPERATIONS = `Available operations:
 - table.dedupe {table, key}
 - table.group {table, by: [column], aggregates: [{column, op:"sum"|"count"|"avg", as}]}
 - table.to_rows {table} -> rows array
-- data.ingest {sources:[{path,table,label?}], entity?, period?, snapshotId?} -> snapshot + Parquet
+- data.ingest {sources:[{path,table?,label?}], entity?, period?, snapshotId?} -> snapshot + Parquet
 - data.snapshot {sourceFiles:[{path,label?}], entity?, period?, snapshotId?} -> immutable snapshot
 - data.parquet {snapshotId, file, table} -> Parquet table
 - query.duckdb {snapshotId, sql} -> rows with lineage
@@ -29,6 +29,7 @@ Rules:
 - Inputs are referenced as {{inputs.name}}.
 - Prior step values are referenced as {{steps.id}} or {{steps.id.field}}.
 - "needs" contains only earlier step ids, never input names.
+- Browser downloads appear as downloads; pass them directly to data.ingest.
 - Prefer data.ingest -> data.contract -> query.duckdb for downloaded files and exports.
 - Use table.read only for pasted table content, not live files.
 - Use deterministic operations only; never put literal calculated numbers in workbook rows.
