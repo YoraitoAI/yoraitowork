@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,3 +9,27 @@ const source = createRequire(import.meta.url).resolve("@hyzyla/pdfium/pdfium.was
 mkdirSync(dirname(destination), { recursive: true });
 copyFileSync(source, destination);
 console.log(`copied ${source} -> ${destination}`);
+// Keep DuckDB's native bindings resolvable beside the standalone sidecar.
+for (const name of ["@duckdb/node-api", "@duckdb/node-bindings", "@duckdb/node-bindings-darwin-arm64", "@duckdb/node-bindings-darwin-x64"]) {
+  try {
+    const packageJson = createRequire(import.meta.url).resolve(`${name}/package.json`);
+    const packageRoot = dirname(packageJson);
+    const target = join(appRoot, "dist-finance-mcp", "node_modules", name);
+    cpSync(packageRoot, target, { recursive: true, dereference: true });
+    console.log(`copied ${packageRoot} -> ${target}`);
+  } catch {
+    // The platform binding is copied below through node-api's resolver.
+  }
+}
+try {
+  const apiPackage = createRequire(import.meta.url).resolve("@duckdb/node-api/package.json");
+  const apiRequire = createRequire(apiPackage);
+  for (const name of ["@duckdb/node-bindings", "@duckdb/node-bindings-darwin-arm64", "@duckdb/node-bindings-darwin-x64"]) {
+    try {
+      const packageRoot = dirname(apiRequire.resolve(`${name}/package.json`));
+      const target = join(appRoot, "dist-finance-mcp", "node_modules", name);
+      cpSync(packageRoot, target, { recursive: true, dereference: true });
+      console.log(`copied ${packageRoot} -> ${target}`);
+    } catch { /* not present on this host */ }
+  }
+} catch { /* DuckDB not installed */ }

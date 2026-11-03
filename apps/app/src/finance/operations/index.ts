@@ -8,6 +8,9 @@ export { reportOperations, reportPackTool } from "./report";
 export { shellOperations, shellRunTool } from "./shell";
 export { computerOperations, computerProgramTool } from "./computer";
 export { humanOperations, humanStepTool } from "./human";
+export { dataInspectTool, dataSnapshotOperations, dataSnapshotTool } from "./data-snapshot";
+export { dataParquetOperations, dataParquetTool } from "./data-parquet";
+export { duckdbQueryOperations, queryDuckdbTool } from "./duckdb-query";
 export {
   tableDedupeTool,
   tableFilterTool,
