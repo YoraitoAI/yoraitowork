@@ -93,6 +93,18 @@ export const flowRunManifestSchema = z.object({
     formula: z.string().optional(), source: z.string().optional(), valueHash: z.string(),
     inputHash: z.string(), outputHash: z.string(),
   })).optional(),
+  dataEvidence: z.array(z.object({
+    stepId: z.string(), op: z.string(), snapshotId: z.string(), queryHash: z.string(), manifestHash: z.string(),
+    columns: z.array(z.string()),
+    parquetFiles: z.array(z.object({ table: z.string(), file: z.string(), sha256: z.string(), rows: z.number() })),
+    rowLineage: z.object({
+      method: z.enum(["row_number", "table_scan"]), granularity: z.enum(["row", "table"]),
+      sourceTables: z.array(z.object({ table: z.string(), parquetFile: z.string(), parquetHash: z.string(), rows: z.number() })),
+      sourceRowCount: z.number().int().nonnegative(), truncated: z.boolean(),
+    }),
+    columnLineage: z.array(z.object({ result: z.string(), sources: z.array(z.object({ table: z.string(), column: z.string() })) })),
+    inputHash: z.string(), outputHash: z.string(),
+  })).optional(),
   startedAt: z.string(),
   finishedAt: z.string(),
   runHash: z.string(),

@@ -56,6 +56,11 @@ describe("reference client", () => {
       expect(sepResult).toMatchObject({ rows: [{ revenue: 300 }] });
       expect(octResult).toMatchObject({ rows: [{ revenue: 450 }] });
       expect(september.manifest?.flowHash).toBe(october.manifest?.flowHash);
+      expect(september.manifest?.dataEvidence?.[0]).toMatchObject({
+        snapshotId: "sep",
+        rowLineage: { method: "table_scan", granularity: "table", sourceRowCount: 0, sourceTables: [{ table: "orders", rows: 3 }] },
+        columnLineage: [{ result: "revenue", sources: [{ table: "orders", column: "Subtotal" }] }],
+      });
     } finally {
       if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved;
       rmSync(dir, { recursive: true, force: true });

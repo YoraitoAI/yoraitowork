@@ -463,6 +463,31 @@ async function buildManifest(input: {
   error?: string;
 }): Promise<FlowRunManifest> {
   const finishedAt = input.now().toISOString();
+  const dataEvidence = input.receipts.flatMap((receipt) => {
+    const output = receipt.output as {
+      snapshotId?: unknown; queryHash?: unknown; manifestHash?: unknown; columns?: unknown; parquetFiles?: unknown; lineage?: unknown;
+    } | undefined;
+    if (typeof output?.snapshotId !== "string" || typeof output.queryHash !== "string" || typeof output.manifestHash !== "string") return [];
+    const lineage = output.lineage as {
+      method?: unknown; row?: { granularity?: unknown; sourceTables?: unknown; sourceRows?: unknown; truncated?: unknown };
+      columns?: unknown;
+    } | undefined;
+    if (!Array.isArray(output.columns) || !Array.isArray(output.parquetFiles) || !lineage?.row) return [];
+    return [{
+      stepId: receipt.stepId, op: receipt.op, snapshotId: output.snapshotId, queryHash: output.queryHash, manifestHash: output.manifestHash,
+      columns: output.columns as string[],
+      parquetFiles: output.parquetFiles as Array<{ table: string; file: string; sha256: string; rows: number }>,
+      rowLineage: {
+        method: lineage.method === "row_number" ? "row_number" as const : "table_scan" as const,
+        granularity: lineage.row.granularity === "row" ? "row" as const : "table" as const,
+        sourceTables: Array.isArray(lineage.row.sourceTables) ? lineage.row.sourceTables as Array<{ table: string; parquetFile: string; parquetHash: string; rows: number }> : [],
+        sourceRowCount: Array.isArray(lineage.row.sourceRows) ? lineage.row.sourceRows.length : 0,
+        truncated: lineage.row.truncated === true,
+      },
+      columnLineage: Array.isArray(lineage.columns) ? lineage.columns as Array<{ result: string; sources: Array<{ table: string; column: string }> }> : [],
+      inputHash: receipt.inputHash, outputHash: receipt.outputHash,
+    }];
+  });
   const base = {
     schemaVersion: 1 as const,
     runId: input.runId,
@@ -490,6 +515,7 @@ async function buildManifest(input: {
         }];
       });
     }),
+    ...(dataEvidence.length ? { dataEvidence } : {}),
     startedAt: input.startedAt,
     finishedAt,
   };

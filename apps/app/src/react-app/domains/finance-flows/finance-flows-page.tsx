@@ -788,6 +788,23 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
               </div>
             ))}
           </div>
+          {(() => {
+            const dataEvidence = (evidence as { run?: { dataEvidence?: Array<{
+              stepId: string; snapshotId: string; queryHash: string;
+              parquetFiles: Array<{ table: string; file: string; rows: number; sha256: string }>;
+              rowLineage: { method: string; granularity: string; sourceRowCount: number; sourceTables: Array<{ table: string; parquetFile: string; rows: number }>; truncated: boolean };
+              columnLineage: Array<{ result: string; sources: Array<{ table: string; column: string }> }>;
+            }> } } | null)?.run?.dataEvidence;
+            if (!Array.isArray(dataEvidence) || dataEvidence.length === 0) return null;
+            return <div className="space-y-2" data-flow-data-lineage><h3 className="text-xs font-medium text-muted-foreground">Data lineage</h3>{dataEvidence.map((entry) => (
+              <div key={entry.stepId} className="space-y-2 rounded border border-border px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{entry.stepId}</span><span className="font-mono text-[11px] text-muted-foreground">snapshot {entry.snapshotId} · {entry.rowLineage.method} · {entry.rowLineage.granularity} lineage</span></div>
+                <div className="flex flex-wrap gap-2">{entry.parquetFiles.map((file) => <span key={file.table} className="rounded bg-muted px-2 py-1 font-mono text-[11px]">{file.table} · {file.rows} rows · {file.sha256.slice(0, 12)}…</span>)}</div>
+                <div className="font-mono text-[11px] text-muted-foreground">query {entry.queryHash.slice(0, 16)}… · source rows {entry.rowLineage.sourceRowCount}{entry.rowLineage.truncated ? " (truncated)" : ""}</div>
+                <div className="space-y-1">{entry.columnLineage.map((column) => <div key={column.result} className="font-mono text-[11px]"><span className="font-medium">{column.result}</span>{column.sources.length ? <span className="text-muted-foreground"> ← {column.sources.map((source) => `${source.table}.${source.column}`).join(", ")}</span> : <span className="text-warning"> ← no source column resolved</span>}</div>)}</div>
+              </div>
+            ))}</div>;
+          })()}
           <div className="space-y-2" data-flow-artifacts>
             <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
             {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : Object.entries(selectedRun.outputs ?? {}).flatMap(([name, output]) => {
