@@ -11,6 +11,7 @@ export { humanOperations, humanStepTool } from "./human";
 export { dataInspectTool, dataSnapshotOperations, dataSnapshotTool } from "./data-snapshot";
 export { dataParquetOperations, dataParquetTool } from "./data-parquet";
 export { duckdbQueryOperations, queryDuckdbTool } from "./duckdb-query";
+export { dataContractOperations, dataContractTool } from "./data-contract";
 export {
   tableDedupeTool,
   tableFilterTool,

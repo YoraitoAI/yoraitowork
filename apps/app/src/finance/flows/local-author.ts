@@ -13,6 +13,7 @@ const OPERATIONS = `Available operations:
 - data.parquet {snapshotId, file, table} -> Parquet table
 - query.duckdb {snapshotId, sql} -> rows with lineage
 - data.inspect {snapshotId} -> manifest
+- data.contract {snapshotId, table, columns:[{name,type?}], allowExtraColumns?} -> schema gate
 - workbook.write {path, sheets:[{name, header?, rows}]} 
 - workbook.template {templatePath, path, cells:[{sheet, cell, value?, formula?, source?}]}
 - check.equals {label, actual, expected, tolerance?}
@@ -26,7 +27,7 @@ Rules:
 - Inputs are referenced as {{inputs.name}}.
 - Prior step values are referenced as {{steps.id}} or {{steps.id.field}}.
 - "needs" contains only earlier step ids, never input names.
-- Prefer data.snapshot -> data.parquet -> query.duckdb for files and exports.
+- Prefer data.snapshot -> data.parquet -> data.contract -> query.duckdb for files and exports.
 - Use table.read only for pasted table content, not live files.
 - Use deterministic operations only; never put literal calculated numbers in workbook rows.
 - Every workbook output must trace to a prior step or input.
