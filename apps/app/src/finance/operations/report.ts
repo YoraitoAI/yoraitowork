@@ -32,6 +32,7 @@ export const reportPackTool = defineFinanceTool({
     summary: z.string().optional(),
     items: z.array(itemSchema).default([]),
     cells: z.array(cellSchema).default([]),
+    lineage: z.array(z.record(z.string(), z.unknown())).default([]),
     evidence: z.unknown().optional(),
   }),
   outputSchema: z.object({
@@ -51,6 +52,7 @@ export const reportPackTool = defineFinanceTool({
       createdAt: new Date().toISOString(),
       items: input.items.map(({ name, path, mediaType }) => ({ name, path, mediaType })),
       cells: input.cells,
+      lineage: input.lineage,
       evidence: input.evidence ?? null,
     };
     let encoded: Uint8Array;
@@ -70,6 +72,9 @@ export const reportPackTool = defineFinanceTool({
         "",
         "Cell evidence:",
         ...input.cells.map((cell) => `${cell.sheet}!${cell.cell}  ${cell.source ?? ""}  ${cell.valueHash ?? ""}`),
+        "",
+        "Data lineage:",
+        ...input.lineage.map((entry) => `${String(entry.stepId ?? "")}  ${String(entry.snapshotId ?? "")}  ${String((entry.rowLineage as { granularity?: unknown } | undefined)?.granularity ?? "")}  ${String(entry.queryHash ?? "")}`),
       ];
       let page = pdf.addPage();
       let y = page.getHeight() - 48;
@@ -81,8 +86,12 @@ export const reportPackTool = defineFinanceTool({
       encoded = await pdf.save();
       entries = [basename(input.path)];
     } else {
-      const files = [{ name: "report.json", data: utf8Bytes(JSON.stringify(report, null, 2)) }, { name: "README.md", data: utf8Bytes(`# ${input.title}\n\n${input.summary ?? ""}\n\nCreated: ${report.createdAt}\n`) }];
-      entries = ["report.json", "README.md"];
+      const files = [
+        { name: "report.json", data: utf8Bytes(JSON.stringify(report, null, 2)) },
+        { name: "README.md", data: utf8Bytes(`# ${input.title}\n\n${input.summary ?? ""}\n\nCreated: ${report.createdAt}\n`) },
+        ...(input.lineage.length ? [{ name: "lineage.json", data: utf8Bytes(JSON.stringify(input.lineage, null, 2)) }] : []),
+      ];
+      entries = ["report.json", "README.md", ...(input.lineage.length ? ["lineage.json"] : [])];
       for (const item of input.items) {
         const safeName = item.name.replace(/[\\/]/g, "_");
         if (item.content !== undefined) {
