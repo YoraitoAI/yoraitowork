@@ -28,7 +28,8 @@
     "package:yoraito": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yoraito.yml",
     "package:yoraito:dir": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yoraito.yml --dir",
     "package:yoraito:dev": "node ./scripts/package-yoraito-dev.mjs",
-    "package:yoraito:release": "node ./scripts/package-yoraito-release.mjs"
+    "package:yoraito:release": "node ./scripts/package-yoraito-release.mjs",
+    "package:yoraito:windows": "node ./scripts/package-yoraito-windows.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.3.1",

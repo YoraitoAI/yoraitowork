@@ -1,0 +1,40 @@
+name: Yoraito Windows x64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.27.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.18
+      - run: pnpm install --frozen-lockfile
+      - name: Build Windows installer
+        run: pnpm --filter @openwork/desktop package:yoraito:windows
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yoraitowork-windows-x64
+          path: |
+            apps/desktop/dist-electron/windows/*.exe
+            apps/desktop/dist-electron/windows/*.zip
+            apps/desktop/dist-electron/windows/*.blockmap
+          if-no-files-found: error
