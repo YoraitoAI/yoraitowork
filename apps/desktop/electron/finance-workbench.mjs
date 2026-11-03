@@ -43,7 +43,15 @@ async function financeEnv(clientId) {
 
 async function call(tool, args = {}, clientId) {
   const command = sidecarCommand();
-  const env = await financeEnv(clientId);
+  const serverPath = process.env.YORAITO_FINANCE_MCP_SERVER?.trim()
+    || path.join(process.resourcesPath, "finance-mcp", "server.mjs");
+  const duckdbRuntime = path.join(path.dirname(serverPath), "duckdb-runtime");
+  const duckdbModule = path.join(duckdbRuntime, "node_modules", "@duckdb", "node-api", "lib", "index.js");
+  const env = {
+    ...(await financeEnv(clientId)),
+    NODE_PATH: [duckdbRuntime, process.env.NODE_PATH].filter(Boolean).join(path.delimiter),
+    YORAITO_DUCKDB_MODULE_PATH: duckdbModule,
+  };
   const transport = new StdioClientTransport({
     command: command.command,
     args: command.args,
