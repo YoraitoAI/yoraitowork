@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
 import { dataParquetTool } from "../src/finance/operations/data-parquet";
 import { queryDuckdbTool } from "../src/finance/operations/duckdb-query";
+import { dataContractTool } from "../src/finance/operations/data-contract";
 
 const saved = process.env.YORAITO_DATA_DIR;
 afterEach(() => { if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved; });
@@ -47,6 +48,11 @@ describe("local Parquet/DuckDB data lake", () => {
       expect(aggregate.lineage.method).toBe("table_scan");
       expect(aggregate.lineage.row.granularity).toBe("table");
       expect(aggregate.lineage.columns).toEqual([{ result: "total", sources: [{ table: "orders", column: "amount" }] }]);
+      const contract = await dataContractTool.run({ snapshotId: "sep", table: "orders", columns: [{ name: "id", type: "BIGINT" }, { name: "name", type: "VARCHAR" }, { name: "amount", type: "BIGINT" }] }) as { rows: number; parquetHash: string };
+      expect(contract.rows).toBe(2);
+      expect(contract.parquetHash).toHaveLength(64);
+      await expect(dataContractTool.run({ snapshotId: "sep", table: "orders", columns: [{ name: "id" }, { name: "missing" }] })).rejects.toThrow("Schema contract failed");
+      await expect(dataContractTool.run({ snapshotId: "sep", table: "orders", columns: [{ name: "id", type: "VARCHAR" }] })).rejects.toThrow("Schema contract failed");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
