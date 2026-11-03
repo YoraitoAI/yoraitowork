@@ -25,6 +25,28 @@ describe("local Parquet/DuckDB data lake", () => {
       expect(result.rows[0]?.total).toBe(300);
       expect(result.queryHash).toHaveLength(64);
       expect(readFileSync(join(dir, "data", "snapshots", "sep", "manifest.json"), "utf8")).toContain("Orders");
+      const rows = await queryDuckdbTool.run({ snapshotId: "sep", sql: "select id, amount from orders order by id" }) as {
+        rows: Array<Record<string, unknown>>; columns: string[];
+        lineage: { method: string; row: { granularity: string; sourceRows?: Array<{ table: string; rowNumber: number }> }; columns: Array<{ result: string; sources: Array<{ table: string; column: string }> }> };
+      };
+      expect(rows.rows).toEqual([{ id: 1, amount: 100 }, { id: 2, amount: 200 }]);
+      expect(rows.columns).toEqual(["id", "amount"]);
+      expect(rows.lineage.method).toBe("row_number");
+      expect(rows.lineage.row.granularity).toBe("row");
+      expect(rows.lineage.row.sourceRows).toEqual([
+        { table: "orders", parquetFile: "orders.parquet", rowNumber: 0 },
+        { table: "orders", parquetFile: "orders.parquet", rowNumber: 1 },
+      ]);
+      expect(rows.lineage.columns).toEqual([
+        { result: "id", sources: [{ table: "orders", column: "id" }] },
+        { result: "amount", sources: [{ table: "orders", column: "amount" }] },
+      ]);
+      const aggregate = await queryDuckdbTool.run({ snapshotId: "sep", sql: "select sum(amount) as total from orders" }) as {
+        lineage: { method: string; row: { granularity: string }; columns: Array<{ result: string; sources: Array<{ table: string; column: string }> }> };
+      };
+      expect(aggregate.lineage.method).toBe("table_scan");
+      expect(aggregate.lineage.row.granularity).toBe("table");
+      expect(aggregate.lineage.columns).toEqual([{ result: "total", sources: [{ table: "orders", column: "amount" }] }]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
