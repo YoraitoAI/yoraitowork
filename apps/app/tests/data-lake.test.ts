@@ -8,6 +8,7 @@ import { queryDuckdbTool } from "../src/finance/operations/duckdb-query";
 import { dataContractTool } from "../src/finance/operations/data-contract";
 import { dataInspectTool, dataSnapshotListTool } from "../src/finance/operations/data-snapshot";
 import { dataIngestTool } from "../src/finance/operations/data-ingest";
+import { dataRecordsTool } from "../src/finance/operations/data-records";
 
 const saved = process.env.YORAITO_DATA_DIR;
 afterEach(() => { if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved; });
@@ -62,6 +63,11 @@ describe("local Parquet/DuckDB data lake", () => {
       const ingest = await dataIngestTool.run({ snapshotId: "batched", entity: "Reference", period: "2026-09", sources: [{ path: source, table: "orders" }, { path: second, table: "payroll" }] }) as { snapshotId: string; parquet: Array<{ table: string; rows: number }> };
       expect(ingest.snapshotId).toBe("batched");
       expect(ingest.parquet).toMatchObject([{ table: "orders", rows: 2 }, { table: "payroll", rows: 2 }]);
+      const records = await dataRecordsTool.run({ snapshotId: "connector", entity: "Reference", period: "2026-09", tables: [{ table: "invoices", records: [{ id: "inv_1", amount: 100 }, { id: "inv_2", amount: 250 }] }] }) as { snapshotId: string; parquet: Array<{ table: string; rows: number }> };
+      expect(records.snapshotId).toBe("connector");
+      expect(records.parquet).toMatchObject([{ table: "invoices", rows: 2 }]);
+      const connectorQuery = await queryDuckdbTool.run({ snapshotId: "connector", sql: "select sum(amount) as total from invoices" }) as { rows: Array<{ total: number }> };
+      expect(connectorQuery.rows[0]?.total).toBe(350);
       await expect(dataContractTool.run({ snapshotId: "sep", table: "orders", columns: [{ name: "id" }, { name: "missing" }] })).rejects.toThrow("Schema contract failed");
       await expect(dataContractTool.run({ snapshotId: "sep", table: "orders", columns: [{ name: "id", type: "VARCHAR" }] })).rejects.toThrow("Schema contract failed");
     } finally { rmSync(dir, { recursive: true, force: true }); }
