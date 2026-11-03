@@ -226,6 +226,49 @@ async function openReplayTab(startUrl: string, endpoint?: string): Promise<Repla
   } catch (error) { connection.close(); launched.stop(); throw error; }
 }
 
+
+type BrowserDownload = { path: string; filename: string; url: string; bytes: number };
+type DownloadProgress = { guid?: string; state?: string; receivedBytes?: number; totalBytes?: number };
+type DownloadWillBegin = { guid?: string; url?: string; suggestedFilename?: string };
+
+function downloadWatcher(connection: Awaited<ReturnType<typeof cdp>>, dir: string) {
+  const pending = new Map<string, { url: string; filename: string; bytes: number; done: boolean; canceled: boolean }>();
+  const off = connection.on((message) => {
+    if (message.method === "Browser.downloadWillBegin") {
+      const params = message.params as DownloadWillBegin | undefined;
+      if (params?.guid && params.suggestedFilename) {
+        pending.set(params.guid, { url: String(params.url ?? ""), filename: params.suggestedFilename, bytes: 0, done: false, canceled: false });
+      }
+    }
+    if (message.method === "Browser.downloadProgress") {
+      const params = message.params as DownloadProgress | undefined;
+      const entry = params?.guid ? pending.get(params.guid) : undefined;
+      if (!entry) return;
+      entry.bytes = Number(params?.receivedBytes ?? entry.bytes);
+      if (params?.state === "completed") entry.done = true;
+      if (params?.state === "canceled") entry.canceled = true;
+    }
+  });
+  return {
+    async enable() {
+      await connection.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir, eventsEnabled: true });
+    },
+    async finish(timeoutMs = 20_000): Promise<BrowserDownload[]> {
+      const started = Date.now();
+      while (Date.now() - started < timeoutMs) {
+        const entries = [...pending.values()];
+        if (entries.length && entries.every((entry) => entry.done || entry.canceled)) break;
+        if (!entries.length && Date.now() - started > 750) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return [...pending.values()].filter((entry) => entry.done && !entry.canceled).map((entry) => ({
+        path: `${dir}/${entry.filename}`, filename: entry.filename, url: entry.url, bytes: entry.bytes,
+      }));
+    },
+    close: off,
+  };
+}
+
 export const browserRunTool = defineFinanceTool({
   name: "browser.run",
   title: "Replay a browser workflow",
@@ -239,11 +282,13 @@ export const browserRunTool = defineFinanceTool({
     startUrl: z.string().url().optional(),
     endpoint: z.string().optional(),
     screenshotDir: z.string().min(1).optional(),
+    downloadDir: z.string().min(1).optional(),
   }),
   outputSchema: z.object({
     fields: z.record(z.string(), z.string()),
     screenshots: z.array(z.string()),
     steps: z.number().int().nonnegative(),
+    downloads: z.array(z.object({ path: z.string(), filename: z.string(), url: z.string(), bytes: z.number().int().nonnegative() })),
   }),
   async run(input) {
     if (input.steps.some((step) => step.kind === "navigate") && !input.startUrl) {
@@ -259,7 +304,10 @@ export const browserRunTool = defineFinanceTool({
     const { join } = await import("node:path");
     const { randomUUID } = await import("node:crypto");
     const screenshotDir = input.screenshotDir || join(process.env.YORAITO_RUN_DIR?.trim() || "runs", `browser-${randomUUID()}`);
-    await mkdir(screenshotDir, { recursive: true });
+    const downloadDir = input.downloadDir || join(screenshotDir, "downloads");
+    await mkdir(downloadDir, { recursive: true });
+    const downloads = downloadWatcher(connection, downloadDir);
+    await downloads.enable();
     try {
       for (let attempt = 0; attempt < 40; attempt += 1) {
         const state = await connection.send("Runtime.evaluate", { expression: "({ href: location.href, ready: document.readyState, title: document.title, body: document.body?.innerText?.slice(0, 200) ?? '' })", returnByValue: true }, sessionId);
@@ -310,8 +358,9 @@ export const browserRunTool = defineFinanceTool({
           screenshots.push(path);
         }
       }
-      return { fields, screenshots, steps: input.steps.length };
+      return { fields, screenshots, steps: input.steps.length, downloads: await downloads.finish() };
     } finally {
+      downloads.close();
       await driver.close().catch(() => undefined);
     }
   },
@@ -342,8 +391,12 @@ export const browserActionsTool = defineFinanceTool({
     actions: z.array(actionSchema).min(1),
     endpoint: z.string().optional(),
     screenshotDir: z.string().min(1).optional(),
+    downloadDir: z.string().min(1).optional(),
   }),
-  outputSchema: z.object({ screenshots: z.array(z.string()), steps: z.number().int().nonnegative() }),
+  outputSchema: z.object({
+    screenshots: z.array(z.string()), steps: z.number().int().nonnegative(),
+    downloads: z.array(z.object({ path: z.string(), filename: z.string(), url: z.string(), bytes: z.number().int().nonnegative() })),
+  }),
   async run(input) {
     const driver = await openReplayTab(input.startUrl, input.endpoint);
     const connection = driver.connection;
@@ -353,7 +406,10 @@ export const browserActionsTool = defineFinanceTool({
     const { join } = await import("node:path");
     const { randomUUID } = await import("node:crypto");
     const screenshotDir = input.screenshotDir || join(process.env.YORAITO_RUN_DIR?.trim() || "runs", `browser-actions-${randomUUID()}`);
-    await mkdir(screenshotDir, { recursive: true });
+    const downloadDir = input.downloadDir || join(screenshotDir, "downloads");
+    await mkdir(downloadDir, { recursive: true });
+    const downloads = downloadWatcher(connection, downloadDir);
+    await downloads.enable();
     try {
       for (let attempt = 0; attempt < 40; attempt += 1) {
         const state = await connection.send("Runtime.evaluate", { expression: "({ href: location.href, ready: document.readyState, body: document.body?.innerText?.slice(0, 100) ?? '' })", returnByValue: true }, sessionId);
@@ -394,8 +450,8 @@ export const browserActionsTool = defineFinanceTool({
         await writeFile(path, Buffer.from(String(shot?.data ?? ""), "base64"));
         screenshots.push(path);
       }
-      return { screenshots, steps: input.actions.length };
-    } finally { await driver.close().catch(() => undefined); }
+      return { screenshots, steps: input.actions.length, downloads: await downloads.finish() };
+    } finally { downloads.close(); await driver.close().catch(() => undefined); }
   },
 });
 

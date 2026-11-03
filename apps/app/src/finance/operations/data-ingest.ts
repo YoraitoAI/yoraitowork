@@ -15,7 +15,7 @@ export const dataIngestTool = defineFinanceTool({
     period: z.string().max(40).optional(),
     sources: z.array(z.object({
       path: z.string().min(1),
-      table: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/),
+      table: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/).optional(),
       label: z.string().min(1).max(200).optional(),
     })).min(1),
   }),
@@ -36,13 +36,19 @@ export const dataIngestTool = defineFinanceTool({
       sourceFiles: input.sources.map((source) => ({ path: source.path, ...(source.label ? { label: source.label } : {}) })),
     }) as { snapshotId: string; manifestPath: string; files: Array<{ name: string; sourceHash: string; bytes: number }> };
     const parquet = [];
+    const usedTables = new Set<string>();
+    const { basename } = await import("node:path");
     for (const [index, source] of input.sources.entries()) {
       const file = snapshot.files[index]?.name;
       if (!file) throw new Error(`Snapshot did not record source file ${source.path}.`);
-      const result = await dataParquetTool.run({ snapshotId: snapshot.snapshotId, file, table: source.table }) as {
+      const base = basename(source.path).replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_]/g, "_").replace(/^([^a-zA-Z_])/, "_$1").slice(0, 60) || `source_${index + 1}`;
+      let table = source.table ?? base;
+      for (let suffix = 2; usedTables.has(table); suffix += 1) table = `${base}_${suffix}`;
+      usedTables.add(table);
+      const result = await dataParquetTool.run({ snapshotId: snapshot.snapshotId, file, table }) as {
         parquetPath: string; parquetHash: string; rows: number; columns: Array<{ name: string; type: string }>;
       };
-      parquet.push({ table: source.table, file, parquetHash: result.parquetHash, rows: result.rows, columns: result.columns });
+      parquet.push({ table, file, parquetHash: result.parquetHash, rows: result.rows, columns: result.columns });
     }
     return { snapshotId: snapshot.snapshotId, manifestPath: snapshot.manifestPath, files: snapshot.files, parquet };
   },
