@@ -4,7 +4,7 @@ import { runFlow, type FlowDefinition } from "../src/finance/flows";
 import { createFinanceToolRegistry } from "../src/finance/tools";
 import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
 import { dataParquetTool } from "../src/finance/operations/data-parquet";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 const root = join(import.meta.dir, "..", "test-support", "reference-client");
@@ -61,6 +61,34 @@ describe("reference client", () => {
         rowLineage: { method: "table_scan", granularity: "table", sourceRowCount: 0, sourceTables: [{ table: "orders", rows: 3 }] },
         columnLineage: [{ result: "revenue", sources: [{ table: "orders", column: "Subtotal" }] }],
       });
+    } finally {
+      if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("stops a flow when the snapshot schema drifts", async () => {
+    const saved = process.env.YORAITO_DATA_DIR;
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-reference-drift-"));
+    process.env.YORAITO_DATA_DIR = join(dir, "data");
+    try {
+      const source = join(dir, "orders-2026-11.csv");
+      writeFileSync(source, "id,amount,new_column\n1,100,x\n2,200,y\n");
+      await dataSnapshotTool.run({ snapshotId: "nov", entity: "Reference", period: "2026-11", sourceFiles: [{ path: source }] });
+      await dataParquetTool.run({ snapshotId: "nov", file: "01-orders-2026-11.csv", table: "orders" });
+      const registry = createFinanceToolRegistry();
+      const flow: FlowDefinition = {
+        schemaVersion: 1, id: "reference-contract", name: "Reference contract", version: 1, createdAt: "2026-11-02T00:00:00.000Z",
+        inputSlots: [{ name: "snapshotId", label: "Snapshot", required: true }],
+        steps: [
+          { id: "contract", op: "data.contract", input: { snapshotId: "{{inputs.snapshotId}}", table: "orders", columns: [{ name: "id", type: "BIGINT" }, { name: "amount", type: "BIGINT" }] } },
+          { id: "query", op: "query.duckdb", needs: ["contract"], input: { snapshotId: "{{inputs.snapshotId}}", sql: "select sum(amount) as revenue from orders" } },
+        ],
+      };
+      const result = await runFlow(flow, { snapshotId: "nov" }, { tools: registry, randomId: () => "drift" });
+      expect(result.status).toBe("failed");
+      expect(result.error).toContain("Schema contract failed");
+      expect(result.error).toContain("new_column");
     } finally {
       if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved;
       rmSync(dir, { recursive: true, force: true });

@@ -7,6 +7,8 @@ import { createFinanceToolRegistry } from "../src/finance/tools";
 import { runFlow, type FlowDefinition } from "../src/finance/flows";
 import { MemoryFlowLedger } from "../src/finance/flows/ledger";
 import { MemoryFlowRunStore } from "../src/finance/flows/store";
+import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
+import { dataParquetTool } from "../src/finance/operations/data-parquet";
 // @ts-expect-error plain ESM verifier
 import { verifyEvidenceFile } from "../scripts/verify-evidence.mjs";
 
@@ -24,9 +26,11 @@ describe("offline evidence verifier", () => {
     try {
       const path = join(dir, "evidence.json");
       await registry.call("finance.flow.evidence_export", { runId: run.manifest!.runId, path, format: "json" });
-      const result = await verifyEvidenceFile(path) as { ok: boolean; runId: string };
+      const result = await verifyEvidenceFile(path) as { ok: boolean; runId: string; manifestHashOk: boolean; lineageEntries: number };
       expect(result.ok).toBe(true);
       expect(result.runId).toBe(run.manifest!.runId);
+      expect(result.manifestHashOk).toBe(true);
+      expect(result.lineageEntries).toBe(0);
       const tampered = JSON.parse(readFileSync(path, "utf8"));
       tampered.ledger[0].data = { changed: true };
       const tamperedPath = join(dir, "tampered.json");
@@ -34,6 +38,49 @@ describe("offline evidence verifier", () => {
       const bad = await verifyEvidenceFile(tamperedPath) as { ok: boolean; chain: { ok: boolean } };
       expect(bad.ok).toBe(false);
       expect(bad.chain.ok).toBe(false);
+      const tamperedManifest = JSON.parse(readFileSync(path, "utf8"));
+      tamperedManifest.run.finishedAt = "2026-01-01T00:00:00.000Z";
+      const tamperedManifestPath = join(dir, "tampered-manifest.json");
+      writeFileSync(tamperedManifestPath, JSON.stringify(tamperedManifest));
+      const badManifest = await verifyEvidenceFile(tamperedManifestPath) as { ok: boolean; manifestHashOk: boolean };
+      expect(badManifest.ok).toBe(false);
+      expect(badManifest.manifestHashOk).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("exports data lineage in the evidence pack", async () => {
+    const saved = process.env.YORAITO_DATA_DIR;
+    const dataDir = mkdtempSync(join(tmpdir(), "yoraito-verifier-data-"));
+    process.env.YORAITO_DATA_DIR = join(dataDir, "data");
+    const runStore = new MemoryFlowRunStore();
+    const ledger = new MemoryFlowLedger();
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-verifier-lineage-"));
+    try {
+      const source = join(dir, "orders.csv");
+      writeFileSync(source, "id,amount\n1,100\n2,200\n");
+      await dataSnapshotTool.run({ snapshotId: "sep", entity: "Reference", period: "2026-09", sourceFiles: [{ path: source }] });
+      await dataParquetTool.run({ snapshotId: "sep", file: "01-orders.csv", table: "orders" });
+      const registry = createFinanceToolRegistry({ flowRunStore: runStore, flowLedger: ledger });
+      const flow: FlowDefinition = {
+        schemaVersion: 1, id: "verifier-lineage", name: "Verifier lineage", version: 1, createdAt: "2026-11-03T00:00:00.000Z",
+        inputSlots: [{ name: "snapshotId", label: "Snapshot", required: true }],
+        steps: [{ id: "query", op: "query.duckdb", input: { snapshotId: "{{inputs.snapshotId}}", sql: "select id, amount from orders order by id" } }],
+      };
+      const run = await runFlow(flow, { snapshotId: "sep" }, { tools: registry, runStore, ledger, randomId: () => "lineage" });
+      expect(run.status, run.error).toBe("ok");
+      const path = join(dir, "evidence.json");
+      await registry.call("finance.flow.evidence_export", { runId: run.manifest!.runId, path, format: "json" });
+      const result = await verifyEvidenceFile(path) as { ok: boolean; lineageEntries: number };
+      expect(result.ok).toBe(true);
+      expect(result.lineageEntries).toBe(1);
+      const pack = JSON.parse(readFileSync(path, "utf8")) as { lineage: Array<{ snapshotId: string; rowLineage: { granularity: string }; columnLineage: Array<{ result: string }> }> };
+      expect(pack.lineage[0]?.snapshotId).toBe("sep");
+      expect(pack.lineage[0]?.rowLineage.granularity).toBe("row");
+      expect(pack.lineage[0]?.columnLineage.map((entry) => entry.result)).toEqual(["id", "amount"]);
+    } finally {
+      if (saved === undefined) delete process.env.YORAITO_DATA_DIR; else process.env.YORAITO_DATA_DIR = saved;
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });

@@ -329,7 +329,8 @@ export function createFlowTools(
         }, approval.decisionSignature!)))).every(Boolean),
       };
       const verification = { ...ledgerVerification, signatureVerification };
-      const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, approvals, ledger, verification };
+      const lineage = run.dataEvidence ?? [];
+      const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, lineage, approvals, ledger, verification };
       const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : input.path.toLowerCase().endsWith(".pdf") ? "pdf" : "json");
       let encoded: Uint8Array;
       if (format === "zip") {
@@ -347,6 +348,7 @@ export function createFlowTools(
         const screenshots = await Promise.all([...paths].map(async (file, index) => ({ name: `screenshots/${String(index + 1).padStart(2, "0")}-${basename(file)}`, data: new Uint8Array(await readFile(file)) })));
         encoded = await buildZip([
           { name: "manifest.json", data: utf8Bytes(JSON.stringify(run, null, 2)) },
+          { name: "lineage.json", data: utf8Bytes(JSON.stringify(lineage, null, 2)) },
           { name: "approvals.json", data: utf8Bytes(JSON.stringify(approvals, null, 2)) },
           { name: "ledger.jsonl", data: utf8Bytes(ledger.map((event) => JSON.stringify(event)).join("\n") + "\n") },
           { name: "verification.json", data: utf8Bytes(JSON.stringify(verification, null, 2)) },
@@ -367,6 +369,9 @@ export function createFlowTools(
           "",
           "Steps:",
           ...run.steps.map((step) => `${step.stepId}  ${step.op}  ${step.mode}  ${step.outputHash}`),
+          "",
+          "Data lineage:",
+          ...lineage.map((entry) => `${entry.stepId}  ${entry.snapshotId}  ${entry.rowLineage.granularity}  ${entry.queryHash}`),
           "",
           "Approvals:",
           ...approvals.map((approval) => `${approval.id}  ${approval.status}  ${approval.action}  ${approval.payloadHash}`),
