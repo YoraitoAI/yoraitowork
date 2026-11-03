@@ -71,10 +71,7 @@ describe("finance tool registry", () => {
       "finance.quickbooks.profit_loss",
       "finance.quickbooks.transactions",
       "human.step",
-      "query.mysql",
-      "query.postgres",
       "query.sql",
-      "query.sqlite",
       "report.pack",
       "shell.run",
       "table.dedupe",
@@ -87,7 +84,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(80);
+    expect(financeTools.list()).toHaveLength(77);
     expect(financeTools.mcpTools()).toHaveLength(54);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
