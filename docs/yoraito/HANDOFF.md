@@ -15,14 +15,14 @@ This is not a new general ledger, not an ERP, and not a dashboard suite.
 
 ## Where things live
 
-- Product code: `openwork/`
-- Product docs: this directory
-- Packaged Windows build: `openwork/apps/desktop/dist-electron/windows/`
-- Local model guards: `openwork/apps/app/scripts/mlx-server-guarded.mjs`
-- MLX/document test: `openwork/apps/app/scripts/mlx-doc-flow-e2e.ts`
+- Product code: repository root
+- Product docs: `docs/yoraito/`
+- Packaged Windows build: `apps/desktop/dist-electron/windows/`
+- Local model guards: `apps/app/scripts/mlx-server-guarded.mjs`
+- MLX/document test: `apps/app/scripts/mlx-doc-flow-e2e.ts`
 
-The nested `openwork/` directory is its own Git repository. The root repository is
-for product documentation and handoff material.
+This repository is the product code plus `docs/yoraito/`. The parent workspace
+still has the original local docs tree; this repo is the shared handoff copy.
 
 ## Working now
 
@@ -102,7 +102,7 @@ The client also refuses prompts over 24,000 characters and caps completion at
 Run it with:
 
 ```bash
-cd openwork/apps/app
+cd apps/app
 MLX_MODEL=mlx-community/Qwen3.5-4B-MLX-4bit \
 MLX_PORT=18111 \
 MLX_MIN_FREE_MB=6000 \
@@ -123,7 +123,7 @@ pnpm --filter @openwork/app test:mlx-docs
 A Windows x64 portable ZIP was cross-built on macOS:
 
 ```text
-openwork/apps/desktop/dist-electron/windows/yoraitowork-win-x64-0.0.0-dev.zip
+apps/desktop/dist-electron/windows/yoraitowork-win-x64-0.0.0-dev.zip
 ```
 
 SHA-256:
