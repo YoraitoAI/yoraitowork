@@ -3,6 +3,7 @@
 Date: 2026-11-04
 Branch: `yoraito/slice-1-brand`
 Private repository: `https://github.com/kingkong9128/yoraitowork`
+Windows release: `https://github.com/kingkong9128/yoraitowork/releases/tag/yoraito-windows-2026-11-04`
 
 ## What this is
 
@@ -182,7 +183,14 @@ Last run before the Windows packaging work:
 
 App/MCP builds pass. Packaged macOS Playwright suite passes five tests.
 
-The Windows artifact was content-verified only:
+Windows verification:
+
+- Windows CI build completed successfully.
+- NSIS installer is a PE32 Windows self-extracting installer.
+- Installer SHA-256 matches the release asset.
+- The installer has not been manually run on a Windows desktop yet.
+
+Cross-build content checks:
 
 - `YoraitoWork.exe` is PE32+ x86-64
 - `opencode.exe` is PE32+ x86-64
@@ -193,7 +201,7 @@ The Windows artifact was content-verified only:
 
 1. No real-client pilot yet. This is the main product risk.
 2. Windows portable build has not been run on Windows.
-3. Cross-built Windows ZIP lacks computer-use/dictation helpers.
+3. Cross-built Windows ZIP lacks computer-use/dictation helpers; the NSIS installer includes them.
 4. Windows installer is unsigned until signing credentials are configured.
 5. macOS release is ad-hoc signed; Developer ID/notarization is blocked.
 6. Schema drift stops the flow. Recovery is a new snapshot plus a new flow
@@ -214,7 +222,7 @@ The Windows artifact was content-verified only:
 
 ## Next
 
-1. Run the Windows ZIP on a real Windows machine with Ollama.
+1. Run the Windows NSIS installer on a real Windows machine with Ollama.
 2. Fix only what blocks that run.
 3. Then run one real read-only client flow and produce an evidence pack.
 4. Sign/notarize before external distribution.
