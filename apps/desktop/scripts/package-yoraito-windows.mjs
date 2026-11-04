@@ -44,7 +44,7 @@ function downloadPackage(name, version, destination) {
     const tarball = `https://registry.npmjs.org/${encoded}/-/${unscoped}-${version}.tgz`;
     const file = join(archive, "package.tgz");
     run("curl", ["--fail", "--silent", "--show-error", "--location", "--output", file, tarball]);
-    run("tar", ["-xzf", file, "-C", archive]);
+    run("tar", process.platform === "win32" ? ["--force-local", "-xzf", file, "-C", archive] : ["-xzf", file, "-C", archive]);
     rmSync(destination, { recursive: true, force: true });
     cpSync(join(archive, "package"), destination, { recursive: true, dereference: true });
     return destination;
