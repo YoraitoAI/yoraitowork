@@ -66,7 +66,7 @@ export function createFinanceMcpServer(): McpServer {
   return server;
 }
 
-if (typeof process !== "undefined" && process.argv[1] && /(?:^|\/)server\.(?:ts|mjs|js)$/.test(process.argv[1])) {
+if (typeof process !== "undefined" && process.argv[1] && /(?:^|[\\/])server\.(?:ts|mjs|js)$/.test(process.argv[1])) {
   const server = createFinanceMcpServer();
   await server.connect(new StdioServerTransport());
 }
