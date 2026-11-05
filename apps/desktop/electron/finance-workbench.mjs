@@ -13,7 +13,7 @@ function sidecarCommand() {
   if (configured) {
     const parts = JSON.parse(configured);
     if (Array.isArray(parts) && parts.every((part) => typeof part === "string") && parts[0]) {
-      return { command: parts[0], args: [parts[1] ?? ""].filter(Boolean), env: { ...process.env } };
+      return { command: parts[0], args: parts.slice(1).filter(Boolean), env: { ...process.env } };
     }
   }
   const server = process.env.YORAITO_FINANCE_MCP_SERVER?.trim()
