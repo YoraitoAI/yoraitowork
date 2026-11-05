@@ -3,7 +3,7 @@
 Date: 2026-11-04
 Branch: `yoraito/slice-1-brand`
 Private repository: `https://github.com/YoraitoAI/yoraitowork`
-Windows release: `https://github.com/YoraitoAI/yoraitowork/releases/tag/yoraito-windows-2026-11-04`
+Windows release: `https://github.com/YoraitoAI/yoraitowork/releases/tag/yoraito-windows-2026-11-05`
 
 ## What this is
 
