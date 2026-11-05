@@ -121,30 +121,48 @@ pnpm --filter @openwork/app test:mlx-docs
 
 ### Windows
 
-A Windows x64 portable ZIP was cross-built on macOS:
+A Windows x64 NSIS installer was built on GitHub Actions after PR #6:
 
 ```text
-apps/desktop/dist-electron/windows/yoraitowork-win-x64-0.0.0-dev.zip
+https://github.com/YoraitoAI/yoraitowork/releases/tag/yoraito-windows-2026-11-05
 ```
 
 SHA-256:
 
 ```text
-d3e8c39a031e703b6bf9a855ce499bdd681a968bb0d7640788d9832ec83f5389
+c2fe10e26cba00f085cb8c7ea28d018e22373f7fe479247a495a83622e3a55dd
 ```
 
-It contains:
+A newer build from `main` after PR #7 adds the opt-in small-model profile:
+
+```text
+https://github.com/YoraitoAI/yoraitowork/releases/tag/yoraito-windows-2026-11-05-pr7
+```
+
+SHA-256:
+
+```text
+7215b7a9aa6b9219f887a834981862bc9890d7e52a2488ba9b492c5043dc43af
+```
+
+CI run: `42071220100` (commit `b2a27e2`).
+
+The installers include:
 
 - Windows x64 Electron app
 - Windows sidecars
 - DuckDB Windows x64 binding
 - Windows terminal/PTY binding
+- Windows computer-use and dictation helpers
 - PDFium
 
-It was inspected but not executed on Windows.
+A macOS-cross-built portable ZIP also exists for inspection:
 
-Known limitation of the cross-build: computer-use and dictation Windows helpers
-are missing. The Windows CI workflow builds them on a real Windows runner.
+```text
+apps/desktop/dist-electron/windows/yoraitowork-win-x64-0.0.0-dev.zip
+```
+
+The cross ZIP lacks the Windows helpers. Use the NSIS installer for testers.
 
 Build script:
 
