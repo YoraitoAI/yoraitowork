@@ -22,6 +22,46 @@ async function appBrowserEndpoint() {
   return version.webSocketDebuggerUrl ?? null;
 }
 
+const COMMON_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL"];
+// Windows names these differently and Chrome needs several of them to start
+// (SystemRoot for networking and crypto, the profile folders for its data).
+const WINDOWS_ENV_KEYS = [
+  "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+  "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
+];
+
+/** The few environment variables the replay browser may see. Windows env names are case-insensitive ("Path"), so match that way there. */
+export function chromeEnvironment(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
+  const windows = platform === "win32";
+  const allowed = new Set((windows ? [...COMMON_ENV_KEYS, ...WINDOWS_ENV_KEYS] : COMMON_ENV_KEYS).map((key) => windows ? key.toUpperCase() : key));
+  return Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && allowed.has(windows ? entry[0].toUpperCase() : entry[0])),
+  );
+}
+
+/** Browsers to try, in order. YORAITO_BROWSER_PATH overrides the search. */
+export function browserCandidates(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  if (env.YORAITO_BROWSER_PATH) return [env.YORAITO_BROWSER_PATH];
+  if (platform === "darwin") {
+    return ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"];
+  }
+  if (platform === "win32") {
+    const roots = [env.PROGRAMFILES ?? "C:\\Program Files", env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)", env.LOCALAPPDATA].filter((root): root is string => Boolean(root));
+    return [
+      ...roots.map((root) => `${root}\\Google\\Chrome\\Application\\chrome.exe`),
+      // Edge ships with every supported Windows and is Chromium, so replay works without installing Chrome.
+      ...roots.slice(0, 2).map((root) => `${root}\\Microsoft\\Edge\\Application\\msedge.exe`),
+    ];
+  }
+  return ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"];
+}
+
 async function chromeEndpoint(value?: string): Promise<{ endpoint: string; stop: () => void }> {
   const configured = value?.trim() || process.env.YORAITO_BROWSER_ENDPOINT?.trim();
   if (configured) {
@@ -36,15 +76,11 @@ async function chromeEndpoint(value?: string): Promise<{ endpoint: string; stop:
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { spawn } = await import("node:child_process");
-  const candidates = process.env.YORAITO_BROWSER_PATH ? [process.env.YORAITO_BROWSER_PATH] : process.platform === "darwin"
-    ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
-    : process.platform === "win32"
-      ? [join(process.env.PROGRAMFILES ?? "C:\\Program Files", "Google\\Chrome\\Application\\chrome.exe"), join(process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)", "Google\\Chrome\\Application\\chrome.exe")]
-      : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"];
+  const candidates = browserCandidates();
   const executable = candidates.find((candidate) => existsSync(candidate));
-  if (!executable) throw new Error("Browser replay needs Google Chrome or Chromium. Install Chrome or set YORAITO_BROWSER_PATH.");
+  if (!executable) throw new Error("Browser replay needs Google Chrome, Chromium or Edge. Install one or set YORAITO_BROWSER_PATH.");
   const profile = mkdtempSync(join(tmpdir(), "yoraito-replay-"));
-  const chromeEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL"].includes(key)));
+  const chromeEnv = chromeEnvironment();
   const child = spawn(executable, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessChecks", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv });
   const endpoint = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("Browser replay did not start.")); }, 15_000);
