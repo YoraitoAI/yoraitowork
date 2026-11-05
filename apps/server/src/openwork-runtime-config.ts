@@ -48,6 +48,7 @@ import {
 } from "./runtime-opencode-config-store.js";
 import { CONNECT_MCP_SERVER_NAME_PREFIX } from "./connect-mcp-server-catalog.js";
 import { mergeBuiltinFinanceMcp } from "./builtin-finance-mcp.js";
+import { smallModelProfileTools } from "./yoraito-small-model-profile.js";
 import { appendOrganizationPrompts, OPENWORK_AGENT_PROMPT } from "./openwork-agent-prompt.js";
 
 export async function buildOpenworkRuntimeConfigObject(
@@ -76,6 +77,7 @@ export function buildOpenworkRuntimeConfigObjectFromSnapshot(
   const { managedPolicy: _managedPolicy, managedPrompt, ...engineConfig } = runtimeConfig;
   const provider = materializeLegacyFastProviders(runtimeProviderMap(runtimeConfig));
   const allowsProvider = organizationProviderGate(runtimeConfig.managedPolicy);
+  const smallModelTools = smallModelProfileTools();
   return {
     ...engineConfig,
     ...(allowsProvider ? { enabled_providers: [
@@ -90,6 +92,7 @@ export function buildOpenworkRuntimeConfigObjectFromSnapshot(
         mode: "primary",
         temperature: 0.2,
         prompt: appendOrganizationPrompts(OPENWORK_AGENT_PROMPT, managedPrompt),
+        ...(smallModelTools ? { tools: smallModelTools } : {}),
         permission: {
           ...permissions,
           skill: {
