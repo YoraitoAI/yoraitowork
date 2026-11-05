@@ -17,6 +17,10 @@ export const dataIngestTool = defineFinanceTool({
       path: z.string().min(1),
       table: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/).optional(),
       label: z.string().min(1).max(200).optional(),
+      /** Excel only: sheet name or 0-based position (default: first sheet). List a workbook once per sheet to load several. */
+      sheet: z.union([z.string().min(1), z.number().int().nonnegative()]).optional(),
+      /** Excel only: 1-based header row, or "auto" to skip title rows (default: row 1). */
+      headerRow: z.union([z.literal("auto"), z.number().int().positive()]).optional(),
     })).min(1),
   }),
   outputSchema: z.object({
@@ -26,6 +30,8 @@ export const dataIngestTool = defineFinanceTool({
     parquet: z.array(z.object({
       table: z.string(), file: z.string(), parquetHash: z.string(), rows: z.number().int().nonnegative(),
       columns: z.array(z.object({ name: z.string(), type: z.string() })),
+      sheet: z.string().optional(),
+      skippedSheets: z.array(z.string()).optional(),
     })),
   }),
   async run(input) {
@@ -45,10 +51,19 @@ export const dataIngestTool = defineFinanceTool({
       let table = source.table ?? base;
       for (let suffix = 2; usedTables.has(table); suffix += 1) table = `${base}_${suffix}`;
       usedTables.add(table);
-      const result = await dataParquetTool.run({ snapshotId: snapshot.snapshotId, file, table }) as {
+      const result = await dataParquetTool.run({
+        snapshotId: snapshot.snapshotId, file, table,
+        ...(source.sheet !== undefined ? { sheet: source.sheet } : {}),
+        ...(source.headerRow !== undefined ? { headerRow: source.headerRow } : {}),
+      }) as {
         parquetPath: string; parquetHash: string; rows: number; columns: Array<{ name: string; type: string }>;
+        sheet?: string; skippedSheets?: string[];
       };
-      parquet.push({ table, file, parquetHash: result.parquetHash, rows: result.rows, columns: result.columns });
+      parquet.push({
+        table, file, parquetHash: result.parquetHash, rows: result.rows, columns: result.columns,
+        ...(result.sheet !== undefined ? { sheet: result.sheet } : {}),
+        ...(result.skippedSheets ? { skippedSheets: result.skippedSheets } : {}),
+      });
     }
     return { snapshotId: snapshot.snapshotId, manifestPath: snapshot.manifestPath, files: snapshot.files, parquet };
   },
