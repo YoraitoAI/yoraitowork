@@ -13,7 +13,7 @@ function sidecarCommand() {
   if (configured) {
     const parts = JSON.parse(configured);
     if (Array.isArray(parts) && parts.every((part) => typeof part === "string") && parts[0]) {
-      return { command: parts[0], args: [parts[1] ?? ""].filter(Boolean), env: { ...process.env } };
+      return { command: parts[0], args: parts.slice(1).filter(Boolean), env: { ...process.env } };
     }
   }
   const server = process.env.YORAITO_FINANCE_MCP_SERVER?.trim()
@@ -55,7 +55,7 @@ async function call(tool, args = {}, clientId) {
   const transport = new StdioClientTransport({
     command: command.command,
     args: command.args,
-    env: { ...command.env, ...env, ...(await financeConnectorEnv(env.YORAITO_CONNECTOR_FILE)), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench" },
+    env: { ...command.env, ...env, YORAITO_FINANCE_MCP_STDIO: "1", ...(await financeConnectorEnv(env.YORAITO_CONNECTOR_FILE)), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench" },
     stderr: "pipe",
   });
   const client = new Client({ name: "yoraito-workbench", version: "1.0.0" });

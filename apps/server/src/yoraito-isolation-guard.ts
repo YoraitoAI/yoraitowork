@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import nodePath, { type PlatformPath } from "node:path";
 
 const REQUIRED = [
   "OPENWORK_SERVER_CONFIG",
@@ -9,26 +9,38 @@ const REQUIRED = [
   "XDG_CONFIG_HOME",
 ] as const;
 
+const SHARED_STATE_MARKERS = ["/.local/share/opencode", "/.config/openwork"];
+
 /**
  * Fail closed if a YoraitoWork build starts without its own state paths.
  * OpenWork builds are untouched because the flavor is absent.
+ *
+ * `pathApi` is injectable so the Windows rules can be tested from any OS
+ * (pass `path.win32`); production always uses the host's own `path`.
  */
-export function assertYoraitoIsolationEnv(env: NodeJS.ProcessEnv = process.env): void {
+export function assertYoraitoIsolationEnv(env: NodeJS.ProcessEnv = process.env, pathApi: PlatformPath = nodePath): void {
   if (env.OPENWORK_DESKTOP_DISTRIBUTION !== "yoraito") return;
   const root = env.OPENWORK_ELECTRON_USERDATA?.trim();
-  if (!root || !isAbsolute(root)) {
+  if (!root || !pathApi.isAbsolute(root)) {
     throw new Error("YoraitoWork isolation failed: OPENWORK_ELECTRON_USERDATA is missing.");
   }
-  if (env.OPENCODE_DB?.includes("/.local/share/opencode") || env.OPENCODE_DB?.includes("/.config/openwork")) {
+  // Windows paths use backslashes; normalise so the markers match there too.
+  // Windows paths are also case-insensitive, so compare lower-cased there.
+  const engineDb = env.OPENCODE_DB?.replaceAll("\\", "/");
+  const comparable = pathApi === nodePath.win32 || pathApi.sep === "\\" ? engineDb?.toLowerCase() : engineDb;
+  if (comparable && SHARED_STATE_MARKERS.some((marker) => comparable.includes(marker))) {
     throw new Error("YoraitoWork isolation failed: OPENCODE_DB points at shared OpenWork state.");
   }
   for (const key of REQUIRED) {
     const value = env[key]?.trim();
-    if (!value || !isAbsolute(value)) {
+    if (!value || !pathApi.isAbsolute(value)) {
       throw new Error(`YoraitoWork isolation failed: ${key} is missing or not absolute.`);
     }
-    const path = relative(resolve(root), resolve(value));
-    if (path === "" || path.startsWith("..")) {
+    const path = pathApi.relative(pathApi.resolve(root), pathApi.resolve(value));
+    // Outside the root means "..", "../x", or (on Windows, another drive) an absolute result.
+    // A folder merely named "..cache" inside the root is fine.
+    const escapes = path === "" || path === ".." || path.startsWith(`..${pathApi.sep}`) || pathApi.isAbsolute(path);
+    if (escapes) {
       throw new Error(`YoraitoWork isolation failed: ${key} escapes the app data root.`);
     }
   }

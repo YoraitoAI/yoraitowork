@@ -1939,8 +1939,17 @@ export function createRuntimeManager({
     if (!process.env.YORAITO_FINANCE_MCP_COMMAND?.trim()) {
       // The managed engine may start with a narrower PATH than the desktop.
       const resolved = spawnSync(process.platform === "win32" ? "where" : "which", ["bun"], { encoding: "utf8" });
-      const bun = resolved.status === 0 ? resolved.stdout.split(/\r?\n/)[0]?.trim() : "";
-      if (bun) process.env.YORAITO_FINANCE_MCP_COMMAND = JSON.stringify([bun, candidate]);
+      const found = resolved.status === 0 ? resolved.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) : [];
+      // `where` can list an npm `.cmd` shim first; Node refuses to spawn those without a shell.
+      const bun = process.platform === "win32"
+        ? found.find((line) => /\.exe$/i.test(line))
+        : found[0];
+      if (bun) {
+        process.env.YORAITO_FINANCE_MCP_COMMAND = JSON.stringify([bun, candidate]);
+      } else {
+        // Electron-as-Node cannot run the TypeScript entry, so without bun the finance tools would vanish silently.
+        console.error(`[yoraito] Finance tools are unavailable: bun was not found on PATH (needed to run ${candidate} in development). Install bun or set YORAITO_FINANCE_MCP_COMMAND.`);
+      }
     }
   }
 
