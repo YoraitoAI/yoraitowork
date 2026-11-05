@@ -9,13 +9,12 @@ const REQUIRED = [
   "XDG_CONFIG_HOME",
 ] as const;
 
-/**
- * Fail closed if a YoraitoWork build starts without its own state paths.
- * OpenWork builds are untouched because the flavor is absent.
- */
 const SHARED_STATE_MARKERS = ["/.local/share/opencode", "/.config/openwork"];
 
 /**
+ * Fail closed if a YoraitoWork build starts without its own state paths.
+ * OpenWork builds are untouched because the flavor is absent.
+ *
  * `pathApi` is injectable so the Windows rules can be tested from any OS
  * (pass `path.win32`); production always uses the host's own `path`.
  */
@@ -26,8 +25,10 @@ export function assertYoraitoIsolationEnv(env: NodeJS.ProcessEnv = process.env, 
     throw new Error("YoraitoWork isolation failed: OPENWORK_ELECTRON_USERDATA is missing.");
   }
   // Windows paths use backslashes; normalise so the markers match there too.
+  // Windows paths are also case-insensitive, so compare lower-cased there.
   const engineDb = env.OPENCODE_DB?.replaceAll("\\", "/");
-  if (engineDb && SHARED_STATE_MARKERS.some((marker) => engineDb.includes(marker))) {
+  const comparable = pathApi === nodePath.win32 || pathApi.sep === "\\" ? engineDb?.toLowerCase() : engineDb;
+  if (comparable && SHARED_STATE_MARKERS.some((marker) => comparable.includes(marker))) {
     throw new Error("YoraitoWork isolation failed: OPENCODE_DB points at shared OpenWork state.");
   }
   for (const key of REQUIRED) {

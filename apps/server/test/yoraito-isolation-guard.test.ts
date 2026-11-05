@@ -63,6 +63,7 @@ describe("YoraitoWork isolation guard on Windows paths", () => {
 
   test("rejects the shared OpenCode database via a backslash path", () => {
     expect(() => assertYoraitoIsolationEnv({ ...win, OPENCODE_DB: "C:\\Users\\a\\.local\\share\\opencode\\opencode.db" }, path.win32)).toThrow("shared");
+    expect(() => assertYoraitoIsolationEnv({ ...win, OPENCODE_DB: "C:\\Users\\a\\.Local\\Share\\OpenCode\\opencode.db" }, path.win32)).toThrow("shared");
   });
 
   test("rejects a Windows path that climbs out of the root", () => {
