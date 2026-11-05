@@ -66,7 +66,14 @@ export function createFinanceMcpServer(): McpServer {
   return server;
 }
 
-if (typeof process !== "undefined" && process.argv[1] && /(?:^|\/)server\.(?:ts|mjs|js)$/.test(process.argv[1])) {
+// Launchers set YORAITO_FINANCE_MCP_STDIO=1 so a renamed bundle still starts;
+// the file-name match keeps direct `node server.mjs` runs working.
+const runAsStdioServer = typeof process !== "undefined" && (
+  process.env.YORAITO_FINANCE_MCP_STDIO === "1"
+  || Boolean(process.argv[1] && /(?:^|[\\/])server\.(?:ts|mjs|js)$/.test(process.argv[1]))
+);
+
+if (runAsStdioServer) {
   const server = createFinanceMcpServer();
   await server.connect(new StdioServerTransport());
 }
