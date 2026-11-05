@@ -72,7 +72,7 @@ async function chromeEndpoint(value?: string): Promise<{ endpoint: string; stop:
     if (!version.webSocketDebuggerUrl) throw new Error("The configured browser did not expose a replay endpoint.");
     return { endpoint: version.webSocketDebuggerUrl, stop: () => undefined };
   }
-  const { existsSync, mkdtempSync } = await import("node:fs");
+  const { existsSync, mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { spawn } = await import("node:child_process");
@@ -82,8 +82,13 @@ async function chromeEndpoint(value?: string): Promise<{ endpoint: string; stop:
   const profile = mkdtempSync(join(tmpdir(), "yoraito-replay-"));
   const chromeEnv = chromeEnvironment();
   const child = spawn(executable, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessChecks", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv });
+  // Chrome keeps profile files locked until it exits, so delete after exit, retrying briefly.
+  const cleanup = () => { try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* best effort */ } };
+  child.once("exit", cleanup);
+  try {
   const endpoint = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("Browser replay did not start.")); }, 15_000);
+    child.once("error", (error) => { clearTimeout(timer); reject(new Error(`Browser replay could not start: ${error.message}`)); });
     let output = "";
     child.stderr?.on("data", (chunk) => {
       output += String(chunk);
@@ -93,6 +98,10 @@ async function chromeEndpoint(value?: string): Promise<{ endpoint: string; stop:
     child.once("exit", () => { clearTimeout(timer); reject(new Error("Browser replay exited before it started.")); });
   });
   return { endpoint, stop: () => { child.kill("SIGTERM"); setTimeout(() => child.kill("SIGKILL"), 2000).unref?.(); } };
+  } catch (error) {
+    child.kill("SIGKILL");
+    throw error;
+  }
 }
 
 async function cdp(endpoint: string) {
