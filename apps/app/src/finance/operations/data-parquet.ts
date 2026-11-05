@@ -5,6 +5,39 @@ function dataRoot(): string { return process.env.YORAITO_DATA_DIR?.trim() || "da
 
 function quote(value: string): string { return `'${value.replace(/'/g, "''")}'`; }
 
+/** Choose the sheet to read: by name, by 0-based position, or the first one. */
+export function pickSheet<T extends { name: string }>(sheets: T[], wanted?: string | number): T {
+  if (sheets.length === 0) throw new Error("XLSX snapshot has no sheets.");
+  if (wanted === undefined) return sheets[0] as T;
+  const found = typeof wanted === "number" ? sheets[wanted] : sheets.find((sheet) => sheet.name === wanted);
+  if (!found) throw new Error(`Sheet ${JSON.stringify(wanted)} not found. Available sheets: ${sheets.map((sheet) => sheet.name).join(", ")}.`);
+  return found;
+}
+
+const isNumberLike = (value: string): boolean => value.trim() !== "" && Number.isFinite(Number(value.replace(/[,$%\s]/g, "")));
+
+/**
+ * Index of the header row in a sheet grid. A number is 1-based and used as given.
+ * "auto" skips title rows: the first row (within the top 30) that fills at least
+ * 60% of the widest row and holds only text. With no option, or no match, row 0.
+ */
+export function selectHeaderRow(grid: string[][], headerRow?: number | "auto"): number {
+  if (headerRow === undefined) return 0;
+  if (headerRow !== "auto") {
+    if (headerRow > grid.length) throw new Error(`headerRow ${headerRow} is past the end of the sheet (${grid.length} rows).`);
+    return headerRow - 1;
+  }
+  const top = grid.slice(0, 30);
+  const filled = (row: string[]) => row.filter((cell) => String(cell ?? "").trim() !== "");
+  const width = Math.max(0, ...top.map((row) => filled(row).length));
+  const needed = Math.max(2, Math.ceil(width * 0.6));
+  const index = top.findIndex((row) => {
+    const cells = filled(row);
+    return cells.length >= needed && cells.every((cell) => !isNumberLike(String(cell)));
+  });
+  return index === -1 ? 0 : index;
+}
+
 export const dataParquetTool = defineFinanceTool({
   name: "data.parquet",
   title: "Convert a snapshot file to Parquet",
@@ -15,9 +48,15 @@ export const dataParquetTool = defineFinanceTool({
     snapshotId: z.string().min(1),
     file: z.string().min(1),
     table: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/),
+    /** Excel only: sheet name, or 0-based position. Default: the first sheet. */
+    sheet: z.union([z.string().min(1), z.number().int().nonnegative()]).optional(),
+    /** Excel only: 1-based header row, or "auto" to skip title rows. Default: row 1. Rows above it are dropped. */
+    headerRow: z.union([z.literal("auto"), z.number().int().positive()]).optional(),
   }),
   outputSchema: z.object({
     snapshotId: z.string(), table: z.string(), parquetPath: z.string(), parquetHash: z.string(), rows: z.number().int().nonnegative(), columns: z.array(z.object({ name: z.string(), type: z.string() })),
+    sheet: z.string().optional(),
+    skippedSheets: z.array(z.string()).optional(),
   }),
   async run(input) {
     const { join } = await import("node:path");
@@ -34,6 +73,8 @@ export const dataParquetTool = defineFinanceTool({
     const instance = await DuckDBInstance.create(":memory:");
     const connection = await instance.connect();
     let reader = "";
+    let sheetName: string | undefined;
+    let skippedSheets: string[] | undefined;
     try {
       const extension = input.file.toLowerCase().split(".").pop();
       if (["csv", "tsv", "txt"].includes(extension ?? "")) {
@@ -45,15 +86,17 @@ export const dataParquetTool = defineFinanceTool({
       } else {
         const { openXlsxWorkbook, sheetGridRows } = await import("@openwork/workbook");
         const workbook = await openXlsxWorkbook(new Uint8Array(await readFile(source)));
-        const sheet = workbook.sheets[0];
-        if (!sheet) throw new Error("XLSX snapshot has no sheets.");
+        const sheet = pickSheet(workbook.sheets, input.sheet);
         const data = await workbook.readSheet(sheet);
         const grid = sheetGridRows(data);
-        const headers = grid[0] ?? [];
+        const headerIndex = selectHeaderRow(grid, input.headerRow);
+        const headers = grid[headerIndex] ?? [];
         const csvPath = join(parquetDir, `${input.table}.csv`);
         const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
-        await writeFile(csvPath, [headers, ...grid.slice(1)].map((row) => row.map((value) => escape(String(value ?? ""))).join(",")).join("\n") + "\n");
+        await writeFile(csvPath, [headers, ...grid.slice(headerIndex + 1)].map((row) => row.map((value) => escape(String(value ?? ""))).join(",")).join("\n") + "\n");
         reader = `read_csv_auto(${quote(csvPath)}, header=true)`;
+        sheetName = sheet.name;
+        skippedSheets = workbook.sheets.filter((other) => other !== sheet).map((other) => other.name);
       }
       await connection.run(`CREATE TABLE ${input.table} AS SELECT * FROM ${reader}`);
       await connection.run(`COPY ${input.table} TO ${quote(parquetPath)} (FORMAT PARQUET)`);
@@ -67,6 +110,9 @@ export const dataParquetTool = defineFinanceTool({
         parquetHash: createHash("sha256").update(bytes).digest("hex"),
         rows: Number(countRows[0]?.rows ?? 0),
         columns: schemaRows.map((row) => ({ name: String(row.column_name ?? ""), type: String(row.column_type ?? "") })),
+        ...(sheetName !== undefined ? { sheet: sheetName } : {}),
+        // Name every sheet that was NOT read, so a multi-sheet workbook never loses data silently.
+        ...(skippedSheets && skippedSheets.length ? { skippedSheets } : {}),
       };
     } finally { connection.disconnectSync(); }
   },
