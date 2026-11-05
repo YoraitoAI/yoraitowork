@@ -208,3 +208,16 @@ pnpm --filter @openwork/app test:local-model
 4. **Download host:** Hugging Face pinned revision vs Yoraito CDN; decide for reliability and privacy.
 5. **Offline installer:** build for air-gapped firms? Recommend yes for the FinAdvantage pilot if their network blocks downloads.
 6. **Bundling:** do not bundle weights in the base installer; offer a separate offline installer.
+
+## Small-model profile (optional, off by default)
+
+Small local models (for example `qwen2.5:3b` on CPU) often fail to pick the right
+tool when OpenCode's built-in tools (shell, file edit, web, sub-agents) are sent
+alongside the finance tools. In testing, with the built-ins on the model called a
+finance tool in 1 of 3 runs; every run that finished with them off called it
+correctly (6 of 6, but 10 of 16 runs timed out for a reason not yet found).
+
+Set `YORAITO_SMALL_MODEL_PROFILE=1` before starting YoraitoWork to turn the
+built-in tools off for the main agent. It applies only to the YoraitoWork build.
+It also removes shell, file-editing and web access from the agent, so leave it off
+when using a larger model that handles the full tool set.
