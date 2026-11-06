@@ -29,6 +29,7 @@ import {
 } from "./new-task-composer";
 import { consumePendingChatSeed, pendingChatSeedEvent } from "./pending-chat-seed";
 import { hideEmptyHeroIntroduction } from "./empty-hero-introduction";
+import { withFinanceToolRule } from "@/lib/finance-prompt-rules";
 
 type HeroSuggestion = {
   title: string;
@@ -36,16 +37,18 @@ type HeroSuggestion = {
   prompt: string;
 };
 
+export const JOURNAL_SUGGESTION_TITLE = "Prepare a journal";
+
 const DEFAULT_SUGGESTIONS: HeroSuggestion[] = [
   {
     title: "Build a close flow",
     description: "Freeze a repeatable process with checks and evidence.",
-    prompt: "Help me create a frozen close flow. Ask for the process and files, draft the steps and checks, and do not run any write without approval.",
+    prompt: withFinanceToolRule("Help me create a frozen close flow. Ask for the process and files, draft the steps and checks, and do not run any write without approval."),
   },
   {
     title: "Working capital",
     description: "DSO, DIO, DPO, and the cash conversion cycle.",
-    prompt: "Calculate our working capital: DSO, DIO, DPO, and the cash conversion cycle. Ask for the period figures you need.",
+    prompt: withFinanceToolRule("Calculate our working capital: DSO, DIO, DPO, and the cash conversion cycle. Ask for the period figures you need."),
   },
   {
     title: "Chase a payment",
@@ -53,11 +56,16 @@ const DEFAULT_SUGGESTIONS: HeroSuggestion[] = [
     prompt: "Find the outstanding invoice emails in my connected mailbox, summarize what is unpaid, and draft a polite follow-up for approval. Do not send it.",
   },
   {
-    title: "Prepare a journal",
+    title: JOURNAL_SUGGESTION_TITLE,
     description: "Build a balanced entry and send it for review.",
-    prompt: "Help me prepare a balanced journal entry. Ask for the entity, period, accounts, amounts, and memo, then propose it for approval.",
+    prompt: withFinanceToolRule("Help me prepare a balanced journal entry. Ask for the entity, period, accounts, amounts, and memo, then propose it for approval."),
   },
 ];
+
+/** "Chase a payment" searches a connected mailbox, which needs OpenWork Cloud; the local-only Yoraito build has neither. */
+export function heroSuggestions(yoraito: boolean = isYoraitoDistribution()): HeroSuggestion[] {
+  return yoraito ? DEFAULT_SUGGESTIONS.filter((suggestion) => suggestion.title !== "Chase a payment") : DEFAULT_SUGGESTIONS;
+}
 
 export type SessionEmptyHeroProps = {
   providerCount: number;
@@ -70,6 +78,8 @@ export type SessionEmptyHeroProps = {
     handoff?: NewTaskComposerHandoff,
   ) => void | Promise<void>;
   onOpenProviderAuth?: () => void;
+  /** Yoraito: open the journal form instead of starting a chat, so a journal is never prepared through a model. */
+  onOpenJournalForm?: () => void;
   /** Workspace-scoped wiring for the full composer (skills, agents, models). */
   composer?: NewTaskComposerContext | null;
 };
@@ -175,7 +185,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
       });
       return { title: card.title, description: card.description, prompt: card.selectionPrompt };
     })
-    : DEFAULT_SUGGESTIONS;
+    : heroSuggestions();
 
   const submit = async (
     resolvedPrompt: string,
@@ -277,7 +287,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
             key={suggestion.title}
             className="min-h-10 items-center rounded-xl bg-background px-3 py-2 text-foreground hover:border-foreground/20 hover:bg-muted/60 max-lg:min-h-11"
             aria-label={`${suggestion.title}: ${suggestion.description}`}
-            onClick={() => fillPrompt(suggestion.prompt)}
+            onClick={() => (props.onOpenJournalForm && isYoraitoDistribution() && suggestion.title === JOURNAL_SUGGESTION_TITLE ? props.onOpenJournalForm() : fillPrompt(suggestion.prompt))}
           >
             <DescriptiveButtonTitle>{suggestion.title}</DescriptiveButtonTitle>
           </DescriptiveButton>
