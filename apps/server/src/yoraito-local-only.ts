@@ -23,6 +23,18 @@ export const YORAITO_CLOUD_TOOL_NAMES = [
   "execute_capability",
 ] as const;
 
+/**
+ * The engine's web tools. `webfetch` fetches any URL the model names, so anything in a document the agent reads
+ * (balances, names) can leave the computer in a URL or query string; a document with hidden instructions can ask
+ * for exactly that. Live test: `webfetch` fetched example.com and an `?note=...` URL carrying data succeeded.
+ * Off in the Yoraito build unless the person turns them on with YORAITO_ALLOW_WEB=1.
+ */
+export const YORAITO_WEB_TOOL_NAMES = ["webfetch", "websearch", "codesearch"] as const;
+
+export function yoraitoAllowsWeb(env: Env = process.env): boolean {
+  return env.YORAITO_ALLOW_WEB?.trim() === "1";
+}
+
 /** Hosts that belong to OpenWork Cloud. A remote MCP server on one of these needs a cloud login Yoraito never has. */
 const OPENWORK_CLOUD_HOST = /(^|\.)openworklabs\.com$/i;
 
@@ -30,10 +42,11 @@ export function isYoraitoBuild(env: Env = process.env): boolean {
   return env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito";
 }
 
-/** The `tools` map that hides the cloud tools from the main agent, or an empty map outside the Yoraito build. */
+/** The `tools` map that hides the cloud tools (and, unless allowed, the web tools) from the main agent. Empty outside the Yoraito build. */
 export function yoraitoCloudToolsOff(env: Env = process.env): Record<string, false> {
   if (!isYoraitoBuild(env)) return {};
-  return Object.fromEntries(YORAITO_CLOUD_TOOL_NAMES.map((name) => [name, false as const]));
+  const names = [...YORAITO_CLOUD_TOOL_NAMES, ...(yoraitoAllowsWeb(env) ? [] : YORAITO_WEB_TOOL_NAMES)];
+  return Object.fromEntries(names.map((name) => [name, false as const]));
 }
 
 /** True for a remote MCP entry that points at OpenWork Cloud. */
