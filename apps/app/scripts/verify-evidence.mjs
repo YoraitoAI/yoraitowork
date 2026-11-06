@@ -16,12 +16,29 @@ function verifyLedger(events) {
     const event = events[index];
     if (event.seq !== index + 1) return { ok: false, error: `event ${index}: sequence mismatch` };
     if (event.prevHash !== previous) return { ok: false, error: `event ${event.seq}: previous hash mismatch` };
-    if (sha256({ seq: event.seq, at: event.at, runId: event.runId, type: event.type, data: event.data, prevHash: event.prevHash }) !== event.hash) {
+    if (sha256({ seq: event.seq, at: event.at, runId: event.runId, type: event.type, data: event.data, prevHash: event.prevHash, ...(event.actor ? { actor: event.actor } : {}) }) !== event.hash) {
       return { ok: false, error: `event ${event.seq}: hash mismatch` };
     }
     previous = event.hash;
   }
   return { ok: true, events: events.length, head: previous };
+}
+
+/**
+ * The manifest pins the ledger as it stood when the run ended (event count + hash of the last event),
+ * and the run's closing event carries the manifest's hash. Each vouches for the other, so cutting events
+ * off the end, emptying the ledger, or rewriting the middle and re-hashing no longer verifies.
+ * Packs from before the pin existed are accepted but reported as unbound.
+ */
+function verifyBinding(manifest, ledger) {
+  const pin = manifest?.ledger;
+  if (!pin) return { bound: false, ok: true };
+  const pinned = ledger[pin.events - 1];
+  if (!pinned || pinned.hash !== pin.head) return { bound: true, ok: false, error: "the ledger does not contain the event the manifest pinned" };
+  const closing = ledger.slice(pin.events).find((event) => event.runId === manifest.runId && (event.type === "run.completed" || event.type === "run.failed"));
+  if (!closing) return { bound: true, ok: false, error: "the run's closing event is missing from the ledger" };
+  if (closing.data?.runHash !== manifest.runHash) return { bound: true, ok: false, error: "the run's closing event does not match the manifest hash" };
+  return { bound: true, ok: true };
 }
 
 async function readPack(path) {
@@ -44,8 +61,11 @@ export async function verifyEvidenceFile(path) {
   const chain = verifyLedger(pack.ledger);
   const { runHash, ...manifestBody } = pack.manifest ?? {};
   const manifestHashOk = typeof runHash === "string" && sha256(manifestBody) === runHash;
+  const binding = verifyBinding(pack.manifest, pack.ledger);
   return {
-    ok: Boolean(pack.manifest?.runId) && Boolean(pack.verification?.ok) && chain.ok && manifestHashOk,
+    ok: Boolean(pack.manifest?.runId) && Boolean(pack.verification?.ok) && chain.ok && manifestHashOk && binding.ok,
+    ledgerBound: binding.bound,
+    ...(binding.error ? { bindingError: binding.error } : {}),
     runId: pack.manifest?.runId ?? null,
     recordedVerification: pack.verification?.ok ?? null,
     manifestHashOk,

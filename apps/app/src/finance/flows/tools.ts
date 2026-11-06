@@ -8,6 +8,7 @@ import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner"
 import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
 import { draftFlowWithLocalModel } from "./local-author";
 import { verifyDecision } from "../actor/signature";
+import { actorFromEnv } from "../actor";
 import { patchStepInput } from "./authoring";
 import type { FlowLedger } from "./ledger";
 import type { FlowReplayStore } from "./replay";
@@ -226,7 +227,7 @@ export function createFlowTools(
     outputSchema: flowApprovalSchema,
     async run(input) {
       const approval = await approvalsStore.approve(input.approvalId, input.approver);
-      await options.ledger?.append({ runId: approval.runId, type: "approval.approved", data: { approvalId: approval.id, stepId: approval.stepId, payloadHash: approval.payloadHash, approver: input.approver } });
+      await options.ledger?.append({ actor: actorFromEnv(), runId: approval.runId, type: "approval.approved", data: { approvalId: approval.id, stepId: approval.stepId, payloadHash: approval.payloadHash, approver: input.approver } });
       return approval;
     },
   });
@@ -249,7 +250,11 @@ export function createFlowTools(
     async run(input) {
       const run = await runStore.get(input.runId);
       const approvals = await approvalsStore.list(input.runId);
-      const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
+      // The pack carries the ledger from the start up to this run's closing event, not just this run's events:
+      // the hash chain only verifies when the events are contiguous, so a per-run slice could never be checked offline.
+      const allEvents = await options.ledger?.read() ?? [];
+      const lastOfRun = allEvents.reduce((last, event, index) => event.runId === input.runId ? index : last, -1);
+      const ledger = lastOfRun < 0 ? [] : allEvents.slice(0, lastOfRun + 1);
       const verified = options.ledger ? (await options.ledger.verify()).ok : false;
       return { run, approvals, ledger, verified };
     },
@@ -314,7 +319,11 @@ export function createFlowTools(
       const run = await runStore.get(input.runId);
       if (!run) throw new Error(`Unknown run: ${input.runId}`);
       const approvals = await approvalsStore.list(input.runId);
-      const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
+      // The pack carries the ledger from the start up to this run's closing event, not just this run's events:
+      // the hash chain only verifies when the events are contiguous, so a per-run slice could never be checked offline.
+      const allEvents = await options.ledger?.read() ?? [];
+      const lastOfRun = allEvents.reduce((last, event, index) => event.runId === input.runId ? index : last, -1);
+      const ledger = lastOfRun < 0 ? [] : allEvents.slice(0, lastOfRun + 1);
       const ledgerVerification = options.ledger ? await options.ledger.verify() : { ok: false, error: "No ledger is configured." };
       const signatureKey = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();
       const signedApprovals = approvals.filter((approval) => approval.decisionSignature);
