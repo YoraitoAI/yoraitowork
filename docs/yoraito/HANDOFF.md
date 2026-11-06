@@ -147,6 +147,20 @@ SHA-256:
 
 CI run: `42071220100` (commit `b2a27e2`).
 
+Latest build with PR #10–#14 (Word SOP, bank statements, local-only isolation, audit signing):
+
+```text
+https://github.com/YoraitoAI/yoraitowork/releases/tag/yoraito-windows-2026-11-06-pr10-14
+```
+
+SHA-256:
+
+```text
+faac27befc46f0c3d18ea67e8c43865b656af61bca380e3ae7c17ed71c38a00b
+```
+
+CI run: `42255121167` (commit `90a3072`).
+
 The installers include:
 
 - Windows x64 Electron app
