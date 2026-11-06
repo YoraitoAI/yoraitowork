@@ -33,7 +33,10 @@ export function networkPolicyEnabled(env = process.env) {
   return env.YORAITO_ALLOW_NETWORK?.trim() !== "1";
 }
 
-/** Build the webRequest handler. `onBlock` gets the host only, never the path or query, which may hold data. */
+/**
+ * Build the webRequest handler. `onBlock` gets the host only, never the path or query, which may hold data.
+ * @param {{ onBlock?: (host: string) => void }} [options]
+ */
 export function createNetworkPolicyHandler({ onBlock = () => {} } = {}) {
   return (details, callback) => {
     if (isLocalRequest(details.url)) return callback({});
@@ -46,7 +49,11 @@ export function createNetworkPolicyHandler({ onBlock = () => {} } = {}) {
   };
 }
 
-/** Install on a session and keep a hosts-only log of what was blocked, so a blocked feature can be diagnosed. */
+/**
+ * Install on a session and keep a hosts-only log of what was blocked, so a blocked feature can be diagnosed.
+ * @param {{ webRequest: { onBeforeRequest: (filter: { urls: string[] }, handler: Function) => void } }} targetSession
+ * @param {{ env?: NodeJS.ProcessEnv, logDir?: string }} [options]
+ */
 export function installYoraitoNetworkPolicy(targetSession, { env = process.env, logDir } = {}) {
   if (!networkPolicyEnabled(env)) return { installed: false, blocked: () => [] };
   const seen = new Map();
