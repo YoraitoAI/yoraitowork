@@ -1,0 +1,55 @@
+type Env = Record<string, string | undefined>;
+
+/**
+ * YoraitoWork is a local-only product: no OpenWork Cloud login, and files stay on the computer
+ * (docs/yoraito/ARCHITECTURE.md). OpenWork's cloud-backed tools are still registered with the engine,
+ * so a model can see them and try them. In testing it asked to load a LOCAL workbook and called
+ * `drive_pull_file`, then `drive_push_file` and a Drive upload, which aim to move a local file toward
+ * OpenWork Cloud. The approval guard stopped the upload, but the tools should not be offered at all.
+ *
+ * These apply only to the YoraitoWork build. They restore the documented behaviour, so there is no flag.
+ */
+export const YORAITO_CLOUD_TOOL_NAMES = [
+  "drive_pull_file",
+  "drive_file_status",
+  "drive_push_file",
+  "drive_upload_file",
+  "openwork_drive_upload",
+  "openwork_gmail_draft",
+  "openwork_outlook_draft",
+  "gmail_create_draft_with_attachments",
+  "openwork_gateway",
+  "search_capabilities",
+  "execute_capability",
+] as const;
+
+/** Hosts that belong to OpenWork Cloud. A remote MCP server on one of these needs a cloud login Yoraito never has. */
+const OPENWORK_CLOUD_HOST = /(^|\.)openworklabs\.com$/i;
+
+export function isYoraitoBuild(env: Env = process.env): boolean {
+  return env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito";
+}
+
+/** The `tools` map that hides the cloud tools from the main agent, or an empty map outside the Yoraito build. */
+export function yoraitoCloudToolsOff(env: Env = process.env): Record<string, false> {
+  if (!isYoraitoBuild(env)) return {};
+  return Object.fromEntries(YORAITO_CLOUD_TOOL_NAMES.map((name) => [name, false as const]));
+}
+
+/** True for a remote MCP entry that points at OpenWork Cloud. */
+export function isOpenworkCloudMcp(entry: unknown): boolean {
+  if (!entry || typeof entry !== "object") return false;
+  const url = (entry as { url?: unknown }).url;
+  if (typeof url !== "string") return false;
+  try {
+    return OPENWORK_CLOUD_HOST.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Drop OpenWork Cloud MCP entries in the Yoraito build; leave every other entry, and every entry elsewhere, alone. */
+export function withoutCloudMcp<T>(entries: Array<[string, T]>, env: Env = process.env): Array<[string, T]> {
+  if (!isYoraitoBuild(env)) return entries;
+  return entries.filter(([, entry]) => !isOpenworkCloudMcp(entry));
+}
