@@ -7,6 +7,7 @@ import { desktopBridge } from "@/app/lib/desktop";
 import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/authoring";
 import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
+import { JournalSection } from "./journal-section";
 
 type FlowStep = {
   id: string;
@@ -515,6 +516,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       {!window.__OPENWORK_ELECTRON__ ? <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow authoring and approvals require the desktop app.</p> : null}
       {error ? <p className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</p> : null}
       {message ? <p className="rounded-md border border-border p-3 text-sm">{message}</p> : null}
+
+      <JournalSection roles={actorRoles} />
 
       <details className="rounded-lg border border-border p-4" data-local-access>
         <summary className="cursor-pointer text-sm font-medium">Local access and roles</summary>
