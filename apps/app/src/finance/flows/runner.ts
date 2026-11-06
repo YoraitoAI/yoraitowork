@@ -13,6 +13,7 @@ import {
 } from "./schema";
 import type { FlowApprovalStore } from "./approvals";
 import type { FlowLedger } from "./ledger";
+import { actorFromEnv, type ActorStamp } from "../actor";
 import type { FlowReplayStore } from "./replay";
 import type { FlowRunStateStore, FlowRunStore } from "./store";
 
@@ -213,8 +214,11 @@ export async function runFlow(
     now?: () => Date;
     randomId?: () => string;
     resume?: { state: FlowRunState; approval: FlowApproval };
+    /** Who is running the flow, recorded on every ledger event. Defaults to the actor in the environment. */
+    actor?: ActorStamp | null;
   },
 ): Promise<FlowRunResult> {
+  const actor = options.actor === undefined ? actorFromEnv() : options.actor;
   const now = options.now ?? (() => new Date());
   const flowHash = await hashFlow(flow);
 
@@ -307,9 +311,9 @@ export async function runFlow(
   }
 
   if (options.resume) {
-    await options.ledger?.append({ runId: state.runId, type: "run.resumed", data: { approvalId: options.resume.approval.id } });
+    await options.ledger?.append({ actor, runId: state.runId, type: "run.resumed", data: { approvalId: options.resume.approval.id } });
   } else {
-    await options.ledger?.append({ runId: state.runId, type: "run.started", data: { flowId: flow.id, flowVersion: flow.version, flowHash: state.flowHash, inputHash: state.inputHash } });
+    await options.ledger?.append({ actor, runId: state.runId, type: "run.started", data: { flowId: flow.id, flowVersion: flow.version, flowHash: state.flowHash, inputHash: state.inputHash } });
   }
   const order = state.order ?? topologicalOrder(flow.steps as FlowStep[]).order;
   for (let index = startIndex; index < order.length; index += 1) {
@@ -333,7 +337,7 @@ export async function runFlow(
         state.steps = Object.fromEntries(steps);
         state.receipts = receipts;
         await options.stateStore?.save(state);
-        await options.ledger?.append({ runId: state.runId, type: "step.cached", data: { stepId: step.id, op: step.op, outputHash: cached.outputHash } });
+        await options.ledger?.append({ actor, runId: state.runId, type: "step.cached", data: { stepId: step.id, op: step.op, outputHash: cached.outputHash } });
         continue;
       }
     }
@@ -356,7 +360,7 @@ export async function runFlow(
         state.receipts = receipts;
         state.pending = { stepId: step.id, approvalId: approval.id, payloadHash: approval.payloadHash };
         await options.stateStore?.save(state);
-        await options.ledger?.append({ runId: state.runId, type: "run.paused", data: { stepId: step.id, approvalId: approval.id, payloadHash: approval.payloadHash } });
+        await options.ledger?.append({ actor, runId: state.runId, type: "run.paused", data: { stepId: step.id, approvalId: approval.id, payloadHash: approval.payloadHash } });
         return {
           status: "paused",
           manifest: null,
@@ -404,27 +408,27 @@ export async function runFlow(
         stepId: step.id, op: step.op, mode: "executed", inputHash: stepInputHash, outputHash, output,
         startedAt: stepStartedAt, finishedAt: now().toISOString(),
       });
-      await options.ledger?.append({ runId: state.runId, type: "step.completed", data: { stepId: step.id, op: step.op, inputHash: stepInputHash, outputHash } });
+      await options.ledger?.append({ actor, runId: state.runId, type: "step.completed", data: { stepId: step.id, op: step.op, inputHash: stepInputHash, outputHash } });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const manifest = await buildManifest({
-        runId: state.runId, flow, flowHash: state.flowHash, inputHash: state.inputHash, inputShape: state.inputShape, steps, receipts, startedAt: state.startedAt, now,
+        runId: state.runId, flow, flowHash: state.flowHash, inputHash: state.inputHash, inputShape: state.inputShape, steps, receipts, startedAt: state.startedAt, now, ledger: options.ledger,
         status: "failed", error: `${step.id}: ${message}`,
       });
       await options.runStore?.save(manifest);
       await options.stateStore?.delete(state.runId);
-      await options.ledger?.append({ runId: state.runId, type: "run.failed", data: { stepId: step.id, error: message, runHash: manifest.runHash } });
+      await options.ledger?.append({ actor, runId: state.runId, type: "run.failed", data: { stepId: step.id, error: message, runHash: manifest.runHash } });
       return { status: "failed", manifest, error: `${step.id}: ${message}` };
     }
   }
 
   const manifest = await buildManifest({
-    runId: state.runId, flow, flowHash: state.flowHash, inputHash: state.inputHash, inputShape: state.inputShape, steps, receipts, startedAt: state.startedAt, now,
+    runId: state.runId, flow, flowHash: state.flowHash, inputHash: state.inputHash, inputShape: state.inputShape, steps, receipts, startedAt: state.startedAt, now, ledger: options.ledger,
     status: "ok",
   });
   await options.runStore?.save(manifest);
   await options.stateStore?.delete(state.runId);
-  await options.ledger?.append({ runId: state.runId, type: "run.completed", data: { runHash: manifest.runHash, flowHash: manifest.flowHash } });
+  await options.ledger?.append({ actor, runId: state.runId, type: "run.completed", data: { runHash: manifest.runHash, flowHash: manifest.flowHash } });
   return { status: "ok", manifest };
 }
 
@@ -440,6 +444,7 @@ export async function resumeFlow(
     replay?: FlowReplayStore;
     now?: () => Date;
     randomId?: () => string;
+    actor?: ActorStamp | null;
   },
 ): Promise<FlowRunResult> {
   if (!options.approvals) return { status: "failed", manifest: null, error: "Approval store is unavailable." };
@@ -459,10 +464,15 @@ async function buildManifest(input: {
   receipts: FlowStepReceipt[];
   startedAt: string;
   now: () => Date;
+  ledger?: FlowLedger;
   status?: "ok" | "failed";
   error?: string;
 }): Promise<FlowRunManifest> {
   const finishedAt = input.now().toISOString();
+  // Pin the ledger as it stands when the run ends. The run's own closing event follows and carries this
+  // manifest's hash, so manifest and ledger vouch for each other.
+  const ledgerEvents = input.ledger ? await input.ledger.read() : [];
+  const ledgerHead = ledgerEvents.at(-1);
   const dataEvidence = input.receipts.flatMap((receipt) => {
     const output = receipt.output as {
       snapshotId?: unknown; queryHash?: unknown; manifestHash?: unknown; columns?: unknown; parquetFiles?: unknown; lineage?: unknown;
@@ -516,6 +526,7 @@ async function buildManifest(input: {
       });
     }),
     ...(dataEvidence.length ? { dataEvidence } : {}),
+    ...(ledgerHead ? { ledger: { events: ledgerEvents.length, head: ledgerHead.hash } } : {}),
     startedAt: input.startedAt,
     finishedAt,
   };

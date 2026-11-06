@@ -104,3 +104,19 @@ The OpenCode **binary** may be shared. The process, port, database, config, auth
 - No `ee/` imports, copies, or endpoints.
 - No shortcuts by copying/patching installed apps.
 - Every change: typecheck, focused tests, build, and (where relevant) a controlled runtime test.
+
+## Evidence pack integrity
+
+An evidence pack (JSON or ZIP) proves a run in three layers, checked offline by `apps/app/scripts/verify-evidence.mjs`:
+
+1. **Hash chain.** Every ledger event hashes the one before it and records who acted (`actor`), so editing, deleting or reordering an event is caught.
+2. **Ledger binding.** The run manifest pins the ledger as it stood when the run ended (event count and last hash), and the run's closing event carries the manifest hash. Cutting events off the end, emptying the ledger, or editing an event and re-hashing the chain is caught.
+3. **Signature.** The pack is signed with an Ed25519 key made on first export (`finance/pack-signing.key`, private, mode 0600; the public key travels in the pack). The signature covers the run, the manifest hash, the ledger pin and the closing event. A forger who rewrites the manifest and the whole chain cannot sign it as you.
+
+A signature alone shows the pack is internally consistent and was signed by *some* key. To show it was signed by *your* install, give the verifier the key's fingerprint through another channel:
+
+```
+node verify-evidence.mjs pack.zip --trusted-key <32-hex key id>      # or a pack-signing.pub file
+```
+
+With `--trusted-key`, an unsigned pack, or one signed by any other key, fails. Packs made before signing existed still verify and report `signed: false`. Losing the private key does not invalidate old packs; it only means new packs get a new key, so record each key's fingerprint when it is created.

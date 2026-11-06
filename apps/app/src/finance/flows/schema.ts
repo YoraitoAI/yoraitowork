@@ -105,6 +105,8 @@ export const flowRunManifestSchema = z.object({
     columnLineage: z.array(z.object({ result: z.string(), sources: z.array(z.object({ table: z.string(), column: z.string() })) })),
     inputHash: z.string(), outputHash: z.string(),
   })).optional(),
+  /** The ledger when the run ended: event count and the hash of its last event. */
+  ledger: z.object({ events: z.number().int().positive(), head: z.string() }).optional(),
   startedAt: z.string(),
   finishedAt: z.string(),
   runHash: z.string(),
