@@ -8,6 +8,8 @@ import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner"
 import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
 import { draftFlowWithLocalModel } from "./local-author";
 import { verifyDecision } from "../actor/signature";
+import { actorFromEnv } from "../actor";
+import { signPackPayload, type PackSignature, type PackSignedPayload } from "../actor/pack-signature";
 import { patchStepInput } from "./authoring";
 import type { FlowLedger } from "./ledger";
 import type { FlowReplayStore } from "./replay";
@@ -226,7 +228,7 @@ export function createFlowTools(
     outputSchema: flowApprovalSchema,
     async run(input) {
       const approval = await approvalsStore.approve(input.approvalId, input.approver);
-      await options.ledger?.append({ runId: approval.runId, type: "approval.approved", data: { approvalId: approval.id, stepId: approval.stepId, payloadHash: approval.payloadHash, approver: input.approver } });
+      await options.ledger?.append({ actor: actorFromEnv(), runId: approval.runId, type: "approval.approved", data: { approvalId: approval.id, stepId: approval.stepId, payloadHash: approval.payloadHash, approver: input.approver } });
       return approval;
     },
   });
@@ -249,7 +251,11 @@ export function createFlowTools(
     async run(input) {
       const run = await runStore.get(input.runId);
       const approvals = await approvalsStore.list(input.runId);
-      const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
+      // The pack carries the ledger from the start up to this run's closing event, not just this run's events:
+      // the hash chain only verifies when the events are contiguous, so a per-run slice could never be checked offline.
+      const allEvents = await options.ledger?.read() ?? [];
+      const lastOfRun = allEvents.reduce((last, event, index) => event.runId === input.runId ? index : last, -1);
+      const ledger = lastOfRun < 0 ? [] : allEvents.slice(0, lastOfRun + 1);
       const verified = options.ledger ? (await options.ledger.verify()).ok : false;
       return { run, approvals, ledger, verified };
     },
@@ -314,7 +320,11 @@ export function createFlowTools(
       const run = await runStore.get(input.runId);
       if (!run) throw new Error(`Unknown run: ${input.runId}`);
       const approvals = await approvalsStore.list(input.runId);
-      const ledger = (await options.ledger?.read() ?? []).filter((event) => event.runId === input.runId);
+      // The pack carries the ledger from the start up to this run's closing event, not just this run's events:
+      // the hash chain only verifies when the events are contiguous, so a per-run slice could never be checked offline.
+      const allEvents = await options.ledger?.read() ?? [];
+      const lastOfRun = allEvents.reduce((last, event, index) => event.runId === input.runId ? index : last, -1);
+      const ledger = lastOfRun < 0 ? [] : allEvents.slice(0, lastOfRun + 1);
       const ledgerVerification = options.ledger ? await options.ledger.verify() : { ok: false, error: "No ledger is configured." };
       const signatureKey = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();
       const signedApprovals = approvals.filter((approval) => approval.decisionSignature);
@@ -330,7 +340,16 @@ export function createFlowTools(
       };
       const verification = { ...ledgerVerification, signatureVerification };
       const lineage = run.dataEvidence ?? [];
-      const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, lineage, approvals, ledger, verification };
+      // Sign the run, the manifest hash and the ledger as it ended, so a forger who rewrites both the manifest and the
+      // whole hash chain still cannot produce a valid pack. Signing is on when the desktop provides a key folder.
+      const signingDir = process.env.YORAITO_PACK_SIGNING_KEY_DIR?.trim();
+      let signature: PackSignature | undefined;
+      if (signingDir) {
+        const closing = [...ledger].reverse().find((event) => event.runId === input.runId && (event.type === "run.completed" || event.type === "run.failed"));
+        const payload: PackSignedPayload = { v: 1, runId: run.runId, runHash: run.runHash, ledger: run.ledger ?? null, closingEventHash: closing?.hash ?? null };
+        signature = await signPackPayload(signingDir, payload);
+      }
+      const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, lineage, approvals, ledger, verification, ...(signature ? { signature } : {}) };
       const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : input.path.toLowerCase().endsWith(".pdf") ? "pdf" : "json");
       let encoded: Uint8Array;
       if (format === "zip") {
@@ -352,6 +371,7 @@ export function createFlowTools(
           { name: "approvals.json", data: utf8Bytes(JSON.stringify(approvals, null, 2)) },
           { name: "ledger.jsonl", data: utf8Bytes(ledger.map((event) => JSON.stringify(event)).join("\n") + "\n") },
           { name: "verification.json", data: utf8Bytes(JSON.stringify(verification, null, 2)) },
+          ...(signature ? [{ name: "signature.json", data: utf8Bytes(JSON.stringify(signature, null, 2)) }] : []),
           ...screenshots,
         ]);
       } else if (format === "pdf") {
@@ -365,6 +385,7 @@ export function createFlowTools(
           `Flow: ${run.flowId} v${run.flowVersion}`,
           `Run hash: ${run.runHash}`,
           `Ledger verified: ${String(ledgerVerification.ok)}`,
+          ...(signature ? [`Signed: ed25519, key ${signature.keyId}`] : ["Signed: no (no signing key configured)"]),
           `Approvals signed: ${signatureVerification.signed}; signatures verified: ${String(signatureVerification.ok)}`,
           "",
           "Steps:",
