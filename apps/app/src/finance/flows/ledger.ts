@@ -1,4 +1,5 @@
 import { sha256 } from "../hash";
+import type { ActorStamp } from "../actor";
 
 export type FlowLedgerEvent = {
   seq: number;
@@ -6,12 +7,24 @@ export type FlowLedgerEvent = {
   runId: string;
   type: string;
   data: Record<string, unknown>;
+  /** Who performed the action. Covered by the hash; absent on events written before actors were recorded. */
+  actor?: ActorStamp;
   prevHash: string;
   hash: string;
 };
 
+export type LedgerAppendInput = { runId: string; type: string; data?: Record<string, unknown>; at?: string; actor?: ActorStamp | null };
+
+/** The fields a hash covers. `actor` is included only when present so older ledgers still verify. */
+export function eventHashPayload(event: Pick<FlowLedgerEvent, "seq" | "at" | "runId" | "type" | "data" | "prevHash"> & { actor?: ActorStamp | null }) {
+  return {
+    seq: event.seq, at: event.at, runId: event.runId, type: event.type, data: event.data, prevHash: event.prevHash,
+    ...(event.actor ? { actor: event.actor } : {}),
+  };
+}
+
 export interface FlowLedger {
-  append(input: { runId: string; type: string; data?: Record<string, unknown>; at?: string }): Promise<FlowLedgerEvent>;
+  append(input: LedgerAppendInput): Promise<FlowLedgerEvent>;
   read(): Promise<FlowLedgerEvent[]>;
   verify(): Promise<{ ok: boolean; error?: string }>;
 }
@@ -19,14 +32,15 @@ export interface FlowLedger {
 export class MemoryFlowLedger implements FlowLedger {
   private events: FlowLedgerEvent[] = [];
 
-  async append(input: { runId: string; type: string; data?: Record<string, unknown>; at?: string }): Promise<FlowLedgerEvent> {
+  async append(input: LedgerAppendInput): Promise<FlowLedgerEvent> {
     const previous = this.events.at(-1);
     const seq = (previous?.seq ?? 0) + 1;
     const at = input.at ?? new Date().toISOString();
     const data = input.data ?? {};
     const prevHash = previous?.hash ?? "0".repeat(64);
-    const hash = await sha256({ seq, at, runId: input.runId, type: input.type, data, prevHash });
-    const event = { seq, at, runId: input.runId, type: input.type, data, prevHash, hash };
+    const actor = input.actor ?? undefined;
+    const hash = await sha256(eventHashPayload({ seq, at, runId: input.runId, type: input.type, data, prevHash, actor }));
+    const event: FlowLedgerEvent = { seq, at, runId: input.runId, type: input.type, data, ...(actor ? { actor } : {}), prevHash, hash };
     this.events.push(event);
     return structuredClone(event);
   }
@@ -56,7 +70,7 @@ export class FileFlowLedger implements FlowLedger {
     }
   }
 
-  async append(input: { runId: string; type: string; data?: Record<string, unknown>; at?: string }): Promise<FlowLedgerEvent> {
+  async append(input: LedgerAppendInput): Promise<FlowLedgerEvent> {
     const task = async () => {
       const { appendFile, mkdir } = await import("node:fs/promises");
       const { dirname } = await import("node:path");
@@ -66,8 +80,9 @@ export class FileFlowLedger implements FlowLedger {
       const at = input.at ?? new Date().toISOString();
       const data = input.data ?? {};
       const prevHash = previous?.hash ?? "0".repeat(64);
-      const hash = await sha256({ seq, at, runId: input.runId, type: input.type, data, prevHash });
-      const event = { seq, at, runId: input.runId, type: input.type, data, prevHash, hash };
+      const actor = input.actor ?? undefined;
+      const hash = await sha256(eventHashPayload({ seq, at, runId: input.runId, type: input.type, data, prevHash, actor }));
+      const event: FlowLedgerEvent = { seq, at, runId: input.runId, type: input.type, data, ...(actor ? { actor } : {}), prevHash, hash };
       await mkdir(dirname(this.path), { recursive: true });
       await appendFile(this.path, `${JSON.stringify(event)}\n`, { mode: 0o600 });
       return event;
@@ -88,7 +103,7 @@ export async function verifyEvents(events: FlowLedgerEvent[]): Promise<{ ok: boo
     const event = events[index]!;
     if (event.seq !== index + 1) return { ok: false, error: `event ${index}: sequence is ${event.seq}` };
     if (event.prevHash !== prevHash) return { ok: false, error: `event ${event.seq}: prevHash mismatch` };
-    const hash = await sha256({ seq: event.seq, at: event.at, runId: event.runId, type: event.type, data: event.data, prevHash: event.prevHash });
+    const hash = await sha256(eventHashPayload(event));
     if (hash !== event.hash) return { ok: false, error: `event ${event.seq}: hash mismatch` };
     prevHash = event.hash;
   }
