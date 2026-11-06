@@ -39,7 +39,15 @@ export function createFinanceMcpServer(): McpServer {
     : modelSurface === "flow-analysis"
       ? financeTools.list().filter((descriptor) => descriptor.exposure === "flow" || descriptor.name.startsWith("finance.analysis."))
       : financeTools.modelFacingTools();
-  for (const descriptor of descriptors) {
+  // Tests and demos that play the human reviewer can ask for specific internal tools by name. A model is never
+  // given this variable: the launcher sets it only for scripted runs.
+  const extra = (process.env.YORAITO_EXTRA_TOOLS ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+  const chosen: Array<{ name: string; description: string }> = descriptors.map(({ name, description }) => ({ name, description }));
+  for (const name of extra) {
+    const tool = financeTools.get(name);
+    if (tool && !chosen.some((entry) => entry.name === name)) chosen.push({ name: tool.name, description: tool.description });
+  }
+  for (const descriptor of chosen) {
     const tool = financeTools.get(descriptor.name);
     if (!tool) continue;
     const inputSchema = tool.inputSchema instanceof z.ZodObject ? tool.inputSchema.shape : {};

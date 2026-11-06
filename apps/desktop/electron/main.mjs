@@ -99,6 +99,7 @@ import { createKeepAwake } from "./keep-awake.mjs";
 import { attachFloatingViewWindow, floatingViewWindowOptions } from "./floating-view-window.mjs";
 import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.mjs";
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
+import { installYoraitoNetworkPolicy } from "./yoraito-network-policy.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
 import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-demo.mjs";
 import { financeConnectorDelete, financeConnectorList, financeConnectorSave } from "./finance-connectors.mjs";
@@ -3164,6 +3165,10 @@ or use: pnpm dev:worktree`);
     holdSpellcheckerUntilActivation(workspaceStore.readDesktopBootstrapConfigSync());
     const systemCaCertificates = await runtimeManager.systemCaCertificates();
     session.defaultSession.setCertificateVerifyProc(createSystemCaCertificateVerifyProc(systemCaCertificates));
+    if (DESKTOP_DISTRIBUTION.flavor === "yoraito") {
+      // Local-only: the app's own windows may talk to this computer and nothing else (see yoraito-network-policy.mjs).
+      installYoraitoNetworkPolicy(session.defaultSession, { logDir: path.join(userDataPath, "logs") });
+    }
     installMediaPermissionHandlers(session, () => mainWindow);
     await runPendingNukeCleanup({
       env: process.env,

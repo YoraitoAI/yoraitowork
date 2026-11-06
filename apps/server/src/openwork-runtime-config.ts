@@ -49,6 +49,7 @@ import {
 import { CONNECT_MCP_SERVER_NAME_PREFIX } from "./connect-mcp-server-catalog.js";
 import { mergeBuiltinFinanceMcp } from "./builtin-finance-mcp.js";
 import { smallModelProfileTools } from "./yoraito-small-model-profile.js";
+import { withoutCloudMcp, yoraitoCloudToolsOff } from "./yoraito-local-only.js";
 import { appendOrganizationPrompts, OPENWORK_AGENT_PROMPT } from "./openwork-agent-prompt.js";
 
 export async function buildOpenworkRuntimeConfigObject(
@@ -77,7 +78,9 @@ export function buildOpenworkRuntimeConfigObjectFromSnapshot(
   const { managedPolicy: _managedPolicy, managedPrompt, ...engineConfig } = runtimeConfig;
   const provider = materializeLegacyFastProviders(runtimeProviderMap(runtimeConfig));
   const allowsProvider = organizationProviderGate(runtimeConfig.managedPolicy);
-  const smallModelTools = smallModelProfileTools();
+  // The small-model profile (optional) and the Yoraito cloud-tool removal (always, in that build) both hide tools.
+  const hiddenTools = { ...yoraitoCloudToolsOff(), ...(smallModelProfileTools() ?? {}) };
+  const smallModelTools = Object.keys(hiddenTools).length ? hiddenTools : null;
   return {
     ...engineConfig,
     ...(allowsProvider ? { enabled_providers: [
@@ -126,9 +129,9 @@ export function buildOpenworkRuntimeConfigObjectFromSnapshot(
       ...runtimePluginList(runtimeConfig).filter((plugin) => !isManagedPolicyPlugin(plugin) && !isLegacyBrowserPlugin(plugin)),
     ],
     ...(disabledProviders.length ? { disabled_providers: disabledProviders } : {}),
-    mcp: Object.fromEntries(Object.entries(
+    mcp: Object.fromEntries(withoutCloudMcp(Object.entries(
       mergeBuiltinFinanceMcp(runtimeMcpMap(runtimeConfig)),
-    ).filter(([name]) => !name.startsWith(CONNECT_MCP_SERVER_NAME_PREFIX))),
+    ).filter(([name]) => !name.startsWith(CONNECT_MCP_SERVER_NAME_PREFIX)))),
     ...(Object.keys(provider).length ? { provider } : {}),
   };
 }
