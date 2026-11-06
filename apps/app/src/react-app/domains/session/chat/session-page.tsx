@@ -1936,6 +1936,7 @@ export function SessionPage(props: SessionPageProps) {
                                 <SessionEmptyHero
                                   key={splitSession.sessionId}
                                   providerCount={providerCount}
+                                  onOpenJournalForm={props.sidebar.onOpenFlows}
                                   onRunTask={(prompt, attachments, handoff) => props.sidebar.onCreateTaskWithPrompt?.(splitSession.workspaceId, prompt, attachments, handoff)}
                                   onOpenProviderAuth={props.onOpenProviderAuth}
                                   composer={{
@@ -2024,6 +2025,7 @@ export function SessionPage(props: SessionPageProps) {
                     // default chat workspace instead of asking where to put it.
                     <SessionEmptyHero
                       providerCount={providerCount}
+                      onOpenJournalForm={props.sidebar.onOpenFlows}
                       busy={props.chatFirstBusy}
                       onRunTask={(prompt, attachments, handoff) => props.onChatFirstTask?.(prompt, attachments, handoff)}
                       onOpenProviderAuth={props.onOpenProviderAuth}
@@ -2047,6 +2049,7 @@ export function SessionPage(props: SessionPageProps) {
                         // carrying the previous workspace's text across.
                         key={props.newTaskComposer?.draftOwnerKey}
                         providerCount={providerCount}
+                        onOpenJournalForm={props.sidebar.onOpenFlows}
                         busy={!props.clientConnected}
                         onRunTask={(prompt, attachments, handoff) =>
                           props.sidebar.onCreateTaskWithPrompt?.(props.selectedWorkspaceId, prompt, attachments, handoff)

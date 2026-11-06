@@ -41,7 +41,7 @@ async function financeEnv(clientId) {
   return financeClientEnv(clientId);
 }
 
-async function call(tool, args = {}, clientId) {
+async function call(tool, args = {}, clientId, extraEnv = {}) {
   const command = sidecarCommand();
   const serverPath = process.env.YORAITO_FINANCE_MCP_SERVER?.trim()
     || path.join(process.resourcesPath, "finance-mcp", "server.mjs");
@@ -55,7 +55,7 @@ async function call(tool, args = {}, clientId) {
   const transport = new StdioClientTransport({
     command: command.command,
     args: command.args,
-    env: { ...command.env, ...env, YORAITO_FINANCE_MCP_STDIO: "1", ...(await financeConnectorEnv(env.YORAITO_CONNECTOR_FILE)), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench" },
+    env: { ...command.env, ...env, YORAITO_FINANCE_MCP_STDIO: "1", ...(await financeConnectorEnv(env.YORAITO_CONNECTOR_FILE)), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench", ...extraEnv },
     stderr: "pipe",
   });
   const client = new Client({ name: "yoraito-workbench", version: "1.0.0" });
@@ -151,6 +151,39 @@ export async function financeFlowApprove(approvalId) {
   await writeFile(temporary, JSON.stringify(next, null, 2), { mode: 0o600 });
   await rename(temporary, file);
   return next;
+}
+
+// --- Journal entries: a deterministic form, no model. -------------------------------------------------------------
+// The proposer is the signed-in local actor, never text from the form, and approval runs through the same server
+// tool as everything else, which enforces the reviewer role and that the proposer cannot approve their own entry.
+const JOURNAL_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+export async function financeJournalPropose(journal) {
+  if (!journal || typeof journal !== "object") throw new Error("A journal is required.");
+  const actor = await readLocalActor();
+  if (!actor.roles.includes("preparer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the preparer role.");
+  return call("finance_journal_propose", { journal, proposedBy: actor.id });
+}
+
+export function financeJournalList() {
+  return call("finance_journal_list", {});
+}
+
+export async function financeJournalApprove(proposalId) {
+  const id = String(proposalId ?? "").trim();
+  if (!JOURNAL_ID.test(id)) throw new Error("Invalid proposal id.");
+  const actor = await readLocalActor();
+  if (!actor.roles.includes("reviewer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the reviewer role.");
+  // finance_journal_approve is not offered to a model; this person-driven call opts in by name.
+  return call("finance_journal_approve", { proposalId: id, approver: actor.name }, undefined, { YORAITO_EXTRA_TOOLS: "finance.journal.approve" });
+}
+
+export async function financeJournalCommit(proposalId, journal) {
+  const id = String(proposalId ?? "").trim();
+  if (!JOURNAL_ID.test(id)) throw new Error("Invalid proposal id.");
+  const actor = await readLocalActor();
+  if (!actor.roles.includes("preparer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the preparer role.");
+  return call("finance_journal_commit", { proposalId: id, journal });
 }
 
 export function financeFlowResume(runId, approvalId) {
