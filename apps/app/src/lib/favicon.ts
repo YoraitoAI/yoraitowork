@@ -1,8 +1,12 @@
+import { isYoraitoDistribution } from "@/app/lib/distribution"
+
 /**
  * Paper rule "Pasted links get favicons": any http(s) URL in user or
  * assistant text renders with the site's favicon next to it.
  */
 export function faviconUrlForHref(href: string): string | null {
+  // YoraitoWork is local-only: a favicon request would tell a third party which sites the agent looked up.
+  if (isYoraitoDistribution()) return null
   try {
     const url = new URL(href)
     if (url.protocol !== "http:" && url.protocol !== "https:") return null
