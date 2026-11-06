@@ -1,3 +1,4 @@
+import { yoraitoEngineDenyRules } from "./yoraito-local-only.js";
 import { envKey, setEnv } from "@openwork/paths";
 import { startupPhase } from "./startup-phase.js";
 import type { EnginePermissionRule } from "./managed-policy-rules.js";
@@ -340,6 +341,8 @@ export function renderOpencodeV2Config(input: {
   const permissions: EngineV2PermissionRule[] = [
     ...(input.contextTools && input.contextPluginDirectory ? contextWrites.map(action => ({ action, resource: "*", effect: "ask" as const })) : []),
     ...agentPermissionEngineV2Rules(input.agentPermissionRules ?? []), ...(input.permissions ?? []),
+    // Last, so nothing above (including an "ask" for the same tool) can lift it. Empty outside the Yoraito build.
+    ...yoraitoEngineDenyRules(),
   ];
   return {
     $schema: "https://opencode.ai/config.json",
