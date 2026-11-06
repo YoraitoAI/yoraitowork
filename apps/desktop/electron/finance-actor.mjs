@@ -81,5 +81,7 @@ export async function financeActorEnv() {
     YORAITO_ACTOR_NAME: actor.name,
     YORAITO_ACTOR_ROLES: actor.roles.join(","),
     YORAITO_ACTOR_SIGNING_KEY: key.toString("base64"),
+    // Evidence packs are signed with an Ed25519 key kept in this folder (created on first export).
+    YORAITO_PACK_SIGNING_KEY_DIR: path.join(app.getPath("userData"), "finance"),
   };
 }
