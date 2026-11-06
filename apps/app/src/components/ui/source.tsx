@@ -1,5 +1,6 @@
 "use client"
 
+import { isYoraitoDistribution } from "@/app/lib/distribution"
 import {
   HoverCard,
   HoverCardContent,
@@ -53,14 +54,16 @@ export function SourceTrigger({
   className,
 }: SourceTriggerProps) {
   const { href, domain } = useSourceContext()
+  // In the local-only YoraitoWork build no favicon is requested: the request would carry the page URL to Google.
+  const localOnly = isYoraitoDistribution()
   const labelToShow = label ?? domain.replace("www.", "")
 
   return (
     <HoverCardTrigger render={<a href={href} target="_blank" rel="noopener noreferrer" className={cn(
                 "bg-muted text-muted-foreground hover:bg-muted-foreground/30 hover:text-primary inline-flex h-5 max-w-32 items-center gap-1 overflow-hidden rounded-full py-0 text-xs no-underline transition-colors duration-150",
-                showFavicon ? "pe-2 ps-1" : "px-1",
+                showFavicon && !localOnly ? "pe-2 ps-1" : "px-1",
                 className
-              )} />}>{showFavicon && (
+              )} />}>{showFavicon && !localOnly && (
                 <img
                   src={`https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(
                     href
@@ -96,15 +99,17 @@ export function SourceContent({
         className="flex flex-col gap-2 p-3"
       >
         <div className="flex items-center gap-1.5">
-          <img
-            src={`https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(
-              href
-            )}`}
-            alt="favicon"
-            className="size-4 rounded-full"
-            width={16}
-            height={16}
-          />
+          {!isYoraitoDistribution() && (
+            <img
+              src={`https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(
+                href
+              )}`}
+              alt="favicon"
+              className="size-4 rounded-full"
+              width={16}
+              height={16}
+            />
+          )}
           <div className="text-primary truncate text-sm">
             {domain.replace("www.", "")}
           </div>

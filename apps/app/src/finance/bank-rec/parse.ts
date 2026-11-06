@@ -23,6 +23,27 @@ const AMOUNT_ALIASES = ["amount", "transaction amount", "value", "amt", "net amo
 const REFERENCE_ALIASES = ["reference", "ref", "cheque", "cheque no", "chq", "chq no", "transaction id", "utr", "txn id"];
 const ACCOUNT_ALIASES = ["account", "account code", "ledger", "gl account", "account name", "code"];
 
+const BALANCE_ALIASES = ["balance", "closing balance", "running balance", "available balance"];
+
+/** True when a row reads like column headings: it has a date column and a money column (debit, credit or amount). */
+function looksLikeHeader(row: string[]): boolean {
+  const cells = row.map(normalizeHeader).filter(Boolean);
+  const has = (aliases: string[]) => cells.some((cell) => aliases.includes(cell));
+  return has(DATE_ALIASES) && (has(DEBIT_ALIASES) || has(CREDIT_ALIASES) || has(AMOUNT_ALIASES) || has(BALANCE_ALIASES));
+}
+
+/**
+ * Index of the heading row in a sheet. Bank exports usually start with title lines ("Bank Statement - <bank>",
+ * account number, period), so row 0 is often not the header; a parser that always used row 0 found no
+ * transactions at all. Row 0 wins when it already looks like headings, and when no row does the answer is 0,
+ * so files that parsed before parse the same way.
+ */
+export function detectHeaderRow(rows: string[][], maxScan = 30): number {
+  if (rows[0] && looksLikeHeader(rows[0])) return 0;
+  const found = rows.slice(0, maxScan).findIndex(looksLikeHeader);
+  return found === -1 ? 0 : found;
+}
+
 export function normalizeHeader(value: string): string {
   return value
     .replace(/^\uFEFF/, "")
@@ -53,6 +74,14 @@ function findColumn(headers: string[], aliases: string[]): number | null {
   }
   return null;
 }
+
+/**
+ * Opening, closing and brought-forward lines carry a balance, not a movement. A bank export lists them as rows with
+ * a date and no debit or credit, so they were read as transactions of 0 and showed up as two false "unmatched"
+ * exceptions on every reconciliation. Only a line with a zero or blank movement is ignored, so a real transaction
+ * that happens to be described "Opening balance transfer" still counts.
+ */
+const BALANCE_LINE = /^(opening|closing|brought forward|carried forward|balance b f|balance c f|b f|c f)\b|\b(opening|closing) balance\b/;
 
 export function mapStatementColumns(kind: "bank" | "ledger", headers: string[]): ColumnMapping {
   return {
@@ -159,8 +188,9 @@ export async function parseXlsx(bytes: Uint8Array): Promise<ParsedTable> {
     if (values.some((value) => value.trim() !== "")) rows.push(values);
   }
   if (rows.length === 0) return { headers: [], rows: [] };
-  const [headers, ...body] = rows;
-  return { headers: headers.map((header) => header.trim()), rows: body };
+  const headerIndex = detectHeaderRow(rows);
+  const headers = rows[headerIndex]!;
+  return { headers: headers.map((header) => header.trim()), rows: rows.slice(headerIndex + 1) };
 }
 
 export function stripCurrency(value: string): string {
@@ -244,6 +274,7 @@ export function parseStatement(
   const mapping = mapStatementColumns(kind, table.headers);
   const warnings: string[] = [];
   const rows: BankRecTxn[] = [];
+  let balanceLines = 0;
 
   table.rows.forEach((raw, index) => {
     const date = parseDate(raw[mapping.date], settings.dateFormat);
@@ -258,6 +289,11 @@ export function parseStatement(
       amount = kind === "bank" ? credit - debit : debit - credit;
     } else if (mapping.amount !== null) {
       amount = parseAmount(raw[mapping.amount]);
+    }
+
+    if ((amount === null || amount === 0) && BALANCE_LINE.test(normalizeHeader(description))) {
+      balanceLines += 1;
+      return;
     }
 
     if (!date || amount === null) {
@@ -276,6 +312,7 @@ export function parseStatement(
     });
   });
 
+  if (balanceLines > 0) warnings.push(`Ignored ${balanceLines} opening/closing balance line${balanceLines === 1 ? "" : "s"}; they are balances, not transactions.`);
   if (rows.length === 0) warnings.push("No usable rows. Check the header mapping and date/amount format.");
   return { kind, rows, mapping, warnings };
 }
