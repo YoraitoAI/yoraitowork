@@ -347,7 +347,7 @@ export function createFlowTools(
       if (signingDir) {
         const closing = [...ledger].reverse().find((event) => event.runId === input.runId && (event.type === "run.completed" || event.type === "run.failed"));
         const payload: PackSignedPayload = { v: 1, runId: run.runId, runHash: run.runHash, ledger: run.ledger ?? null, closingEventHash: closing?.hash ?? null };
-        signature = signPackPayload(signingDir, payload);
+        signature = await signPackPayload(signingDir, payload);
       }
       const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, lineage, approvals, ledger, verification, ...(signature ? { signature } : {}) };
       const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : input.path.toLowerCase().endsWith(".pdf") ? "pdf" : "json");
