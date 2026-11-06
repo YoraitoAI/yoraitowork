@@ -452,6 +452,11 @@ export type DesktopCommandMap = {
   financeFlowRuns: { args: [flowId?: string]; result: unknown[] };
   financeFlowApprovals: { args: [runId?: string]; result: unknown[] };
   financeFlowApprove: { args: [approvalId: string, approver: string]; result: unknown };
+  // Journal entries are prepared in a form, not by a model: the proposer is the signed-in local actor, never form text.
+  financeJournalPropose: { args: [journal: unknown]; result: unknown };
+  financeJournalList: { args: []; result: unknown[] };
+  financeJournalApprove: { args: [proposalId: string]; result: unknown };
+  financeJournalCommit: { args: [proposalId: string, journal: unknown]; result: unknown };
   financeFlowResume: { args: [runId: string, approvalId: string]; result: unknown };
   financeLocalActor: { args: []; result: { username: string; id: string; roles: string[] } };
   financeActorSaveRoles: { args: [roles: string[]]; result: unknown };

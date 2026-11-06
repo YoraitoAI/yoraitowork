@@ -9,6 +9,7 @@ import {
   DescriptiveButtonIcon,
   DescriptiveButtonTitle,
 } from "@/components/descriptive-button"
+import { withFinanceToolRule } from "@/lib/finance-prompt-rules"
 import { cn } from "@/lib/utils"
 
 export const FINANCE_QUICK_START = [
@@ -16,21 +17,21 @@ export const FINANCE_QUICK_START = [
     id: "close-flow",
     title: "Build a close flow",
     description: "Freeze a repeatable process with checks and evidence",
-    prompt: "Help me create a frozen close flow. Ask for the process and files, draft the steps and checks, and do not run any write without approval.",
+    prompt: withFinanceToolRule("Help me create a frozen close flow. Ask for the process and files, draft the steps and checks, and do not run any write without approval."),
     Icon: BanknotesIcon,
   },
   {
     id: "working-capital",
     title: "Working capital",
     description: "DSO, DIO, DPO, cash conversion cycle",
-    prompt: "Calculate our working capital: DSO, DIO, DPO, and the cash conversion cycle. Ask for the period figures you need.",
+    prompt: withFinanceToolRule("Calculate our working capital: DSO, DIO, DPO, and the cash conversion cycle. Ask for the period figures you need."),
     Icon: ChartBarSquareIcon,
   },
   {
     id: "earnings-quality",
     title: "Earnings quality",
     description: "Cash conversion, accruals, and flags",
-    prompt: "Assess our quality of earnings: cash conversion, accrual ratio, and any flags. Ask for the figures you need.",
+    prompt: withFinanceToolRule("Assess our quality of earnings: cash conversion, accrual ratio, and any flags. Ask for the figures you need."),
     Icon: ShieldCheckIcon,
   },
 ] as const
