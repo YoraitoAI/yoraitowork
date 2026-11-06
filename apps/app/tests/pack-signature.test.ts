@@ -39,10 +39,10 @@ async function exportPack(format: "json" | "zip" = "json", keyDir?: string) {
 }
 
 describe("signing key", () => {
-  test("is created once, kept private, and reused", () => {
+  test("is created once, kept private, and reused", async () => {
     const dir = mkdtempSync(join(tmpdir(), "yoraito-key-"));
     try {
-      const first = loadOrCreatePackKey(dir), second = loadOrCreatePackKey(dir);
+      const first = await loadOrCreatePackKey(dir), second = await loadOrCreatePackKey(dir);
       expect(second.keyId).toBe(first.keyId);
       expect(first.keyId).toMatch(/^[0-9a-f]{32}$/);
       expect(existsSync(join(dir, "pack-signing.key"))).toBe(true);
@@ -52,18 +52,18 @@ describe("signing key", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  test("a signature covers the payload exactly", () => {
+  test("a signature covers the payload exactly", async () => {
     const dir = mkdtempSync(join(tmpdir(), "yoraito-key-"));
     try {
       const payload: PackSignedPayload = { v: 1, runId: "r1", runHash: "h1", ledger: { events: 4, head: "abc" }, closingEventHash: "def" };
-      const signature = signPackPayload(dir, payload);
-      expect(verifyPackSignature(signature, payload)).toBe(true);
+      const signature = await signPackPayload(dir, payload);
+      expect(await verifyPackSignature(signature, payload)).toBe(true);
       for (const changed of [{ ...payload, runHash: "h2" }, { ...payload, ledger: { events: 3, head: "abc" } }, { ...payload, closingEventHash: null }, { ...payload, runId: "r2" }]) {
-        expect(verifyPackSignature(signature, changed)).toBe(false);
+        expect(await verifyPackSignature(signature, changed)).toBe(false);
       }
-      expect(verifyPackSignature({ ...signature, value: Buffer.from("not a signature").toString("base64") }, payload)).toBe(false);
-      expect(verifyPackSignature({ ...signature, keyId: "0".repeat(32) }, payload)).toBe(false);
-      expect(keyIdOf(signature.publicKey)).toBe(signature.keyId);
+      expect(await verifyPackSignature({ ...signature, value: Buffer.from("not a signature").toString("base64") }, payload)).toBe(false);
+      expect(await verifyPackSignature({ ...signature, keyId: "0".repeat(32) }, payload)).toBe(false);
+      expect(await keyIdOf(signature.publicKey)).toBe(signature.keyId);
       expect(canonicalJson({ b: 1, a: { d: 1, c: 2 } })).toBe('{"a":{"c":2,"d":1},"b":1}');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -79,7 +79,7 @@ describe("signed evidence packs", () => {
           const verdict = await verifyEvidenceFile(pack.path) as Verdict;
           expect(verdict.ok).toBe(true);
           expect(verdict.signature).toMatchObject({ signed: true, valid: true, trusted: null });
-          expect(verdict.signature.keyId).toBe(loadOrCreatePackKey(keyDir).keyId);
+          expect(verdict.signature.keyId).toBe((await loadOrCreatePackKey(keyDir)).keyId);
         } finally { pack.cleanup(); }
       }
     } finally { rmSync(keyDir, { recursive: true, force: true }); }
@@ -90,7 +90,7 @@ describe("signed evidence packs", () => {
     try {
       const pack = await exportPack("json", keyDir);
       try {
-        const right = loadOrCreatePackKey(keyDir).keyId;
+        const right = (await loadOrCreatePackKey(keyDir)).keyId;
         expect((await verifyEvidenceFile(pack.path, { trustedKey: right }) as Verdict).ok).toBe(true);
         expect((await verifyEvidenceFile(pack.path, { trustedKey: join(keyDir, "pack-signing.pub") }) as Verdict).ok).toBe(true);
         const other = await verifyEvidenceFile(pack.path, { trustedKey: "f".repeat(32) }) as Verdict;
@@ -116,13 +116,13 @@ describe("signed evidence packs", () => {
       const keyDir = mkdtempSync(join(tmpdir(), "yoraito-key-"));
       const pack = await exportPack("json", keyDir);
       const original = JSON.parse(readFileSync(pack.path, "utf8"));
-      const check = async (mutate: (p: any) => void, trustedKey?: string) => {
-        const copy = JSON.parse(JSON.stringify(original)); mutate(copy);
+      const check = async (mutate: (p: any) => void | Promise<void>, trustedKey?: string) => {
+        const copy = JSON.parse(JSON.stringify(original)); await mutate(copy);
         const file = join(pack.dir, `f-${Math.random().toString(36).slice(2)}.json`);
         writeFileSync(file, JSON.stringify(copy));
         return await verifyEvidenceFile(file, trustedKey ? { trustedKey } : {}) as Verdict;
       };
-      return { check, original, keyId: loadOrCreatePackKey(keyDir).keyId, cleanup: () => { pack.cleanup(); rmSync(keyDir, { recursive: true, force: true }); } };
+      return { check, original, keyId: (await loadOrCreatePackKey(keyDir)).keyId, cleanup: () => { pack.cleanup(); rmSync(keyDir, { recursive: true, force: true }); } };
     }
     const rehashChain = (events: any[], from: number) => {
       for (let i = from; i < events.length; i += 1) {
@@ -149,7 +149,7 @@ describe("signed evidence packs", () => {
     test("a forger who signs with their OWN key gets a valid signature but is rejected by the trusted key", async () => {
       const { check, keyId, cleanup } = await signedPack();
       try {
-        const forge = (p: any) => {
+        const forge = async (p: any) => {
           p.ledger[1].data = { forged: true }; rehashChain(p.ledger, 1);
           p.run.ledger = { events: p.run.ledger.events, head: p.ledger[p.run.ledger.events - 1].hash };
           const { runHash, ...body } = p.run; p.run.runHash = sha(body);
@@ -157,7 +157,7 @@ describe("signed evidence packs", () => {
           const pair = generateKeyPairSync("ed25519");
           const publicKey = pair.publicKey.export({ type: "spki", format: "der" }).toString("base64");
           const payload = { v: 1, runId: p.run.runId, runHash: p.run.runHash, ledger: p.run.ledger, closingEventHash: p.ledger.at(-1).hash };
-          p.signature = { alg: "ed25519", keyId: keyIdOf(publicKey), publicKey, signedAt: "2026-11-06T00:00:00.000Z", value: sign(null, Buffer.from(canonicalJson(payload)), pair.privateKey).toString("base64") };
+          p.signature = { alg: "ed25519", keyId: await keyIdOf(publicKey), publicKey, signedAt: "2026-11-06T00:00:00.000Z", value: sign(null, Buffer.from(canonicalJson(payload)), pair.privateKey).toString("base64") };
         };
         const withoutTrust = await check(forge);
         expect(withoutTrust.signature).toMatchObject({ signed: true, valid: true }); // internally consistent: nothing to catch it without a trust anchor

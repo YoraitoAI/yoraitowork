@@ -1,6 +1,4 @@
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import type { KeyObject } from "node:crypto";
 
 /**
  * Evidence packs are signed so an auditor can tell a pack from tampering by someone who rewrote the manifest AND
@@ -42,11 +40,15 @@ const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(sta
 /** Canonical JSON: keys sorted at every level. The offline verifier uses the identical function. */
 export const canonicalJson = (value: unknown): string => JSON.stringify(stable(value));
 
-export function keyIdOf(publicKeyBase64: string): string {
+export async function keyIdOf(publicKeyBase64: string): Promise<string> {
+  const { createHash } = await import("node:crypto");
   return createHash("sha256").update(Buffer.from(publicKeyBase64, "base64")).digest("hex").slice(0, 32);
 }
 
-export function loadOrCreatePackKey(dir: string): { privateKey: KeyObject; publicKey: string; keyId: string } {
+export async function loadOrCreatePackKey(dir: string): Promise<{ privateKey: KeyObject; publicKey: string; keyId: string }> {
+  const { createPrivateKey, createPublicKey, generateKeyPairSync } = await import("node:crypto");
+  const { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
   const privatePath = join(dir, PRIVATE_FILE);
   if (!existsSync(privatePath)) {
     mkdirSync(dir, { recursive: true });
@@ -57,18 +59,20 @@ export function loadOrCreatePackKey(dir: string): { privateKey: KeyObject; publi
   }
   const privateKey = createPrivateKey(readFileSync(privatePath));
   const publicKey = createPublicKey(privateKey).export({ type: "spki", format: "der" }).toString("base64");
-  return { privateKey, publicKey, keyId: keyIdOf(publicKey) };
+  return { privateKey, publicKey, keyId: await keyIdOf(publicKey) };
 }
 
-export function signPackPayload(dir: string, payload: PackSignedPayload, now: () => Date = () => new Date()): PackSignature {
-  const key = loadOrCreatePackKey(dir);
+export async function signPackPayload(dir: string, payload: PackSignedPayload, now: () => Date = () => new Date()): Promise<PackSignature> {
+  const { sign } = await import("node:crypto");
+  const key = await loadOrCreatePackKey(dir);
   const value = sign(null, Buffer.from(canonicalJson(payload)), key.privateKey).toString("base64");
   return { alg: "ed25519", keyId: key.keyId, publicKey: key.publicKey, signedAt: now().toISOString(), value };
 }
 
-export function verifyPackSignature(signature: PackSignature, payload: PackSignedPayload): boolean {
+export async function verifyPackSignature(signature: PackSignature, payload: PackSignedPayload): Promise<boolean> {
   try {
-    if (signature.alg !== "ed25519" || keyIdOf(signature.publicKey) !== signature.keyId) return false;
+    const { createPublicKey, verify } = await import("node:crypto");
+    if (signature.alg !== "ed25519" || (await keyIdOf(signature.publicKey)) !== signature.keyId) return false;
     const publicKey = createPublicKey({ key: Buffer.from(signature.publicKey, "base64"), format: "der", type: "spki" });
     return verify(null, Buffer.from(canonicalJson(payload)), publicKey, Buffer.from(signature.value, "base64"));
   } catch {
