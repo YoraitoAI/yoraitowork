@@ -87,9 +87,19 @@ export function buildOpenworkRuntimeConfigObjectFromSnapshot(
       ...Object.keys(provider).filter((id) => ORGANIZATION_PROVIDER_ID.test(id)),
       ...(allowsProvider("opencode") ? ["opencode"] : []),
     ] } : {}),
-    permission: { ...engineConfig.permission, ...permissions },
+    // Hidden tools are applied everywhere the engine looks. In the installed Yoraito build every chat turn ran as the
+    // built-in "build" agent, not "openwork", so listing them only on "openwork" hid nothing: a model still called
+    // drive_file_status and webfetch. Global `tools` covers every agent, `agent.build` the one the chat uses, and
+    // `permission` deny wins over anything a policy or user setting says.
+    ...(smallModelTools ? { tools: smallModelTools } : {}),
+    permission: {
+      ...engineConfig.permission,
+      ...permissions,
+      ...Object.fromEntries(Object.keys(smallModelTools ?? {}).map((name) => [name, "deny" as const])),
+    },
     default_agent: runtimeConfig.default_agent ?? "openwork",
     agent: {
+      ...(smallModelTools ? { build: { tools: smallModelTools } } : {}),
       openwork: {
         description: "OpenWork default agent",
         mode: "primary",

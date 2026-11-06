@@ -73,9 +73,31 @@ describe("runtime config in the Yoraito build", () => {
     expect(Object.keys(config.mcp)).not.toContain("openwork-cloud");
   });
 
+  test("hides them on the agent the chat really uses, globally, and by permission", () => {
+    // Regression: the installed build ran every turn as "build", so hiding tools only on "openwork" did nothing.
+    process.env.OPENWORK_DESKTOP_DISTRIBUTION = "yoraito";
+    try {
+      const config = buildOpenworkRuntimeConfigObjectFromSnapshot({}) as {
+        tools?: Record<string, boolean>; permission: Record<string, unknown>;
+        agent: Record<string, { tools?: Record<string, boolean> }>;
+      };
+      for (const name of ["drive_file_status", "drive_pull_file", "drive_push_file", "webfetch", "websearch"]) {
+        expect(config.tools?.[name]).toBe(false);
+        expect(config.agent.build?.tools?.[name]).toBe(false);
+        expect(config.agent.openwork?.tools?.[name]).toBe(false);
+        expect(config.permission[name]).toBe("deny");
+      }
+      expect(config.tools?.openwork_context).toBeUndefined(); // local tools are untouched
+    } finally {
+      if (saved === undefined) delete process.env.OPENWORK_DESKTOP_DISTRIBUTION; else process.env.OPENWORK_DESKTOP_DISTRIBUTION = saved;
+    }
+  });
+
   test("changes nothing for other builds", () => {
     const config = run(undefined);
     expect(config.agent.openwork.tools).toBeUndefined();
+    expect((config as { tools?: unknown }).tools).toBeUndefined();
+    expect((config.agent as Record<string, unknown>).build).toBeUndefined();
     expect(Object.keys(config.mcp)).toContain("openwork-cloud");
   });
 });
