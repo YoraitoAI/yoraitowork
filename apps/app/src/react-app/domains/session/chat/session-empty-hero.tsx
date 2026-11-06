@@ -36,6 +36,8 @@ type HeroSuggestion = {
   prompt: string;
 };
 
+export const JOURNAL_SUGGESTION_TITLE = "Prepare a journal";
+
 const DEFAULT_SUGGESTIONS: HeroSuggestion[] = [
   {
     title: "Build a close flow",
@@ -53,7 +55,7 @@ const DEFAULT_SUGGESTIONS: HeroSuggestion[] = [
     prompt: "Find the outstanding invoice emails in my connected mailbox, summarize what is unpaid, and draft a polite follow-up for approval. Do not send it.",
   },
   {
-    title: "Prepare a journal",
+    title: JOURNAL_SUGGESTION_TITLE,
     description: "Build a balanced entry and send it for review.",
     prompt: "Help me prepare a balanced journal entry. Ask for the entity, period, accounts, amounts, and memo, then propose it for approval.",
   },
@@ -70,6 +72,8 @@ export type SessionEmptyHeroProps = {
     handoff?: NewTaskComposerHandoff,
   ) => void | Promise<void>;
   onOpenProviderAuth?: () => void;
+  /** Yoraito: open the journal form instead of starting a chat, so a journal is never prepared through a model. */
+  onOpenJournalForm?: () => void;
   /** Workspace-scoped wiring for the full composer (skills, agents, models). */
   composer?: NewTaskComposerContext | null;
 };
@@ -277,7 +281,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
             key={suggestion.title}
             className="min-h-10 items-center rounded-xl bg-background px-3 py-2 text-foreground hover:border-foreground/20 hover:bg-muted/60 max-lg:min-h-11"
             aria-label={`${suggestion.title}: ${suggestion.description}`}
-            onClick={() => fillPrompt(suggestion.prompt)}
+            onClick={() => (props.onOpenJournalForm && isYoraitoDistribution() && suggestion.title === JOURNAL_SUGGESTION_TITLE ? props.onOpenJournalForm() : fillPrompt(suggestion.prompt))}
           >
             <DescriptiveButtonTitle>{suggestion.title}</DescriptiveButtonTitle>
           </DescriptiveButton>
