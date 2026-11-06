@@ -36,6 +36,9 @@ const approveTool = defineFinanceTool({
   description: "Approve a pending journal proposal. The proposer cannot approve their own entry.",
   category: "calculation",
   sideEffect: "write",
+  // Approval is a human decision. Offered to a model, `approver` is free text and the approval is signed with the
+  // app user's identity, so an agent could approve its own proposal as someone else. Humans approve through the app.
+  exposure: "internal",
   inputSchema: z.object({ proposalId: z.string().min(1), approver: z.string().min(1) }),
   outputSchema: approvalProposalSchema,
   async run(input) {
