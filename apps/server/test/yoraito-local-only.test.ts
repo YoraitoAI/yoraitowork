@@ -1,17 +1,28 @@
 import { describe, expect, test } from "bun:test";
 
 import { buildOpenworkRuntimeConfigObjectFromSnapshot } from "../src/openwork-runtime-config";
-import { YORAITO_CLOUD_TOOL_NAMES, isOpenworkCloudMcp, withoutCloudMcp, yoraitoCloudToolsOff } from "../src/yoraito-local-only";
+import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, isOpenworkCloudMcp, withoutCloudMcp, yoraitoAllowsWeb, yoraitoCloudToolsOff } from "../src/yoraito-local-only";
 
 const yoraito = { OPENWORK_DESKTOP_DISTRIBUTION: "yoraito" };
 
 describe("cloud tools in the Yoraito build", () => {
   test("every cloud tool is switched off in the Yoraito build and none elsewhere", () => {
     const off = yoraitoCloudToolsOff(yoraito);
-    expect(Object.keys(off).sort()).toEqual([...YORAITO_CLOUD_TOOL_NAMES].sort());
+    expect(Object.keys(off).sort()).toEqual([...YORAITO_CLOUD_TOOL_NAMES, ...YORAITO_WEB_TOOL_NAMES].sort());
     expect(Object.values(off).every((value) => value === false)).toBe(true);
     expect(yoraitoCloudToolsOff({})).toEqual({});
     expect(yoraitoCloudToolsOff({ OPENWORK_DESKTOP_DISTRIBUTION: "openwork" })).toEqual({});
+  });
+
+  test("web fetch and search are off by default in the Yoraito build and on only when asked for", () => {
+    const off = yoraitoCloudToolsOff(yoraito);
+    for (const name of ["webfetch", "websearch", "codesearch"]) expect(off[name]).toBe(false);
+    const allowed = yoraitoCloudToolsOff({ ...yoraito, YORAITO_ALLOW_WEB: "1" });
+    for (const name of ["webfetch", "websearch", "codesearch"]) expect(allowed[name]).toBeUndefined();
+    expect(allowed.drive_pull_file).toBe(false); // allowing the web never re-enables cloud tools
+    expect(yoraitoAllowsWeb({ YORAITO_ALLOW_WEB: " 1 " })).toBe(true);
+    for (const value of [undefined, "", "0", "true", "yes"]) expect(yoraitoAllowsWeb({ YORAITO_ALLOW_WEB: value })).toBe(false);
+    expect(yoraitoCloudToolsOff({ YORAITO_ALLOW_WEB: "1" })).toEqual({}); // other builds are untouched either way
   });
 
   test("the Drive tools that tried to upload a local file are in the list", () => {
@@ -58,6 +69,7 @@ describe("runtime config in the Yoraito build", () => {
     const config = run("yoraito");
     expect(config.agent.openwork.tools?.drive_pull_file).toBe(false);
     expect(config.agent.openwork.tools?.drive_push_file).toBe(false);
+    expect(config.agent.openwork.tools?.webfetch).toBe(false);
     expect(Object.keys(config.mcp)).not.toContain("openwork-cloud");
   });
 
