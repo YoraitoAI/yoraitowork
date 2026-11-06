@@ -22,6 +22,8 @@ const env = {
   YORAITO_APPROVAL_DIR: join(root, "approvals"),
   YORAITO_JOURNAL_APPROVAL_DIR: join(root, "journal-approvals"),
   YORAITO_LEDGER_PATH: join(root, "ledger.jsonl"),
+  // The scripted run plays the human reviewer; journal approval is not offered to a model.
+  YORAITO_EXTRA_TOOLS: "finance.journal.approve",
 };
 let transport;
 let client;

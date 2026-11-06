@@ -5,7 +5,7 @@ import test from "node:test";
 import { yoraitoIsolationEnv } from "../electron/yoraito-isolation.mjs";
 
 test("every persistent path is under the YoraitoWork user-data root", () => {
-  const root = "/tmp/YoraitoWork/user-data";
+  const root = path.resolve("/tmp/YoraitoWork/user-data"); // resolve: on Windows this gains a drive letter
   const env = yoraitoIsolationEnv(root);
   const forbidden = [
     "/.config/openwork",

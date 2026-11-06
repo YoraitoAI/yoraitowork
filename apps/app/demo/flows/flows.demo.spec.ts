@@ -29,6 +29,8 @@ test("packaged workbench: run, approve, resume, and inspect evidence", async () 
     YORAITO_DRAFT_DIR: join(userData, "finance", "drafts"),
     YORAITO_DECISION_DIR: join(userData, "finance", "decisions"),
     YORAITO_LEDGER_PATH: join(userData, "finance", "ledger.jsonl"),
+    // This spec plays the human reviewer; journal approval is not offered to a model.
+    YORAITO_EXTRA_TOOLS: "finance.journal.approve",
     YORAITO_REPLAY_DIR: join(userData, "finance", "replay"),
   };
 
