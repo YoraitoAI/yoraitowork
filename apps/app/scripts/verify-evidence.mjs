@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { listZipEntries, readZipTextEntry, zipEntryMap } from "@openwork/workbook";
+import { verifyPackSignature } from "./verify-evidence.signature.mjs";
 
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -50,20 +51,26 @@ async function readPack(path) {
     const lineage = JSON.parse(await readZipTextEntry(bytes, map, "lineage.json") ?? "[]");
     const ledger = (await readZipTextEntry(bytes, map, "ledger.jsonl") ?? "").split("\n").filter(Boolean).map((line) => JSON.parse(line));
     const verification = JSON.parse(await readZipTextEntry(bytes, map, "verification.json") ?? "null");
-    return { manifest, lineage, ledger, verification };
+    const signatureText = await readZipTextEntry(bytes, map, "signature.json");
+    return { manifest, lineage, ledger, verification, ...(signatureText ? { signature: JSON.parse(signatureText) } : {}) };
   }
   const pack = JSON.parse(new TextDecoder().decode(bytes));
-  return { manifest: pack.run, lineage: pack.lineage ?? pack.run?.dataEvidence ?? [], ledger: pack.ledger ?? [], verification: pack.verification };
+  return { manifest: pack.run, lineage: pack.lineage ?? pack.run?.dataEvidence ?? [], ledger: pack.ledger ?? [], verification: pack.verification, signature: pack.signature };
 }
 
-export async function verifyEvidenceFile(path) {
+export async function verifyEvidenceFile(path, options = {}) {
   const pack = await readPack(path);
   const chain = verifyLedger(pack.ledger);
   const { runHash, ...manifestBody } = pack.manifest ?? {};
   const manifestHashOk = typeof runHash === "string" && sha256(manifestBody) === runHash;
   const binding = verifyBinding(pack.manifest, pack.ledger);
+  const signature = await verifyPackSignature(pack, options.trustedKey);
+  // A signature that is present must verify. When the caller names a key they trust, the pack must be signed by it:
+  // an unsigned pack, or one signed by a different key, then fails.
+  const signatureOk = (signature.signed ? signature.valid : true) && (options.trustedKey ? signature.trusted === true : true);
   return {
-    ok: Boolean(pack.manifest?.runId) && Boolean(pack.verification?.ok) && chain.ok && manifestHashOk && binding.ok,
+    ok: Boolean(pack.manifest?.runId) && Boolean(pack.verification?.ok) && chain.ok && manifestHashOk && binding.ok && signatureOk,
+    signature,
     ledgerBound: binding.bound,
     ...(binding.error ? { bindingError: binding.error } : {}),
     runId: pack.manifest?.runId ?? null,
@@ -75,13 +82,16 @@ export async function verifyEvidenceFile(path) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const path = process.argv[2];
-  if (!path) {
-    console.error("usage: verify-evidence <evidence.json|evidence.zip>");
+  const args = process.argv.slice(2);
+  const flag = args.indexOf("--trusted-key");
+  const trustedKey = flag >= 0 ? args[flag + 1] : undefined;
+  const path = args.find((arg, index) => !arg.startsWith("--") && index !== flag + 1);
+  if (!path || (flag >= 0 && !trustedKey)) {
+    console.error("usage: verify-evidence <evidence.json|evidence.zip> [--trusted-key <32-hex key id | pack-signing.pub>]");
     process.exit(2);
   }
   try {
-    const result = await verifyEvidenceFile(path);
+    const result = await verifyEvidenceFile(path, { trustedKey });
     console.log(JSON.stringify(result, null, 2));
     if (!result.ok) process.exitCode = 1;
   } catch (error) {

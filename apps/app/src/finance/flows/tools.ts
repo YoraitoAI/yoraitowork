@@ -9,6 +9,7 @@ import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
 import { draftFlowWithLocalModel } from "./local-author";
 import { verifyDecision } from "../actor/signature";
 import { actorFromEnv } from "../actor";
+import { signPackPayload, type PackSignature, type PackSignedPayload } from "../actor/pack-signature";
 import { patchStepInput } from "./authoring";
 import type { FlowLedger } from "./ledger";
 import type { FlowReplayStore } from "./replay";
@@ -339,7 +340,16 @@ export function createFlowTools(
       };
       const verification = { ...ledgerVerification, signatureVerification };
       const lineage = run.dataEvidence ?? [];
-      const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, lineage, approvals, ledger, verification };
+      // Sign the run, the manifest hash and the ledger as it ended, so a forger who rewrites both the manifest and the
+      // whole hash chain still cannot produce a valid pack. Signing is on when the desktop provides a key folder.
+      const signingDir = process.env.YORAITO_PACK_SIGNING_KEY_DIR?.trim();
+      let signature: PackSignature | undefined;
+      if (signingDir) {
+        const closing = [...ledger].reverse().find((event) => event.runId === input.runId && (event.type === "run.completed" || event.type === "run.failed"));
+        const payload: PackSignedPayload = { v: 1, runId: run.runId, runHash: run.runHash, ledger: run.ledger ?? null, closingEventHash: closing?.hash ?? null };
+        signature = signPackPayload(signingDir, payload);
+      }
+      const pack = { schemaVersion: 1, exportedAt: new Date().toISOString(), run, lineage, approvals, ledger, verification, ...(signature ? { signature } : {}) };
       const format = input.format ?? (input.path.toLowerCase().endsWith(".zip") ? "zip" : input.path.toLowerCase().endsWith(".pdf") ? "pdf" : "json");
       let encoded: Uint8Array;
       if (format === "zip") {
@@ -361,6 +371,7 @@ export function createFlowTools(
           { name: "approvals.json", data: utf8Bytes(JSON.stringify(approvals, null, 2)) },
           { name: "ledger.jsonl", data: utf8Bytes(ledger.map((event) => JSON.stringify(event)).join("\n") + "\n") },
           { name: "verification.json", data: utf8Bytes(JSON.stringify(verification, null, 2)) },
+          ...(signature ? [{ name: "signature.json", data: utf8Bytes(JSON.stringify(signature, null, 2)) }] : []),
           ...screenshots,
         ]);
       } else if (format === "pdf") {
@@ -374,6 +385,7 @@ export function createFlowTools(
           `Flow: ${run.flowId} v${run.flowVersion}`,
           `Run hash: ${run.runHash}`,
           `Ledger verified: ${String(ledgerVerification.ok)}`,
+          ...(signature ? [`Signed: ed25519, key ${signature.keyId}`] : ["Signed: no (no signing key configured)"]),
           `Approvals signed: ${signatureVerification.signed}; signatures verified: ${String(signatureVerification.ok)}`,
           "",
           "Steps:",
