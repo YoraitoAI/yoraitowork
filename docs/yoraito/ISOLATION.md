@@ -92,3 +92,11 @@ The isolated OpenCode DBs and server runtime were created under the temp root. `
 - A signed/installed YoraitoWork profile with a real keychain (not the mock test keychain) and a full session/model call.
 - Migration of an existing OpenWork profile is explicitly refused or offered as an import, never silent.
 - Update feed independence.
+
+## Tools the model cannot use (YoraitoWork build)
+
+Tested against the installed build with a hosted model, 2026-11-06:
+
+- **OpenWork Cloud tools** (`drive_pull_file`, `drive_push_file`, `drive_upload_file`, the Gmail and Outlook draft tools, the capability gateway) are hidden from the agent, and OpenWork Cloud MCP servers (`*.openworklabs.com`) are not registered. There is no cloud login in this build, so these could only fail or, worse, try to move a local file toward the cloud.
+- **Web tools** (`webfetch`, `websearch`, `codesearch`) are hidden by default. `webfetch` fetches any URL the model names, so data from a document can leave the computer inside a URL; a live test sent `?note=cash-balance-123456` to a public site successfully. To allow them, start the app with `YORAITO_ALLOW_WEB=1`.
+- **Journal approval** (`finance.journal.approve`) is not offered to the model. Humans approve in the app; scripted runs that play the reviewer opt in with `YORAITO_EXTRA_TOOLS=finance.journal.approve`.
