@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { renderOpencodeV2Config } from "../src/managed-opencode-v2";
-import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, yoraitoEngineDenyRules } from "../src/yoraito-local-only";
+import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, yoraitoEngineConfigContent, yoraitoEngineDenyRules } from "../src/yoraito-local-only";
 
 type Rule = { action: string; resource: string; effect: string };
 const saved = process.env.OPENWORK_DESKTOP_DISTRIBUTION;
@@ -57,5 +57,27 @@ describe("other builds", () => {
     expect(render(undefined).permissions).toBeUndefined();
     expect(render("openwork").permissions).toBeUndefined();
     expect(yoraitoEngineDenyRules({})).toEqual([]);
+  });
+});
+
+describe("the denials as inline engine config, which a project's own config cannot override", () => {
+  test("carries every denial, as the engine reads them", () => {
+    const content = yoraitoEngineConfigContent({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito" });
+    expect(content).toBeDefined();
+    const parsed = JSON.parse(content ?? "{}") as { permissions?: Rule[] };
+    expect(parsed.permissions).toEqual(yoraitoEngineDenyRules({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito" }));
+    for (const name of [...YORAITO_CLOUD_TOOL_NAMES, ...YORAITO_WEB_TOOL_NAMES]) {
+      expect(parsed.permissions?.some((rule) => rule.action === name && rule.effect === "deny")).toBe(true);
+    }
+  });
+
+  test("is absent outside the Yoraito build, so other builds are unchanged", () => {
+    expect(yoraitoEngineConfigContent({ OPENWORK_DESKTOP_DISTRIBUTION: "public" })).toBeUndefined();
+    expect(yoraitoEngineConfigContent({})).toBeUndefined();
+  });
+
+  test("turning the web tools on with YORAITO_ALLOW_WEB leaves webfetch out of the denials", () => {
+    const parsed = JSON.parse(yoraitoEngineConfigContent({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito", YORAITO_ALLOW_WEB: "1" }) ?? "{}") as { permissions?: Rule[] };
+    expect(parsed.permissions?.some((rule) => rule.action === "webfetch")).toBe(false);
   });
 });
