@@ -32,6 +32,7 @@ export const dataIngestTool = defineFinanceTool({
       columns: z.array(z.object({ name: z.string(), type: z.string() })),
       sheet: z.string().optional(),
       skippedSheets: z.array(z.string()).optional(),
+      header: z.object({ row: z.number().int().positive(), skippedRows: z.number().int().nonnegative(), skippedSha256: z.string().optional() }).optional(),
     })),
   }),
   async run(input) {
@@ -57,12 +58,13 @@ export const dataIngestTool = defineFinanceTool({
         ...(source.headerRow !== undefined ? { headerRow: source.headerRow } : {}),
       }) as {
         parquetPath: string; parquetHash: string; rows: number; columns: Array<{ name: string; type: string }>;
-        sheet?: string; skippedSheets?: string[];
+        sheet?: string; skippedSheets?: string[]; header?: { row: number; skippedRows: number; skippedSha256?: string };
       };
       parquet.push({
         table, file, parquetHash: result.parquetHash, rows: result.rows, columns: result.columns,
         ...(result.sheet !== undefined ? { sheet: result.sheet } : {}),
         ...(result.skippedSheets ? { skippedSheets: result.skippedSheets } : {}),
+        ...(result.header ? { header: result.header } : {}),
       });
     }
     return { snapshotId: snapshot.snapshotId, manifestPath: snapshot.manifestPath, files: snapshot.files, parquet };

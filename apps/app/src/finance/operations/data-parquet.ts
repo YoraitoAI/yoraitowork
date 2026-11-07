@@ -49,6 +49,12 @@ export function selectHeaderRow(grid: string[][], headerRow?: number | "auto"): 
   return index === -1 ? 0 : index;
 }
 
+/** The heading row used and what was skipped above it (a hash of the skipped text), for the evidence. */
+function headerEvidence(grid: string[][], headerIndex: number, sha256: (text: string) => string) {
+  const skipped = grid.slice(0, headerIndex);
+  return { row: headerIndex + 1, skippedRows: skipped.length, ...(skipped.length ? { skippedSha256: sha256(JSON.stringify(skipped)) } : {}) };
+}
+
 export const dataParquetTool = defineFinanceTool({
   name: "data.parquet",
   title: "Convert a snapshot file to Parquet",
@@ -68,10 +74,12 @@ export const dataParquetTool = defineFinanceTool({
     snapshotId: z.string(), table: z.string(), parquetPath: z.string(), parquetHash: z.string(), rows: z.number().int().nonnegative(), columns: z.array(z.object({ name: z.string(), type: z.string() })),
     sheet: z.string().optional(),
     skippedSheets: z.array(z.string()).optional(),
+    /** Which row held the headings and what sat above it, so the evidence shows what the import dropped. */
+    header: z.object({ row: z.number().int().positive(), skippedRows: z.number().int().nonnegative(), skippedSha256: z.string().optional() }).optional(),
   }),
   async run(input) {
     const { join } = await import("node:path");
-    const { readFile, writeFile, mkdir, stat } = await import("node:fs/promises");
+    const { readFile, writeFile, mkdir, stat, access } = await import("node:fs/promises");
     const { createHash } = await import("node:crypto");
     const manifest = JSON.parse(await readFile(join(dataRoot(), "snapshots", input.snapshotId, "manifest.json"), "utf8")) as { files?: Array<{ name: string }> };
     if (!manifest.files?.some((file) => file.name === input.file)) throw new Error(`Snapshot ${input.snapshotId} has no file ${input.file}.`);
@@ -79,6 +87,10 @@ export const dataParquetTool = defineFinanceTool({
     const parquetDir = join(dataRoot(), "snapshots", input.snapshotId, "parquet");
     await mkdir(parquetDir, { recursive: true });
     const parquetPath = join(parquetDir, `${input.table}.parquet`);
+    // A snapshot is write-once: a table that exists is never replaced, so evidence that names its hash stays true.
+    if (await access(parquetPath).then(() => true, () => false)) {
+      throw new Error(`Table "${input.table}" already exists in snapshot ${input.snapshotId}. A snapshot is never overwritten; use a new table name or a new snapshot.`);
+    }
     const duckdbModule = await duckdbModuleSpecifier();
     const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
     const instance = await DuckDBInstance.create(":memory:");
@@ -86,6 +98,7 @@ export const dataParquetTool = defineFinanceTool({
     let reader = "";
     let sheetName: string | undefined;
     let skippedSheets: string[] | undefined;
+    let header: ReturnType<typeof headerEvidence> | undefined;
     try {
       const extension = input.file.toLowerCase().split(".").pop();
       if (["csv", "tsv", "txt"].includes(extension ?? "")) {
@@ -97,6 +110,7 @@ export const dataParquetTool = defineFinanceTool({
           const parsed = parseDelimited(await readFile(source, "utf8"), extension === "tsv" ? "\t" : undefined, 0, true);
           const grid = [parsed.headers, ...parsed.rows];
           const headerIndex = selectHeaderRow(grid, input.headerRow);
+          header = headerEvidence(grid, headerIndex, (text) => createHash("sha256").update(text).digest("hex"));
           const body = grid.slice(headerIndex + 1).filter((row) => row.some((cell) => String(cell ?? "").trim() !== ""));
           const csvPath = join(parquetDir, `${input.table}.csv`);
           const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
@@ -114,6 +128,7 @@ export const dataParquetTool = defineFinanceTool({
         const data = await workbook.readSheet(sheet);
         const grid = sheetGridRows(data);
         const headerIndex = selectHeaderRow(grid, input.headerRow);
+        header = headerEvidence(grid, headerIndex, (text) => createHash("sha256").update(text).digest("hex"));
         const headers = grid[headerIndex] ?? [];
         const csvPath = join(parquetDir, `${input.table}.csv`);
         const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
@@ -135,6 +150,7 @@ export const dataParquetTool = defineFinanceTool({
         rows: Number(countRows[0]?.rows ?? 0),
         columns: schemaRows.map((row) => ({ name: String(row.column_name ?? ""), type: String(row.column_type ?? "") })),
         ...(sheetName !== undefined ? { sheet: sheetName } : {}),
+        ...(header ? { header } : {}),
         // Name every sheet that was NOT read, so a multi-sheet workbook never loses data silently.
         ...(skippedSheets && skippedSheets.length ? { skippedSheets } : {}),
       };
