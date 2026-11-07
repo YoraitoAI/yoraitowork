@@ -17,6 +17,12 @@
 import { denSessionUpdatedEvent, type DenSessionUpdatedDetail } from "./den-session-events";
 import { recordInspectorEvent } from "./app-inspector";
 import { resolvePosthogKey } from "./analytics-key";
+import { readDesktopDistributionInfo } from "./desktop";
+
+/** YoraitoWork is local-only: no analytics init, queue, or network, whatever the stored preference. */
+function analyticsBlockedByDistribution(): boolean {
+  return readDesktopDistributionInfo().flavor === "yoraito";
+}
 
 const ENV_POSTHOG_HOST = String(import.meta.env.VITE_OPENWORK_POSTHOG_HOST ?? "").trim();
 const ENV_APP_VERSION = String(import.meta.env.VITE_OPENWORK_APP_VERSION ?? "").trim();
@@ -47,6 +53,7 @@ let initialized = false;
 
 export function isAnalyticsEnabled(): boolean {
   if (typeof window === "undefined") return false;
+  if (analyticsBlockedByDistribution()) return false;
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return true;
@@ -121,7 +128,7 @@ function identify(denUserId: string) {
 }
 
 export async function flushAnalytics(): Promise<void> {
-  if (queue.length === 0 || !POSTHOG_KEY) return;
+  if (queue.length === 0 || !POSTHOG_KEY || analyticsBlockedByDistribution()) return;
   const batch = queue.splice(0, MAX_BATCH);
   const distinctId = getAnalyticsDistinctId();
 
@@ -170,7 +177,7 @@ export function takeTaskRunStart(sessionId: string): number | null {
  * Mounted from AppRoot.
  */
 export function initAnalytics() {
-  if (initialized || typeof window === "undefined") return;
+  if (initialized || typeof window === "undefined" || analyticsBlockedByDistribution()) return;
   initialized = true;
 
   setInterval(() => void flushAnalytics(), FLUSH_INTERVAL_MS);
