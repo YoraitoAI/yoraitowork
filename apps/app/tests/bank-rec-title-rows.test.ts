@@ -133,3 +133,36 @@ describe("CSV statements with an account-details preamble", () => {
     expect(parseDelimited(["a,b", "1,2"].join(NL)).headers).toEqual(["a", "b"]);
   });
 });
+
+describe("balance lines in any language", () => {
+  const table = (rows: string[][]) => ({ headers: ["Fecha", "Concepto", "Debe", "Haber", "Saldo"], rows });
+  const parse = (rows: string[][]) => parseStatement("bank", { headers: ["Date", "Description", "Debit", "Credit", "Balance"], rows: rows.map((row) => row) });
+
+  test("a row that carries a balance but moves nothing is not a transaction, whatever it says", () => {
+    const parsed = parse([
+      ["2026-09-01", "Saldo inicial", "", "", "10000"],
+      ["2026-09-02", "Pago de cliente", "", "1200", "11200"],
+      ["2026-09-30", "Solde de cloture", "", "", "11200"],
+    ]);
+    expect(parsed.rows.map((row) => row.description)).toEqual(["Pago de cliente"]);
+    expect(parsed.warnings[0]).toContain("Ignored 2");
+  });
+
+  test("a real movement is never dropped, even with a balance and an opening-sounding description", () => {
+    const parsed = parse([["2026-09-03", "Opening balance transfer", "", "5000", "15000"]]);
+    expect(parsed.rows.map((row) => row.amount)).toEqual([5000]);
+  });
+
+  test("with no balance column the wording rule still applies, and other zero rows are left alone", () => {
+    const parsed = parseStatement("bank", { headers: ["Date", "Description", "Debit", "Credit"], rows: [
+      ["2026-09-01", "Opening Balance", "", ""],
+      ["2026-09-02", "Fee waived", "", ""],
+    ] });
+    expect(parsed.rows.map((row) => row.description)).toEqual(["Fee waived"]);
+  });
+
+  test("the balance column is found under common headings", () => {
+    expect(parseStatement("bank", table([])).mapping.balance).toBeNull(); // "Saldo" is not a known heading: the wording rule is the fallback
+    expect(parseStatement("bank", { headers: ["Date", "Narration", "Debit", "Credit", "Closing Balance"], rows: [] }).mapping.balance).toBe(4);
+  });
+});

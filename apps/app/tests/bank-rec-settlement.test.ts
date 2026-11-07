@@ -83,3 +83,16 @@ describe("near-miss payout batches", () => {
     expect(run.exceptions.map((exception) => exception.kind).sort()).toEqual(["unmatched_bank", "unmatched_ledger"]);
   });
 });
+
+describe("narration similarity setting", () => {
+  const txn = (id: string, amount: number, description: string) => ({ id, date: "2026-09-05", amount, description, reference: "", account: "", raw: [] });
+
+  test("lowering the threshold flags a loosely worded near-miss; the default leaves it unmatched", async () => {
+    const bank = [txn("b", 1000.03, "PAYMENT FROM ACME")];
+    const ledger = [txn("l", 1000, "SETTLEMENT BATCH")];
+    const normal = await runBankReconciliation(bank, ledger);
+    expect(normal.exceptions.map((exception) => exception.kind).sort()).toEqual(["unmatched_bank", "unmatched_ledger"]);
+    const lenient = await runBankReconciliation(bank, ledger, { ...DEFAULT_BANK_REC_SETTINGS, narrationMinSimilarity: 0 });
+    expect(lenient.exceptions.map((exception) => exception.kind)).toEqual(["amount_mismatch"]);
+  });
+});

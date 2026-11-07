@@ -98,6 +98,19 @@ export function withinOneEdit(a: string, b: string): boolean {
  * exceptions on every reconciliation. Only a line with a zero or blank movement is ignored, so a real transaction
  * that happens to be described "Opening balance transfer" still counts.
  */
+/**
+ * A balance line is not a transaction. Two signals, either is enough, and both need a zero or blank movement so a real
+ * transaction is never dropped:
+ *  - structural, in any language: the row carries a running balance but moves nothing (an opening, closing or
+ *    brought-forward line always looks like this);
+ *  - wording, for statements without a balance column: the description names an opening/closing/carried line.
+ */
+function isBalanceLine(amount: number | null, description: string, balanceCell: string | undefined): boolean {
+  const noMovement = amount === 0;
+  if (noMovement && balanceCell !== undefined && parseAmount(balanceCell) !== null) return true;
+  return (amount === null || amount === 0) && BALANCE_LINE.test(normalizeHeader(description));
+}
+
 const BALANCE_LINE = /^(opening|closing|brought forward|carried forward|balance b f|balance c f|b f|c f)\b|\b(opening|closing) balance\b/;
 
 export function mapStatementColumns(kind: "bank" | "ledger", headers: string[]): ColumnMapping {
@@ -109,6 +122,7 @@ export function mapStatementColumns(kind: "bank" | "ledger", headers: string[]):
     credit: findColumn(headers, CREDIT_ALIASES),
     reference: findColumn(headers, REFERENCE_ALIASES),
     account: kind === "ledger" ? findColumn(headers, ACCOUNT_ALIASES) : null,
+    balance: findColumn(headers, BALANCE_ALIASES),
   };
 }
 
@@ -311,7 +325,7 @@ export function parseStatement(
       amount = parseAmount(raw[mapping.amount]);
     }
 
-    if ((amount === null || amount === 0) && BALANCE_LINE.test(normalizeHeader(description))) {
+    if (isBalanceLine(amount, description, mapping.balance != null ? raw[mapping.balance] : undefined)) {
       balanceLines += 1;
       return;
     }
