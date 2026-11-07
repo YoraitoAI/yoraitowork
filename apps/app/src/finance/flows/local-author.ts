@@ -35,6 +35,8 @@ Example document flow: {"schemaVersion":1,"id":"doc","name":"Doc","version":1,"c
 - "needs" contains only earlier step ids, never input names.
 - Browser downloads appear as downloads; pass them directly to data.ingest.
 - Prefer data.ingest -> data.contract -> query.duckdb for downloaded files and exports.
+- A flow that loads files must contain a data.contract step for each table, listing the column names the later steps use. Leave out "type" unless it is stable from month to month.
+- Name the heading row (headerRow as a number) and the sheet you found when you looked at the file; never put "auto" in a flow.
 - Use table.read only for pasted table content, not live files.
 - Use deterministic operations only; never put literal calculated numbers in workbook rows.
 - Use only the exact enum values shown above; omit optional format for plain text.

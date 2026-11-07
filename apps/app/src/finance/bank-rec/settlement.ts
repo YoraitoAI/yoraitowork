@@ -1,3 +1,8 @@
+/**
+ * LIBRARY ONLY, NOT SHIPPED IN THE APP. Nothing in the app calls groupBySettlementDate; it is exercised by tests
+ * only. Grouping payments by settlement date is something the agent can write as SQL in a flow, which is where it
+ * belongs. Do not describe it as a delivered feature. See docs/yoraito/LEGACY-HEURISTICS.md.
+ */
 import { normalizeHeader, parseDate } from "./parse";
 import type { BankRecSettings, BankRecTxn, ParsedStatement } from "./types";
 import { DEFAULT_BANK_REC_SETTINGS } from "./types";
