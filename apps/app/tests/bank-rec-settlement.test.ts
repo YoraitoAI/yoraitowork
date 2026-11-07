@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { groupBySettlementDate, parseDelimited, parseStatement, runBankReconciliation } from "../src/finance/bank-rec";
+import { DEFAULT_BANK_REC_SETTINGS } from "../src/finance/bank-rec/types";
 
 const NL = String.fromCharCode(10);
 // Invented gateway export: three payments settle on 5 Sep, one on 6 Sep, one has no settlement date.
@@ -53,5 +54,32 @@ describe("groupBySettlementDate", () => {
 
   test("the column name is matched however it is capitalised or punctuated", () => {
     expect(groupBySettlementDate(statement, table.headers, "settlement_date").rows).toHaveLength(2);
+  });
+});
+
+describe("near-miss payout batches", () => {
+  const txn = (id: string, date: string, amount: number, description: string) => ({ id, date, amount, description, reference: "", account: "", raw: [] });
+  const settings = { ...DEFAULT_BANK_REC_SETTINGS, narrationOptional: true };
+
+  test("a batch a few rupees off its deposit is flagged as an amount difference, not two unrelated lines", async () => {
+    const bank = [txn("b1", "2026-09-05", 1000.03, "NEFT INWARD PAYOUT")];
+    const ledger = [txn("l1", "2026-09-05", 1000, "Settlement of 12 payments on 2026-09-05")];
+    const strict = await runBankReconciliation(bank, ledger);
+    expect(strict.exceptions.map((exception) => exception.kind).sort()).toEqual(["unmatched_bank", "unmatched_ledger"]);
+    const loose = await runBankReconciliation(bank, ledger, settings);
+    expect(loose.exceptions.map((exception) => exception.kind)).toEqual(["amount_mismatch"]);
+  });
+
+  test("the closest batch is chosen, not the first one in the list", async () => {
+    const bank = [txn("b1", "2026-09-05", 5000, "PAYOUT")];
+    const ledger = [txn("far", "2026-09-05", 5200, "Settlement of 3 payments"), txn("near", "2026-09-05", 4999, "Settlement of 9 payments")];
+    const run = await runBankReconciliation(bank, ledger, settings);
+    const mismatch = run.exceptions.find((exception) => exception.kind === "amount_mismatch");
+    expect(mismatch?.ledger?.id).toBe("near");
+  });
+
+  test("an amount outside the 5% band stays unmatched", async () => {
+    const run = await runBankReconciliation([txn("b1", "2026-09-05", 1000, "PAYOUT")], [txn("l1", "2026-09-05", 2000, "Settlement")], settings);
+    expect(run.exceptions.map((exception) => exception.kind).sort()).toEqual(["unmatched_bank", "unmatched_ledger"]);
   });
 });

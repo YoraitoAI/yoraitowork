@@ -120,6 +120,10 @@ export type BankRecOptions = {
   createdAt?: string;
 };
 
+function narrationFits(settings: BankRecSettings, bank: BankRecTxn, ledger: BankRecTxn): boolean {
+  return settings.narrationOptional === true || descriptionSimilarity(bank.description, ledger.description) >= 0.35;
+}
+
 export async function runBankReconciliation(
   bank: BankRecTxn[],
   ledger: BankRecTxn[],
@@ -229,7 +233,7 @@ export async function runBankReconciliation(
       (ledgerTxn) =>
         !usedLedger.has(ledgerTxn.id) &&
         Math.abs(ledgerTxn.amount - bankTxn.amount) <= settings.amountTolerance &&
-        descriptionSimilarity(bankTxn.description, ledgerTxn.description) >= 0.35 &&
+        narrationFits(settings, bankTxn, ledgerTxn) &&
         daysBetween(bankTxn.date, ledgerTxn.date) > settings.dateWindowDays &&
         daysBetween(bankTxn.date, ledgerTxn.date) <= settings.dateWindowDays * 4,
     );
@@ -238,14 +242,18 @@ export async function runBankReconciliation(
       push("timing_difference", "Amount and narration agree, but the dates are outside the window.", bankTxn, timing);
       continue;
     }
-    const mismatch = ledger.find(
-      (ledgerTxn) =>
-        !usedLedger.has(ledgerTxn.id) &&
-        daysBetween(bankTxn.date, ledgerTxn.date) <= settings.dateWindowDays &&
-        descriptionSimilarity(bankTxn.description, ledgerTxn.description) >= 0.35 &&
-        Math.abs(ledgerTxn.amount - bankTxn.amount) <=
-          Math.max(settings.amountTolerance, Math.abs(bankTxn.amount) * settings.mismatchPercent),
-    );
+    // The closest amount wins, so a deposit is not paired with a batch that fits another deposit far better.
+    const mismatch = ledger
+      .filter(
+        (ledgerTxn) =>
+          !usedLedger.has(ledgerTxn.id) &&
+          !claimedLedger.has(ledgerTxn.id) &&
+          daysBetween(bankTxn.date, ledgerTxn.date) <= settings.dateWindowDays &&
+          narrationFits(settings, bankTxn, ledgerTxn) &&
+          Math.abs(ledgerTxn.amount - bankTxn.amount) <=
+            Math.max(settings.amountTolerance, Math.abs(bankTxn.amount) * settings.mismatchPercent),
+      )
+      .sort((a, b) => Math.abs(a.amount - bankTxn.amount) - Math.abs(b.amount - bankTxn.amount))[0];
     if (mismatch) {
       claimedLedger.add(mismatch.id);
       push("amount_mismatch", "Narration and date agree, but the amount differs.", bankTxn, mismatch);
