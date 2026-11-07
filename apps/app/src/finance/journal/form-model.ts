@@ -113,3 +113,12 @@ export function removeLine(form: JournalFormState, index: number): JournalFormSt
 export function setDate(form: JournalFormState, date: string): JournalFormState {
   return { ...form, date, period: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.slice(0, 7) : form.period };
 }
+
+/**
+ * Electron wraps an error thrown in the main process as "Error invoking remote method 'channel': Error: <message>".
+ * People should see only <message>, for example "The proposer cannot approve their own action."
+ */
+export function plainErrorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error):\s*/, "").trim() || "Something went wrong.";
+}

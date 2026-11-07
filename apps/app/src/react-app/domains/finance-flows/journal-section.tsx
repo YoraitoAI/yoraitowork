@@ -4,7 +4,7 @@ import { Check, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "@/app/lib/desktop";
-import { addLine, checkJournalForm, emptyJournalForm, journalTotals, removeLine, setDate, setLine, type JournalFormState } from "@/finance/journal/form-model";
+import { addLine, checkJournalForm, plainErrorMessage, emptyJournalForm, journalTotals, removeLine, setDate, setLine, type JournalFormState } from "@/finance/journal/form-model";
 
 type Proposal = {
   id: string;
@@ -19,9 +19,6 @@ type Proposal = {
 const inputClass = "h-8 w-full min-w-0 rounded border border-border bg-background px-2 text-sm";
 const money = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * Prepare a journal entry with a form instead of a chat. Every field is checked with the finance server's own rules,
@@ -45,7 +42,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
       const list = await desktopBridge.financeJournalList();
       setProposals(Array.isArray(list) ? list as Proposal[] : []);
     } catch (error) {
-      setNotice({ kind: "error", text: `Could not load journal entries: ${errorText(error)}` });
+      setNotice({ kind: "error", text: `Could not load journal entries: ${plainErrorMessage(error)}` });
     }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -53,7 +50,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
   const run = async (id: string, work: () => Promise<string>) => {
     setBusy(id); setNotice(null);
     try { setNotice({ kind: "ok", text: await work() }); await refresh(); }
-    catch (error) { setNotice({ kind: "error", text: errorText(error) }); }
+    catch (error) { setNotice({ kind: "error", text: plainErrorMessage(error) }); }
     finally { setBusy(null); }
   };
 

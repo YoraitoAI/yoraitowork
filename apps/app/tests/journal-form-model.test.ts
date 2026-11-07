@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { addLine, checkJournalForm, emptyJournalForm, journalTotals, parseTypedAmount, removeLine, setDate, setLine, toJournalInput, type JournalFormState } from "../src/finance/journal/form-model";
+import { plainErrorMessage, addLine, checkJournalForm, emptyJournalForm, journalTotals, parseTypedAmount, removeLine, setDate, setLine, toJournalInput, type JournalFormState } from "../src/finance/journal/form-model";
 import { validateJournal } from "../src/finance/journal/validate";
 
 const filled = (): JournalFormState => ({
@@ -126,5 +126,16 @@ describe("editing", () => {
     const form = emptyJournalForm(new Date("2026-11-05T08:00:00Z"));
     expect(form).toMatchObject({ period: "2026-11", date: "2026-11-05", currency: "USD" });
     expect(form.lines).toHaveLength(2);
+  });
+});
+
+describe("plainErrorMessage", () => {
+  test("strips Electron's wrapper and the Error prefix", () => {
+    expect(plainErrorMessage(new Error("Error invoking remote method 'openwork:desktop': Error: The proposer cannot approve their own action."))).toBe("The proposer cannot approve their own action.");
+  });
+  test("leaves ordinary messages alone and handles non-errors and empties", () => {
+    expect(plainErrorMessage(new Error("Invalid proposal id."))).toBe("Invalid proposal id.");
+    expect(plainErrorMessage("boom")).toBe("boom");
+    expect(plainErrorMessage(new Error("Error invoking remote method 'x': "))).toBe("Something went wrong.");
   });
 });
