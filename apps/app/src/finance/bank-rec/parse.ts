@@ -1,3 +1,10 @@
+/**
+ * LEGACY HELPER, NOT THE DATA PATH. This is the Bank reconciliation screen's own statement reader: heading aliases,
+ * one-typo matching, balance-line wording. It is a set of heuristics tuned to the statements that screen was built
+ * on, and it stays scoped to that screen. The flow and data operations (table.read, data.ingest, data.parquet) do
+ * not guess: the agent inspects the file and names the sheet and heading row. Do not add aliases or detection
+ * here, and do not import it from the data path. See docs/yoraito/LEGACY-HEURISTICS.md.
+ */
 import {
   openXlsxWorkbook,
   type XlsxCell,

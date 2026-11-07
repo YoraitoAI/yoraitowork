@@ -176,7 +176,7 @@ export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "g
   // produce wrong numbers.
   const loadsFiles = parsed.data.steps.some((step) => step.op === "data.ingest" || step.op === "data.parquet");
   if (loadsFiles && !parsed.data.steps.some((step) => step.op === "data.contract")) {
-    errors.push("This flow loads files into tables (data.ingest or data.parquet) but never checks their shape. Add a data.contract step for each table, so a file with different columns next time stops the run instead of producing wrong numbers.");
+    errors.push("This flow loads files into tables (data.ingest or data.parquet) but never checks their shape. Add a data.contract step for each table, so a file with different columns next time stops the run instead of producing wrong numbers. List the column names the later steps rely on, for example {\"op\":\"data.contract\",\"input\":{\"snapshotId\":\"{{steps.load.snapshotId}}\",\"table\":\"<table>\",\"columns\":[{\"name\":\"<column>\"}]}}. Leave out type unless it is stable from month to month: a column that is whole numbers one month and decimals the next would otherwise stop the run for no real reason.");
   }
   return errors;
 }
