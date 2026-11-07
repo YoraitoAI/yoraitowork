@@ -108,6 +108,13 @@ export function topologicalOrder(steps: FlowStep[]): { order: string[]; errors: 
   return { order, errors };
 }
 
+/** True when a step's input asks an operation to detect the heading row ("auto") instead of naming it. */
+function usesGuessedHeader(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(usesGuessedHeader);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, entry]) => (key === "headerRow" && entry === "auto") || usesGuessedHeader(entry));
+}
+
 export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLookup, "get">): string[] {
   const parsed = flowDefinitionSchema.safeParse(flow);
   if (!parsed.success) return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
@@ -120,6 +127,9 @@ export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLoo
     const tool = tools.get(step.op);
     if (!tool) errors.push(`Unknown operation: ${step.op}`);
     if (tool?.sideEffect === "write" && !step.approval) errors.push(`${step.id}: write operations require an approval gate`);
+    if (usesGuessedHeader(step.input)) {
+      errors.push(`${step.id}: headerRow "auto" is a guess made on one file. Inspect the file and use the row number you found, so the flow reads every month the same way.`);
+    }
   }
   const topology = topologicalOrder(parsed.data.steps as FlowStep[]);
   errors.push(...topology.errors);
