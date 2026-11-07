@@ -20,8 +20,11 @@ const ZIP_STORED = 0;
 const ZIP_DEFLATE = 8;
 export const MAX_COMPRESSED_BYTES = 12 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 128;
-const MAX_TOTAL_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
-export const MAX_ENTRY_UNCOMPRESSED_BYTES = 2 * 1024 * 1024;
+// Sized for real finance workbooks (a 900 KB bank-statement export inflates a single sheet past 2 MiB) while still
+// bounding memory: readers inflate into memory, and both caps are enforced on the declared size AND on the bytes
+// actually produced by inflate, so a header that lies cannot exceed them.
+const MAX_TOTAL_UNCOMPRESSED_BYTES = 96 * 1024 * 1024;
+export const MAX_ENTRY_UNCOMPRESSED_BYTES = 24 * 1024 * 1024;
 const MAX_ZIP_COMPRESSION_RATIO = 100;
 
 export type ZipEntry = {
@@ -113,9 +116,16 @@ async function inflateRaw(data: Uint8Array, limit: number, label: string): Promi
     return await readStreamBounded(stream, limit, label);
   }
   const nodeZlib = "node:zlib";
-  const { inflateRawSync } = await import(nodeZlib) as { inflateRawSync(data: Uint8Array): Uint8Array };
-  const inflated = new Uint8Array(inflateRawSync(data));
-  if (inflated.byteLength > limit) throw new Error(`${label} exceeds the uncompressed limit.`);
+  const { inflateRawSync } = await import(nodeZlib) as { inflateRawSync(data: Uint8Array, options: { maxOutputLength: number }): Uint8Array };
+  // maxOutputLength makes zlib stop at the cap instead of inflating a bomb fully before the check below.
+  let inflated: Uint8Array;
+  try {
+    inflated = new Uint8Array(inflateRawSync(data, { maxOutputLength: limit + 1 }));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ERR_BUFFER_TOO_LARGE") throw new Error(`ZIP entry ${label} inflated beyond its declared size.`);
+    throw error;
+  }
+  if (inflated.byteLength > limit) throw new Error(`ZIP entry ${label} inflated beyond its declared size.`);
   return inflated;
 }
 
