@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { createDenClient, readDenSettings } from "@/app/lib/den"
+import { isYoraitoDistribution } from "@/app/lib/distribution"
 import { useDenAuth } from "@/react-app/domains/cloud/den-auth-provider"
 import { useOrgFeatureState } from "@/react-app/domains/cloud/use-org-feature"
 import { useAutomationsDenContext } from "@/react-app/domains/automations/use-automations"
@@ -25,7 +26,8 @@ export function useDesktopFeature(key: DesktopFeatureKey): boolean {
   const deployment = useQuery({
     queryKey: ["den", "deployment-features", baseUrl],
     queryFn: () => deploymentClient.getDeploymentFeatures(),
-    enabled: !context.ready && denAuth.status === "signed_out",
+    // YoraitoWork is local-only: there is no hosted registry to poll.
+    enabled: !context.ready && denAuth.status === "signed_out" && !isYoraitoDistribution(),
     staleTime: FEATURE_STALE_MS,
     refetchInterval: FEATURE_STALE_MS,
     refetchIntervalInBackground: true,

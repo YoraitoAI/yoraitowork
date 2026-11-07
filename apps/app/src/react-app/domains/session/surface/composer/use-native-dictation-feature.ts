@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createDenClient, readDenSettings } from "@/app/lib/den";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { useDenAuth } from "@/react-app/domains/cloud/den-auth-provider";
 import { useAutomationsDenContext } from "@/react-app/domains/automations/use-automations";
 import { useOrgFeature } from "@/react-app/domains/cloud/use-org-feature";
@@ -12,7 +13,8 @@ export function useNativeDictationFeature() {
   const baseUrl = readDenSettings().baseUrl;
   const client = useMemo(() => createDenClient({ baseUrl }), [baseUrl]);
   const organization = useOrgFeature("nativeDictation");
-  const signedOut = auth.status === "signed_out" && !context.ready;
+  // YoraitoWork is local-only: there is no hosted registry to poll.
+  const signedOut = auth.status === "signed_out" && !context.ready && !isYoraitoDistribution();
   const deployment = useQuery({
     queryKey: ["den", "deployment-features", baseUrl],
     queryFn: () => client.getDeploymentFeatures(),
