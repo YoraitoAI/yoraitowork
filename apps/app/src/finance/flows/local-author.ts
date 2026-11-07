@@ -1,5 +1,5 @@
 import { chatLocalModel, type LocalModelConfig } from "../local-model/client";
-import { validateFlowDefinition } from "./runner";
+import { validateNewFlow } from "./runner";
 import { flowDefinitionSchema, type FlowDefinition } from "./schema";
 
 const OPERATIONS = `Available operations:
@@ -75,7 +75,7 @@ export async function draftFlowWithLocalModel(
       return sanitized;
     }),
   };
-  const errors = validateFlowDefinition(flow, input.tools as Parameters<typeof validateFlowDefinition>[1]);
+  const errors = validateNewFlow(flow, input.tools as Parameters<typeof validateNewFlow>[1]);
   if (errors.length) throw new Error(`The local model flow failed validation: ${errors.join("; ")}`);
   return { flow, raw: reply.content };
 }
