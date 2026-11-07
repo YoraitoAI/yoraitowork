@@ -17,7 +17,7 @@ const DESCRIPTION_ALIASES = [
   "description", "narration", "particulars", "details", "memo", "transaction details",
   "transaction", "narrative", "payee", "name",
 ];
-const DEBIT_ALIASES = ["debit", "withdrawal", "withdrawal amt", "withdrawl", "withdrawl amt", "withdrawals", "paid out", "money out", "dr"];
+const DEBIT_ALIASES = ["debit", "withdrawal", "withdrawal amt", "withdrawals", "paid out", "money out", "dr"];
 const CREDIT_ALIASES = ["credit", "deposit", "deposit amt", "deposits", "paid in", "money in", "cr"];
 const AMOUNT_ALIASES = ["amount", "transaction amount", "value", "amt", "net amount"];
 const REFERENCE_ALIASES = ["reference", "ref", "cheque", "cheque no", "chq", "chq no", "transaction id", "utr", "txn id"];
@@ -72,7 +72,24 @@ function findColumn(headers: string[], aliases: string[]): number | null {
     });
     if (index >= 0) return index;
   }
+  // Last resort: a heading one typo away from an alias ("Withdrawl" for "Withdrawal"). Only for aliases of six or more
+  // letters, so short ones like "dr", "cr" and "ref" never match by accident, and only a single-edit difference.
+  for (const alias of aliases) {
+    if (alias.length < 6) continue;
+    const index = normalized.findIndex((header) => withinOneEdit(header, alias) || header.split(" ").some((word) => word.length >= 6 && withinOneEdit(word, alias)));
+    if (index >= 0) return index;
+  }
   return null;
+}
+
+/** True when the two strings differ by exactly one inserted, deleted or changed letter. */
+export function withinOneEdit(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  const [longer, shorter] = a.length > b.length ? [a, b] : [b, a];
+  return longer.slice(i + 1) === shorter.slice(i);
 }
 
 /**
