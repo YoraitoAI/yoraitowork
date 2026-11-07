@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { writeXlsxWorkbook } from "@openwork/workbook";
 
-import { detectHeaderRow, parseStatement, parseXlsx, runBankReconciliation } from "../src/finance/bank-rec";
+import { detectHeaderRow, parseDelimited, parseStatement, parseXlsx, runBankReconciliation } from "../src/finance/bank-rec";
 
 type Cell = string | number;
 const xlsx = async (rows: Cell[][]) => (await writeXlsxWorkbook([{ name: "Sheet1", rows }])).bytes;
@@ -44,9 +44,10 @@ describe("detectHeaderRow", () => {
     expect(detectHeaderRow([["Notes", "x"], ["Date", "Reviewer"], ["Date", "Amount"]])).toBe(2);
   });
 
-  test("only the first 30 rows are scanned", () => {
-    const rows = [...Array.from({ length: 40 }, () => ["x", "y"]), ["Date", "Amount"]];
-    expect(detectHeaderRow(rows)).toBe(0);
+  test("a real statement's long preamble is scanned, but only the first 100 rows", () => {
+    const junk = (count: number) => Array.from({ length: count }, () => ["x", "y"]);
+    expect(detectHeaderRow([...junk(40), ["Date", "Amount"]])).toBe(40);
+    expect(detectHeaderRow([...junk(120), ["Date", "Amount"]])).toBe(0);
   });
 });
 
@@ -108,5 +109,27 @@ describe("opening and closing balance lines are not transactions", () => {
     const run = await runBankReconciliation(bank.rows, ledger.rows);
     expect(run.stats.matched).toBe(1);
     expect(run.exceptions).toEqual([]);
+  });
+});
+
+const NL = String.fromCharCode(10);
+
+describe("CSV statements with an account-details preamble", () => {
+  const preamble = [",,,,,,", "ACCOUNT DETAILS,,,,,,", "Account Name:,Example Co,Home Branch:,Main,,,", ...Array.from({ length: 26 }, (_, i) => `Detail ${i}:,x,,,,,`)];
+  const csv = [...preamble, "Transaction Date,Transaction Details,Cheque ID,Value Date,Withdrawl Amt,Deposit Amt,Balance",
+    '07/09/2026,PAYMENT TO SUPPLIER,,07/09/2026,"1,500.00",,"98,500.00"',
+    '08/09/2026,RECEIPT FROM CUSTOMER,,08/09/2026,,"2,000.00","100,500.00"'].join(NL);
+
+  test("the header is found far below the top, and the 'Withdrawl' spelling is read as the debit column", () => {
+    const table = parseDelimited(csv);
+    expect(table.headers.slice(0, 2)).toEqual(["Transaction Date", "Transaction Details"]);
+    const parsed = parseStatement("bank", table);
+    expect(parsed.rows.map((row) => row.amount)).toEqual([-1500, 2000]);
+  });
+
+  test("an explicit header row is still honoured, and plain CSVs are unchanged", () => {
+    expect(parseDelimited(["junk", "Date,Amount", "2026-09-01,10"].join(NL), undefined, 1).headers).toEqual(["Date", "Amount"]);
+    expect(parseDelimited(["Date,Amount", "2026-09-01,10"].join(NL)).headers).toEqual(["Date", "Amount"]);
+    expect(parseDelimited(["a,b", "1,2"].join(NL)).headers).toEqual(["a", "b"]);
   });
 });

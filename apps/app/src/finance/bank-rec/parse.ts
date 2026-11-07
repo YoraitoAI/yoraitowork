@@ -17,7 +17,7 @@ const DESCRIPTION_ALIASES = [
   "description", "narration", "particulars", "details", "memo", "transaction details",
   "transaction", "narrative", "payee", "name",
 ];
-const DEBIT_ALIASES = ["debit", "withdrawal", "withdrawal amt", "withdrawals", "paid out", "money out", "dr"];
+const DEBIT_ALIASES = ["debit", "withdrawal", "withdrawal amt", "withdrawl", "withdrawl amt", "withdrawals", "paid out", "money out", "dr"];
 const CREDIT_ALIASES = ["credit", "deposit", "deposit amt", "deposits", "paid in", "money in", "cr"];
 const AMOUNT_ALIASES = ["amount", "transaction amount", "value", "amt", "net amount"];
 const REFERENCE_ALIASES = ["reference", "ref", "cheque", "cheque no", "chq", "chq no", "transaction id", "utr", "txn id"];
@@ -38,7 +38,7 @@ function looksLikeHeader(row: string[]): boolean {
  * transactions at all. Row 0 wins when it already looks like headings, and when no row does the answer is 0,
  * so files that parsed before parse the same way.
  */
-export function detectHeaderRow(rows: string[][], maxScan = 30): number {
+export function detectHeaderRow(rows: string[][], maxScan = 100): number {
   if (rows[0] && looksLikeHeader(rows[0])) return 0;
   const found = rows.slice(0, maxScan).findIndex(looksLikeHeader);
   return found === -1 ? 0 : found;
@@ -96,7 +96,7 @@ export function mapStatementColumns(kind: "bank" | "ledger", headers: string[]):
 }
 
 /** RFC-4180-ish CSV/TSV parser: quotes, escaped quotes, CRLF, blank lines. */
-export function parseDelimited(input: string, delimiter?: string, headerRow = 0, preserveEmptyRows = false): ParsedTable {
+export function parseDelimited(input: string, delimiter?: string, headerRow?: number, preserveEmptyRows = false): ParsedTable {
   const text = input.replace(/^\uFEFF/, "");
   const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
   const chosen =
@@ -146,7 +146,10 @@ export function parseDelimited(input: string, delimiter?: string, headerRow = 0,
   if (preserveEmptyRows || row.some((cell) => cell.trim() !== "")) rows.push(row);
 
   if (rows.length === 0) return { headers: [], rows: [] };
-  const headerIndex = Number.isInteger(headerRow) && headerRow >= 0 ? Math.min(headerRow, rows.length - 1) : 0;
+  // No row given: find the heading row, as parseXlsx does. Real bank CSVs open with account details above the headings.
+  const headerIndex = headerRow === undefined
+    ? detectHeaderRow(rows)
+    : Number.isInteger(headerRow) && headerRow >= 0 ? Math.min(headerRow, rows.length - 1) : 0;
   const headers = rows[headerIndex] ?? [];
   return {
     headers: headers.map((header) => header.trim()),
