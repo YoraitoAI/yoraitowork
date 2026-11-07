@@ -26,6 +26,45 @@ function duckdbRuntimeEnvironment(serverPath: string, env: Env): Record<string, 
 }
 
 /**
+ * Where the finance server keeps flows, runs, the audit ledger and data, and who is acting. The desktop sets these
+ * in its own environment, but the engine passes its child processes only a short allow-list of variables, so the
+ * server the engine starts never saw them: flows frozen in chat lived in memory only, runs and the ledger were not
+ * recorded ("No ledger is configured"), and data landed in whatever folder the chat was in. Name them here so they
+ * reach the server.
+ *
+ * Deliberately not passed: the actor's signing key, the evidence-pack signing folder and YORAITO_EXTRA_TOOLS (the
+ * scripted-run switch that exposes journal approval). The process the engine starts is not given secrets or
+ * privileged switches it does not need. Also not passed: YORAITO_MODEL_SURFACE. The desktop sets it to
+ * "flow-analysis", which would shrink the agent's finance tools to flows and analysis only. That variable has never
+ * reached this server, so passing it now would silently remove tools the agent has today.
+ */
+export const FINANCE_SERVER_ENV_KEYS = [
+  "YORAITO_FLOW_DIR",
+  "YORAITO_RUN_DIR",
+  "YORAITO_RUN_STATE_DIR",
+  "YORAITO_APPROVAL_DIR",
+  "YORAITO_JOURNAL_APPROVAL_DIR",
+  "YORAITO_LEDGER_PATH",
+  "YORAITO_REPLAY_DIR",
+  "YORAITO_DRAFT_DIR",
+  "YORAITO_DECISION_DIR",
+  "YORAITO_SCHEDULE_DIR",
+  "YORAITO_DATA_DIR",
+  "YORAITO_ACTOR_ID",
+  "YORAITO_ACTOR_NAME",
+  "YORAITO_ACTOR_ROLES",
+] as const;
+
+function financeServerEnvironment(env: Env): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of FINANCE_SERVER_ENV_KEYS) {
+    const value = env[key]?.trim();
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
+/**
  * The finance MCP is shipped with YoraitoWork, not added through Settings.
  * The desktop sets YORAITO_FINANCE_MCP_SERVER to the bundled or dev path.
  * User config with the same name still wins because callers merge this first.
@@ -56,6 +95,7 @@ export function builtinFinanceMcp(env: Env = process.env): BuiltinFinanceMcp | n
   const environment = {
     ...(runtime === "electron" ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
     ...duckdbRuntimeEnvironment(serverPath, env),
+    ...financeServerEnvironment(env),
   };
   return {
     name: FINANCE_MCP_NAME,
