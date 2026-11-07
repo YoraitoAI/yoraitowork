@@ -66,3 +66,13 @@ export function withoutCloudMcp<T>(entries: Array<[string, T]>, env: Env = proce
   if (!isYoraitoBuild(env)) return entries;
   return entries.filter(([, entry]) => !isOpenworkCloudMcp(entry));
 }
+
+/**
+ * Rules for the OpenCode v2 engine, which is the engine the Yoraito chat runs on. It reads its OWN config file
+ * (providers, plugins, permissions, skills) and ignores the `tools` and `agent` blocks of the runtime config, so
+ * hiding tools there did nothing: in two installed builds a model still called drive_file_status and webfetch.
+ * The engine applies the last matching permission rule and allows anything unlisted, so these deny rules go last.
+ */
+export function yoraitoEngineDenyRules(env: Env = process.env): Array<{ action: string; resource: string; effect: "deny" }> {
+  return Object.keys(yoraitoCloudToolsOff(env)).map((action) => ({ action, resource: "*", effect: "deny" as const }));
+}

@@ -1,3 +1,4 @@
+export { groupBySettlementDate, type SettlementGroupResult } from "./settlement";
 export { detectHeaderRow, mapStatementColumns, normalizeHeader, parseAmount, parseDate, parseDelimited, parseStatement, parseXlsx, stripCurrency } from "./parse";
 export { descriptionSimilarity, daysBetween, normalizeDescription, runBankReconciliation, type BankRecOptions } from "./matcher";
 export { createBankRecScenario, scenarioToDelimited, type BankRecExpected, type BankRecScenario, type BankRecScenarioKind } from "./scenario";
