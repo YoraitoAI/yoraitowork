@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { createNetworkPolicyHandler, installYoraitoNetworkPolicy, isLocalRequest, networkPolicyEnabled } from "../electron/yoraito-network-policy.mjs";
+import { createNetworkPolicyHandler, installYoraitoNetworkPolicy, isLocalRequest, networkPolicyEnabled, requestSource } from "../electron/yoraito-network-policy.mjs";
 
 test("requests that stay on this computer are allowed", () => {
   for (const url of [
@@ -60,10 +60,13 @@ test("installing writes a hosts-only log once per host, and respects the opt-out
     const fake = { webRequest: { onBeforeRequest: (_filter, handler) => { registered = handler; } } };
     const policy = installYoraitoNetworkPolicy(fake, { env: {}, logDir: dir });
     assert.equal(policy.installed, true);
-    for (const url of ["https://a.example/x?secret=1", "https://a.example/y", "https://b.example/"]) registered({ url }, () => {});
+    registered({ url: "https://a.example/x?secret=1", resourceType: "xhr", webContentsId: 3, referrer: "http://127.0.0.1:5173/session/abc?token=zzz" }, () => {});
+    for (const url of ["https://a.example/y", "https://b.example/"]) registered({ url }, () => {});
     const log = fs.readFileSync(path.join(dir, "blocked-network.log"), "utf8").trim().split("\n");
     assert.equal(log.length, 2);
-    assert.ok(log[0].endsWith(" a.example") && log[1].endsWith(" b.example"));
+    assert.ok(log[0].endsWith(" a.example xhr from page http://127.0.0.1:5173"), log[0]);
+    assert.ok(log[1].endsWith(" b.example unknown from main-process none"), log[1]);
+    assert.ok(!fs.readFileSync(path.join(dir, "blocked-network.log"), "utf8").includes("token"));
     assert.ok(!fs.readFileSync(path.join(dir, "blocked-network.log"), "utf8").includes("secret"));
     assert.deepEqual(policy.blocked(), [["a.example", 2], ["b.example", 1]]);
 
@@ -76,4 +79,10 @@ test("installing writes a hosts-only log once per host, and respects the opt-out
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("requestSource names the kind and the page origin, and never a path or query", () => {
+  assert.deepEqual(requestSource({ resourceType: "fetch", webContentsId: 1, referrer: "https://app.example/a/b?c=d#e" }), { type: "fetch", from: "page", origin: "https://app.example" });
+  assert.deepEqual(requestSource({ resourceType: "other" }), { type: "other", from: "main-process", origin: "none" });
+  assert.deepEqual(requestSource({ webContentsId: 2, referrer: "::bad::" }), { type: "unknown", from: "page", origin: "unparseable" });
 });
