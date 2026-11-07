@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
-import { FINANCE_MCP_NAME, builtinFinanceMcp, mergeBuiltinFinanceMcp } from "../src/builtin-finance-mcp";
+import { FINANCE_MCP_NAME, FINANCE_SERVER_ENV_KEYS, builtinFinanceMcp, mergeBuiltinFinanceMcp } from "../src/builtin-finance-mcp";
 
 function serverFile() {
   const dir = mkdtempSync(join(tmpdir(), "yoraito-finance-mcp-"));
@@ -69,5 +69,44 @@ describe("built-in finance MCP: DuckDB for the data tools", () => {
   test("without a shipped runtime (a dev checkout) nothing is added", () => {
     const builtin = builtinFinanceMcp({ YORAITO_FINANCE_MCP_SERVER: serverFile(), YORAITO_FINANCE_MCP_RUNTIME: "bun" });
     expect(builtin?.config).not.toHaveProperty("environment");
+  });
+});
+
+describe("built-in finance MCP: storage and identity reach the server", () => {
+  const stored = Object.fromEntries(FINANCE_SERVER_ENV_KEYS.map((key) => [key, `/finance/active/${key.toLowerCase()}`]));
+  const environmentOf = (env: Record<string, string | undefined>) => (builtinFinanceMcp(env)?.config.environment ?? {}) as Record<string, string>;
+
+  test("passes the folders, the ledger path, the model surface and the actor to the server the engine starts", () => {
+    const environment = environmentOf({ YORAITO_FINANCE_MCP_SERVER: serverFile(), YORAITO_FINANCE_MCP_RUNTIME: "electron", ...stored });
+    for (const key of FINANCE_SERVER_ENV_KEYS) expect(environment[key]).toBe(stored[key]);
+    expect(environment.YORAITO_LEDGER_PATH).toContain("ledger");
+    expect(environment.ELECTRON_RUN_AS_NODE).toBe("1");
+  });
+
+  test("never passes a signing key, the pack-signing folder or the scripted-run switch", () => {
+    const environment = environmentOf({
+      YORAITO_FINANCE_MCP_SERVER: serverFile(), YORAITO_FINANCE_MCP_RUNTIME: "electron", ...stored,
+      YORAITO_ACTOR_SIGNING_KEY: "secret-key", YORAITO_PACK_SIGNING_KEY_DIR: "/keys", YORAITO_EXTRA_TOOLS: "finance.journal.approve",
+      OPENWORK_ENCRYPTION_KEY: "another-secret",
+    });
+    for (const key of ["YORAITO_ACTOR_SIGNING_KEY", "YORAITO_PACK_SIGNING_KEY_DIR", "YORAITO_EXTRA_TOOLS", "OPENWORK_ENCRYPTION_KEY"]) expect(environment[key]).toBeUndefined();
+    expect(JSON.stringify(environment)).not.toContain("secret");
+  });
+
+  test("does not pass the model surface, so the agent keeps the finance tools it has", () => {
+    const environment = environmentOf({ YORAITO_FINANCE_MCP_SERVER: serverFile(), YORAITO_FINANCE_MCP_RUNTIME: "electron", YORAITO_MODEL_SURFACE: "flow-analysis", ...stored });
+    expect(environment.YORAITO_MODEL_SURFACE).toBeUndefined();
+  });
+
+  test("passes only what is set, and ignores blanks", () => {
+    const environment = environmentOf({ YORAITO_FINANCE_MCP_SERVER: serverFile(), YORAITO_FINANCE_MCP_RUNTIME: "electron", YORAITO_LEDGER_PATH: "  ", YORAITO_FLOW_DIR: "/flows" });
+    expect(environment.YORAITO_FLOW_DIR).toBe("/flows");
+    expect("YORAITO_LEDGER_PATH" in environment).toBe(false);
+  });
+
+  test("the key list names the ledger and the actor, so a rename in one place cannot silently drop them", () => {
+    for (const key of ["YORAITO_LEDGER_PATH", "YORAITO_FLOW_DIR", "YORAITO_DATA_DIR", "YORAITO_ACTOR_ID", "YORAITO_ACTOR_NAME", "YORAITO_ACTOR_ROLES"]) {
+      expect(FINANCE_SERVER_ENV_KEYS).toContain(key as never);
+    }
   });
 });
