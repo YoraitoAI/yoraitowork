@@ -1,25 +1,30 @@
 import { describe, expect, test } from "bun:test";
 
 import { buildOpenworkRuntimeConfigObjectFromSnapshot } from "../src/openwork-runtime-config";
-import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, isOpenworkCloudMcp, withoutCloudMcp, yoraitoAllowsWeb, yoraitoCloudToolsOff } from "../src/yoraito-local-only";
+import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, isOpenworkCloudMcp, withoutCloudMcp, yoraitoAllowsWeb, yoraitoCloudToolsOff, yoraitoWebToolsAsk } from "../src/yoraito-local-only";
 
 const yoraito = { OPENWORK_DESKTOP_DISTRIBUTION: "yoraito" };
 
 describe("cloud tools in the Yoraito build", () => {
   test("every cloud tool is switched off in the Yoraito build and none elsewhere", () => {
     const off = yoraitoCloudToolsOff(yoraito);
-    expect(Object.keys(off).sort()).toEqual([...YORAITO_CLOUD_TOOL_NAMES, ...YORAITO_WEB_TOOL_NAMES].sort());
+    expect(Object.keys(off).sort()).toEqual([...YORAITO_CLOUD_TOOL_NAMES].sort());
     expect(Object.values(off).every((value) => value === false)).toBe(true);
     expect(yoraitoCloudToolsOff({})).toEqual({});
     expect(yoraitoCloudToolsOff({ OPENWORK_DESKTOP_DISTRIBUTION: "openwork" })).toEqual({});
   });
 
-  test("web fetch and search are off by default in the Yoraito build and on only when asked for", () => {
+  test("web fetch and search are not removed: they stay available and ask before each use", () => {
     const off = yoraitoCloudToolsOff(yoraito);
-    for (const name of ["webfetch", "websearch", "codesearch"]) expect(off[name]).toBe(false);
-    const allowed = yoraitoCloudToolsOff({ ...yoraito, YORAITO_ALLOW_WEB: "1" });
-    for (const name of ["webfetch", "websearch", "codesearch"]) expect(allowed[name]).toBeUndefined();
-    expect(allowed.drive_pull_file).toBe(false); // allowing the web never re-enables cloud tools
+    for (const name of YORAITO_WEB_TOOL_NAMES) expect(off[name]).toBeUndefined(); // not hidden
+    expect(yoraitoWebToolsAsk(yoraito)).toEqual([...YORAITO_WEB_TOOL_NAMES]);
+    expect(yoraitoWebToolsAsk({})).toEqual([]); // other builds are untouched
+    expect(yoraitoWebToolsAsk({ OPENWORK_DESKTOP_DISTRIBUTION: "openwork" })).toEqual([]);
+  });
+
+  test("YORAITO_ALLOW_WEB=1 skips the question, and never re-enables the cloud tools", () => {
+    expect(yoraitoWebToolsAsk({ ...yoraito, YORAITO_ALLOW_WEB: "1" })).toEqual([]);
+    expect(yoraitoCloudToolsOff({ ...yoraito, YORAITO_ALLOW_WEB: "1" }).drive_pull_file).toBe(false);
     expect(yoraitoAllowsWeb({ YORAITO_ALLOW_WEB: " 1 " })).toBe(true);
     for (const value of [undefined, "", "0", "true", "yes"]) expect(yoraitoAllowsWeb({ YORAITO_ALLOW_WEB: value })).toBe(false);
     expect(yoraitoCloudToolsOff({ YORAITO_ALLOW_WEB: "1" })).toEqual({}); // other builds are untouched either way
@@ -69,7 +74,7 @@ describe("runtime config in the Yoraito build", () => {
     const config = run("yoraito");
     expect(config.agent.openwork.tools?.drive_pull_file).toBe(false);
     expect(config.agent.openwork.tools?.drive_push_file).toBe(false);
-    expect(config.agent.openwork.tools?.webfetch).toBe(false);
+    expect(config.agent.openwork.tools?.webfetch).toBeUndefined(); // web tools are asked about, not hidden
     expect(Object.keys(config.mcp)).not.toContain("openwork-cloud");
   });
 
@@ -81,11 +86,15 @@ describe("runtime config in the Yoraito build", () => {
         tools?: Record<string, boolean>; permission: Record<string, unknown>;
         agent: Record<string, { tools?: Record<string, boolean> }>;
       };
-      for (const name of ["drive_file_status", "drive_pull_file", "drive_push_file", "webfetch", "websearch"]) {
+      for (const name of ["drive_file_status", "drive_pull_file", "drive_push_file"]) {
         expect(config.tools?.[name]).toBe(false);
         expect(config.agent.build?.tools?.[name]).toBe(false);
         expect(config.agent.openwork?.tools?.[name]).toBe(false);
         expect(config.permission[name]).toBe("deny");
+      }
+      for (const name of ["webfetch", "websearch", "codesearch"]) {
+        expect(config.tools?.[name]).toBeUndefined(); // available, not hidden
+        expect(config.permission[name]).toBe("ask"); // but each use asks first
       }
       expect(config.tools?.openwork_context).toBeUndefined(); // local tools are untouched
     } finally {
