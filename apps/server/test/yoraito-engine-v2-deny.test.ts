@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { renderOpencodeV2Config } from "../src/managed-opencode-v2";
-import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, yoraitoEngineConfigContent, yoraitoEngineDenyRules } from "../src/yoraito-local-only";
+import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, yoraitoEngineConfigContent, yoraitoEngineRules } from "../src/yoraito-local-only";
 
 type Rule = { action: string; resource: string; effect: string };
 const saved = process.env.OPENWORK_DESKTOP_DISTRIBUTION;
@@ -14,26 +14,30 @@ const render = (distribution: string | undefined, extra: Partial<Parameters<type
 };
 
 describe("the v2 engine's own config in the Yoraito build", () => {
-  test("denies every cloud and web tool by name", () => {
+  test("denies every cloud tool by name, and makes each web tool ask first", () => {
     const rules = render("yoraito").permissions ?? [];
-    for (const name of [...YORAITO_CLOUD_TOOL_NAMES, ...YORAITO_WEB_TOOL_NAMES]) {
-      expect(rules.find((rule) => rule.action === name)).toEqual({ action: name, resource: "*", effect: "deny" });
+    for (const name of YORAITO_CLOUD_TOOL_NAMES) {
+      expect(rules.find((rule) => rule.action === name && rule.effect === "deny")).toEqual({ action: name, resource: "*", effect: "deny" });
+    }
+    for (const name of YORAITO_WEB_TOOL_NAMES) {
+      expect(rules.filter((rule) => rule.action === name)).toEqual([{ action: name, resource: "*", effect: "ask" }]);
     }
   });
 
-  test("the denials come last, so an earlier 'ask' for the same tool cannot lift them (the engine applies the last match)", () => {
+  test("the rules come last, so an earlier 'ask' or 'allow' for the same tool cannot lift them (the engine applies the last match)", () => {
     const rules = render("yoraito", { contextTools: true, contextPluginDirectory: "/tmp/context" } as never).permissions ?? [];
-    for (const name of ["drive_pull_file", "drive_push_file", "drive_upload_file", "webfetch"]) {
+    for (const name of ["drive_pull_file", "drive_push_file", "drive_upload_file"]) {
       const matches = rules.map((rule, index) => ({ rule, index })).filter((entry) => entry.rule.action === name);
       expect(matches.at(-1)?.rule.effect).toBe("deny");
     }
+    expect(rules.filter((rule) => rule.action === "webfetch").at(-1)?.effect).toBe("ask");
     const firstDeny = rules.findIndex((rule) => rule.effect === "deny");
-    expect(rules.slice(firstDeny).every((rule) => rule.effect === "deny")).toBe(true);
+    expect(rules.slice(firstDeny).every((rule) => rule.effect === "deny" || rule.effect === "ask")).toBe(true);
   });
 
-  test("a managed policy rule passed in cannot come after the denials", () => {
+  test("a policy rule passed in cannot come after these rules, so web access still asks", () => {
     const rules = render("yoraito", { permissions: [{ action: "webfetch", resource: "*", effect: "allow" }] }).permissions ?? [];
-    expect(rules.filter((rule) => rule.action === "webfetch").at(-1)?.effect).toBe("deny");
+    expect(rules.filter((rule) => rule.action === "webfetch").at(-1)?.effect).toBe("ask");
   });
 
   test("local tools are never denied", () => {
@@ -56,19 +60,18 @@ describe("other builds", () => {
   test("get no deny rules from this change", () => {
     expect(render(undefined).permissions).toBeUndefined();
     expect(render("openwork").permissions).toBeUndefined();
-    expect(yoraitoEngineDenyRules({})).toEqual([]);
+    expect(yoraitoEngineRules({})).toEqual([]);
   });
 });
 
-describe("the denials as inline engine config, which a project's own config cannot override", () => {
-  test("carries every denial, as the engine reads them", () => {
+describe("the rules as inline engine config, which a project's own config cannot override", () => {
+  test("carries every rule, as the engine reads them: cloud tools denied, web tools asking", () => {
     const content = yoraitoEngineConfigContent({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito" });
     expect(content).toBeDefined();
     const parsed = JSON.parse(content ?? "{}") as { permissions?: Rule[] };
-    expect(parsed.permissions).toEqual(yoraitoEngineDenyRules({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito" }));
-    for (const name of [...YORAITO_CLOUD_TOOL_NAMES, ...YORAITO_WEB_TOOL_NAMES]) {
-      expect(parsed.permissions?.some((rule) => rule.action === name && rule.effect === "deny")).toBe(true);
-    }
+    expect(parsed.permissions).toEqual(yoraitoEngineRules({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito" }));
+    for (const name of YORAITO_CLOUD_TOOL_NAMES) expect(parsed.permissions?.some((rule) => rule.action === name && rule.effect === "deny")).toBe(true);
+    for (const name of YORAITO_WEB_TOOL_NAMES) expect(parsed.permissions?.some((rule) => rule.action === name && rule.effect === "ask")).toBe(true);
   });
 
   test("is absent outside the Yoraito build, so other builds are unchanged", () => {
@@ -76,7 +79,7 @@ describe("the denials as inline engine config, which a project's own config cann
     expect(yoraitoEngineConfigContent({})).toBeUndefined();
   });
 
-  test("turning the web tools on with YORAITO_ALLOW_WEB leaves webfetch out of the denials", () => {
+  test("YORAITO_ALLOW_WEB=1 leaves webfetch out of the rules, so it no longer asks", () => {
     const parsed = JSON.parse(yoraitoEngineConfigContent({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito", YORAITO_ALLOW_WEB: "1" }) ?? "{}") as { permissions?: Rule[] };
     expect(parsed.permissions?.some((rule) => rule.action === "webfetch")).toBe(false);
   });

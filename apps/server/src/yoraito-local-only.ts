@@ -27,7 +27,8 @@ export const YORAITO_CLOUD_TOOL_NAMES = [
  * The engine's web tools. `webfetch` fetches any URL the model names, so anything in a document the agent reads
  * (balances, names) can leave the computer in a URL or query string; a document with hidden instructions can ask
  * for exactly that. Live test: `webfetch` fetched example.com and an `?note=...` URL carrying data succeeded.
- * Off in the Yoraito build unless the person turns them on with YORAITO_ALLOW_WEB=1.
+ * They stay available, as in OpenWork: each use asks first, showing the URL or the search, so a person decides
+ * what leaves the computer. YORAITO_ALLOW_WEB=1 skips the question.
  */
 export const YORAITO_WEB_TOOL_NAMES = ["webfetch", "websearch", "codesearch"] as const;
 
@@ -42,11 +43,16 @@ export function isYoraitoBuild(env: Env = process.env): boolean {
   return env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito";
 }
 
-/** The `tools` map that hides the cloud tools (and, unless allowed, the web tools) from the main agent. Empty outside the Yoraito build. */
+/** The `tools` map that hides the OpenWork Cloud tools, which need a login YoraitoWork never has. Empty outside the Yoraito build. */
 export function yoraitoCloudToolsOff(env: Env = process.env): Record<string, false> {
   if (!isYoraitoBuild(env)) return {};
-  const names = [...YORAITO_CLOUD_TOOL_NAMES, ...(yoraitoAllowsWeb(env) ? [] : YORAITO_WEB_TOOL_NAMES)];
-  return Object.fromEntries(names.map((name) => [name, false as const]));
+  return Object.fromEntries(YORAITO_CLOUD_TOOL_NAMES.map((name) => [name, false as const]));
+}
+
+/** The web tools that ask before each use. Empty outside the Yoraito build, and when YORAITO_ALLOW_WEB=1. */
+export function yoraitoWebToolsAsk(env: Env = process.env): string[] {
+  if (!isYoraitoBuild(env) || yoraitoAllowsWeb(env)) return [];
+  return [...YORAITO_WEB_TOOL_NAMES];
 }
 
 /** True for a remote MCP entry that points at OpenWork Cloud. */
@@ -71,20 +77,26 @@ export function withoutCloudMcp<T>(entries: Array<[string, T]>, env: Env = proce
  * Rules for the OpenCode v2 engine, which is the engine the Yoraito chat runs on. It reads its OWN config file
  * (providers, plugins, permissions, skills) and ignores the `tools` and `agent` blocks of the runtime config, so
  * hiding tools there did nothing: in two installed builds a model still called drive_file_status and webfetch.
- * The engine applies the last matching permission rule and allows anything unlisted, so these deny rules go last.
+ * The engine applies the last matching permission rule and allows anything unlisted, so these rules go last: the
+ * cloud tools are denied, and the web tools ask.
  */
-export function yoraitoEngineDenyRules(env: Env = process.env): Array<{ action: string; resource: string; effect: "deny" }> {
-  return Object.keys(yoraitoCloudToolsOff(env)).map((action) => ({ action, resource: "*", effect: "deny" as const }));
+export type YoraitoEngineRule = { action: string; resource: string; effect: "deny" | "ask" };
+export function yoraitoEngineRules(env: Env = process.env): YoraitoEngineRule[] {
+  return [
+    ...Object.keys(yoraitoCloudToolsOff(env)).map((action) => ({ action, resource: "*", effect: "deny" as const })),
+    ...yoraitoWebToolsAsk(env).map((action) => ({ action, resource: "*", effect: "ask" as const })),
+  ];
 }
 
 /**
- * The same denials as inline engine config (OPENCODE_CONFIG_CONTENT), which the engine applies after every
+ * The same rules as inline engine config (OPENCODE_CONFIG_CONTENT), which the engine applies after every
  * file: the generated config, and a project's own `opencode.json` or `.opencode/opencode.json`. Without this, a
- * workspace whose project config says `"permission": "allow"` (this repository's own does) turns every denial in
- * the generated config back on. Tested against the installed engine: with the project file present `webfetch`
- * ran; with these rules passed inline it was not offered. Undefined outside the Yoraito build.
+ * workspace whose project config says `"permission": "allow"` (this repository's own does) turns every rule in
+ * the generated config back on. Tested against the installed engine, in a workspace with that project file: a
+ * denied tool was not offered, and `webfetch` raised a request showing the URL, waited, ran after "once" and
+ * failed after "reject". Undefined outside the Yoraito build.
  */
 export function yoraitoEngineConfigContent(env: Env = process.env): string | undefined {
-  const permissions = yoraitoEngineDenyRules(env);
+  const permissions = yoraitoEngineRules(env);
   return permissions.length ? JSON.stringify({ permissions }) : undefined;
 }

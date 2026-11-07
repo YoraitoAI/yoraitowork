@@ -49,7 +49,7 @@ import {
 import { CONNECT_MCP_SERVER_NAME_PREFIX } from "./connect-mcp-server-catalog.js";
 import { mergeBuiltinFinanceMcp } from "./builtin-finance-mcp.js";
 import { smallModelProfileTools } from "./yoraito-small-model-profile.js";
-import { withoutCloudMcp, yoraitoCloudToolsOff } from "./yoraito-local-only.js";
+import { withoutCloudMcp, yoraitoCloudToolsOff, yoraitoWebToolsAsk } from "./yoraito-local-only.js";
 import { appendOrganizationPrompts, OPENWORK_AGENT_PROMPT } from "./openwork-agent-prompt.js";
 
 export async function buildOpenworkRuntimeConfigObject(
@@ -96,6 +96,8 @@ export function buildOpenworkRuntimeConfigObjectFromSnapshot(
       ...engineConfig.permission,
       ...permissions,
       ...Object.fromEntries(Object.keys(smallModelTools ?? {}).map((name) => [name, "deny" as const])),
+      // Web tools stay available in YoraitoWork but ask first. A tool the small-model profile hides stays denied.
+      ...Object.fromEntries(yoraitoWebToolsAsk().filter((name) => !(name in (smallModelTools ?? {}))).map((name) => [name, "ask" as const])),
     },
     default_agent: runtimeConfig.default_agent ?? "openwork",
     agent: {
