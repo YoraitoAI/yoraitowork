@@ -52,7 +52,7 @@ export function requestSource(details) {
 
 /**
  * Build the webRequest handler. `onBlock` gets the host only, never the path or query, which may hold data.
- * @param {{ onBlock?: (host: string) => void }} [options]
+ * @param {{ onBlock?: (host: string, source: { type: string, from: string, origin: string }) => void }} [options]
  */
 export function createNetworkPolicyHandler({ onBlock = () => {} } = {}) {
   return (details, callback) => {
