@@ -108,6 +108,13 @@ export function topologicalOrder(steps: FlowStep[]): { order: string[]; errors: 
   return { order, errors };
 }
 
+/** True when a step's input asks an operation to detect the heading row ("auto") instead of naming it. */
+function usesGuessedHeader(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(usesGuessedHeader);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, entry]) => (key === "headerRow" && entry === "auto") || usesGuessedHeader(entry));
+}
+
 export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLookup, "get">): string[] {
   const parsed = flowDefinitionSchema.safeParse(flow);
   if (!parsed.success) return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
@@ -144,6 +151,23 @@ export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLoo
     const [head, ...rest] = output.from.split(".");
     if (!head || head !== "steps" || !rest[0] || !seen.has(rest[0])) {
       errors.push(`output ${output.name}: from must reference a step, got ${output.from}`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * Validation for a flow that is being written, repaired or captured. On top of the structural checks every flow
+ * passes, a new flow must name the heading row it reads (no "auto"). Flows that were frozen earlier are not held to
+ * this when they run, so nothing already saved stops working; they are held to it when they are next rewritten.
+ */
+export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "get">): string[] {
+  const errors = validateFlowDefinition(flow, tools);
+  const parsed = flowDefinitionSchema.safeParse(flow);
+  if (!parsed.success) return errors;
+  for (const step of parsed.data.steps) {
+    if (usesGuessedHeader(step.input)) {
+      errors.push(`${step.id}: headerRow "auto" is a guess made on one file. Inspect the file and use the row number you found, so the flow reads every month the same way.`);
     }
   }
   return errors;

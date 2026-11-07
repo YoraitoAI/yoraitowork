@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { parseDelimited, parseXlsx } from "../bank-rec/parse";
+import { parseDelimited } from "../bank-rec/parse";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
-import { selectHeaderRow } from "./data-parquet";
+import { pickSheet, selectHeaderRow } from "./data-parquet";
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const rowSchema = z.record(z.string(), cellSchema);
@@ -83,10 +83,20 @@ function compare(actual: unknown, op: string, expected: unknown): boolean {
   }
 }
 
+const tableReadSchema = tableSchema.extend({
+  /** What was actually read, so a reader (and the evidence) can see which sheet and heading row were used. */
+  source: z.object({
+    sheet: z.string().optional(),
+    sheets: z.array(z.string()).optional(),
+    headerRow: z.number().int().nonnegative(),
+    skippedRows: z.number().int().nonnegative(),
+  }),
+});
+
 export const tableReadTool = defineFinanceTool({
   name: "table.read",
   title: "Read a table",
-  description: "Read CSV, TSV, or XLSX into a bounded table. headerRow is zero-based; defaults to the first row. Use \"auto\" for a CSV/TSV with title or account-detail lines above the headings.",
+  description: "Read CSV, TSV, or XLSX into a bounded table, exactly as the file holds it. For XLSX, sheet names the sheet (default: the first); headerRow is the zero-based row holding the headings (default 0, the first row). Nothing is guessed: read the file, then pass the sheet and row you found. The result's source says which sheet and heading row were used and how many rows above them were skipped. headerRow \"auto\" is only for looking around; a frozen flow must name the row.",
   category: "data",
   sideEffect: "read",
   inputSchema: z.object({
@@ -97,26 +107,35 @@ export const tableReadTool = defineFinanceTool({
     sheet: z.string().optional(),
     contract: contractSchema.optional(),
   }).refine((input) => Boolean(input.path || input.content !== undefined), { message: "path or content is required" }),
-  outputSchema: tableSchema,
+  outputSchema: tableReadSchema,
   async run(input) {
     const format = input.format ?? (input.path?.toLowerCase().endsWith(".xlsx") ? "xlsx" : input.path?.toLowerCase().endsWith(".tsv") ? "tsv" : "csv");
     if (format === "xlsx") {
       const { readFile } = await import("node:fs/promises");
       const bytes = input.path ? new Uint8Array(await readFile(input.path)) : Uint8Array.from(Buffer.from(input.content ?? "", "base64"));
-      const parsed = await parseXlsx(bytes);
-      const table = rowsFromGrid(parsed.headers, parsed.rows);
+      const { openXlsxWorkbook, sheetGridRows } = await import("@openwork/workbook");
+      const workbook = await openXlsxWorkbook(bytes);
+      const sheet = pickSheet(workbook.sheets, input.sheet);
+      const grid = sheetGridRows(await workbook.readSheet(sheet));
+      const headerIndex = input.headerRow === "auto" ? selectHeaderRow(grid, "auto") : input.headerRow ?? 0;
+      if (grid.length > 0 && headerIndex >= grid.length) throw new Error(`headerRow ${headerIndex} is past the end of sheet "${sheet.name}" (${grid.length} rows).`);
+      const table = {
+        ...rowsFromGrid(grid[headerIndex] ?? [], grid.slice(headerIndex + 1)),
+        source: { sheet: sheet.name, sheets: workbook.sheets.map((entry) => entry.name), headerRow: headerIndex, skippedRows: headerIndex },
+      };
       validateContract(table, input.contract);
       return table;
     }
     const content = input.content ?? await (await import("node:fs/promises")).readFile(input.path!, "utf8");
-    let parsed = parseDelimited(content, format === "tsv" ? "\t" : undefined, input.headerRow === "auto" ? 0 : input.headerRow ?? 0, true);
-    if (input.headerRow === "auto") {
-      // Skip title and account-detail lines above the headings, the same way data.parquet does.
-      const grid = [parsed.headers, ...parsed.rows];
-      const headerIndex = selectHeaderRow(grid, "auto");
-      parsed = { headers: grid[headerIndex] ?? [], rows: grid.slice(headerIndex + 1) };
-    }
-    const table = rowsFromGrid(parsed.headers, parsed.rows);
+    // Read every line as it is; the heading row is then chosen explicitly (or, for looking around, by "auto").
+    const lines = parseDelimited(content, format === "tsv" ? "\t" : undefined, 0, true);
+    const grid = [lines.headers, ...lines.rows];
+    const headerIndex = input.headerRow === "auto" ? selectHeaderRow(grid, "auto") : input.headerRow ?? 0;
+    if (grid.length > 1 && headerIndex >= grid.length) throw new Error(`headerRow ${headerIndex} is past the end of the file (${grid.length} lines).`);
+    const table = {
+      ...rowsFromGrid(grid[headerIndex] ?? [], grid.slice(headerIndex + 1)),
+      source: { headerRow: headerIndex, skippedRows: headerIndex },
+    };
     validateContract(table, input.contract);
     return table;
   },
