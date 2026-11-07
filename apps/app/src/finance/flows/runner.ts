@@ -158,7 +158,8 @@ export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLoo
 
 /**
  * Validation for a flow that is being written, repaired or captured. On top of the structural checks every flow
- * passes, a new flow must name the heading row it reads (no "auto"). Flows that were frozen earlier are not held to
+ * passes, a new flow must name the heading row it reads (no "auto") and must check the shape of the files it loads
+ * (a data.contract step). Flows that were frozen earlier are not held to
  * this when they run, so nothing already saved stops working; they are held to it when they are next rewritten.
  */
 export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "get">): string[] {
@@ -169,6 +170,13 @@ export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "g
     if (usesGuessedHeader(step.input)) {
       errors.push(`${step.id}: headerRow "auto" is a guess made on one file. Inspect the file and use the row number you found, so the flow reads every month the same way.`);
     }
+  }
+  // A frozen flow repeats what the agent worked out on one month's file. If next month's file has a different
+  // shape, the run must stop and say so; a flow that loads files and never checks their columns would go on and
+  // produce wrong numbers.
+  const loadsFiles = parsed.data.steps.some((step) => step.op === "data.ingest" || step.op === "data.parquet");
+  if (loadsFiles && !parsed.data.steps.some((step) => step.op === "data.contract")) {
+    errors.push("This flow loads files into tables (data.ingest or data.parquet) but never checks their shape. Add a data.contract step for each table, so a file with different columns next time stops the run instead of producing wrong numbers.");
   }
   return errors;
 }
