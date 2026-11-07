@@ -121,7 +121,7 @@ export type BankRecOptions = {
 };
 
 function narrationFits(settings: BankRecSettings, bank: BankRecTxn, ledger: BankRecTxn): boolean {
-  return settings.narrationOptional === true || descriptionSimilarity(bank.description, ledger.description) >= 0.35;
+  return settings.narrationOptional === true || descriptionSimilarity(bank.description, ledger.description) >= (settings.narrationMinSimilarity ?? 0.35);
 }
 
 export async function runBankReconciliation(
