@@ -81,15 +81,27 @@ export async function verifyEvidenceFile(path, options = {}) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2);
+/**
+ * The pack path and, optionally, the key to trust, from the command line. Null when the arguments are not usable.
+ * The key is optional: without it the pack's chain, binding and any signature are still checked.
+ */
+export function parseVerifyArgs(args) {
   const flag = args.indexOf("--trusted-key");
   const trustedKey = flag >= 0 ? args[flag + 1] : undefined;
-  const path = args.find((arg, index) => !arg.startsWith("--") && index !== flag + 1);
-  if (!path || (flag >= 0 && !trustedKey)) {
+  // The key's own value must not be mistaken for the path. With no flag there is no such position to skip.
+  const keyValueIndex = flag >= 0 ? flag + 1 : -1;
+  const path = args.find((arg, index) => !arg.startsWith("--") && index !== keyValueIndex);
+  if (!path || (flag >= 0 && !trustedKey)) return null;
+  return { path, trustedKey };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const parsed = parseVerifyArgs(process.argv.slice(2));
+  if (!parsed) {
     console.error("usage: verify-evidence <evidence.json|evidence.zip> [--trusted-key <32-hex key id | pack-signing.pub>]");
     process.exit(2);
   }
+  const { path, trustedKey } = parsed;
   try {
     const result = await verifyEvidenceFile(path, { trustedKey });
     console.log(JSON.stringify(result, null, 2));

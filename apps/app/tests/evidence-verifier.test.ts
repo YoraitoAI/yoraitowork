@@ -10,7 +10,7 @@ import { MemoryFlowRunStore } from "../src/finance/flows/store";
 import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
 import { dataParquetTool } from "../src/finance/operations/data-parquet";
 // @ts-expect-error plain ESM verifier
-import { verifyEvidenceFile } from "../scripts/verify-evidence.mjs";
+import { parseVerifyArgs, verifyEvidenceFile } from "../scripts/verify-evidence.mjs";
 
 describe("offline evidence verifier", () => {
   test("accepts a generated JSON evidence pack and rejects a tampered one", async () => {
@@ -82,5 +82,22 @@ describe("offline evidence verifier", () => {
       rmSync(dir, { recursive: true, force: true });
       rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("verify-evidence command line", () => {
+  test("a path alone is enough: the trusted key is optional", () => {
+    expect(parseVerifyArgs(["pack.json"])).toEqual({ path: "pack.json", trustedKey: undefined });
+  });
+
+  test("the key can come before or after the path, and its value is never taken for the path", () => {
+    expect(parseVerifyArgs(["pack.json", "--trusted-key", "abc123"])).toEqual({ path: "pack.json", trustedKey: "abc123" });
+    expect(parseVerifyArgs(["--trusted-key", "abc123", "pack.json"])).toEqual({ path: "pack.json", trustedKey: "abc123" });
+  });
+
+  test("no path, or a key flag with no value, is refused", () => {
+    expect(parseVerifyArgs([])).toBeNull();
+    expect(parseVerifyArgs(["--trusted-key", "abc123"])).toBeNull();
+    expect(parseVerifyArgs(["pack.json", "--trusted-key"])).toBeNull();
   });
 });
