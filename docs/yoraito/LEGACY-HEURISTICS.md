@@ -8,8 +8,13 @@ This page lists what still guesses, so it is not mistaken for the design.
 | Where | What it guesses | Status | Rule |
 |---|---|---|---|
 | `apps/app/src/finance/bank-rec/parse.ts` | Heading aliases, one-typo matching, balance-line wording, header row by bank vocabulary | Used by the Bank reconciliation screen only | Legacy helper. Do not extend; do not import from the data path. |
-| `apps/app/src/finance/bank-rec/settlement.ts` (`groupBySettlementDate`, and the `narrationOptional` setting) | Which payments settle as one bank deposit | Not called by the app; tests only | Library only, not shipped. The agent writes this as SQL in a flow. |
 | `headerRow: "auto"` in `table.read`, `data.parquet`, `data.ingest` | Which row holds the headings | Allowed for looking around | Refused when a flow is frozen, drafted, repaired or captured (`validateNewFlow`). Flows frozen before that change still run; treat them as legacy and rewrite them with an explicit row. |
+
+## Removed
+
+- `groupBySettlementDate` and the `narrationOptional` setting (bank-rec) were never called by the app. Removed; the agent writes
+  "group payments by settlement date" as SQL in a flow. The general near-miss and narration-threshold behaviour of the
+  matcher stays, with its own tests.
 
 ## Not heuristics (keep)
 
