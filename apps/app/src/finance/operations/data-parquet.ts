@@ -16,12 +16,16 @@ export function pickSheet<T extends { name: string }>(sheets: T[], wanted?: stri
   return found;
 }
 
+/** How far down to look for the heading row. Real exports can carry a long preamble. */
+const HEADER_SCAN_ROWS = 100;
+
 const isNumberLike = (value: string): boolean => value.trim() !== "" && Number.isFinite(Number(value.replace(/[,$%\s]/g, "")));
 
 /**
  * Index of the header row in a sheet grid. A number is 1-based and used as given.
- * "auto" skips title rows: the first row (within the top 30) that fills at least
- * 60% of the widest row and holds only text. With no option, or no match, row 0.
+ * "auto" skips title and account-detail rows: the first row (within the top
+ * HEADER_SCAN_ROWS) that fills at least 60% of the widest row and holds only text.
+ * With no option, or no match, row 0. Works the same for spreadsheets and CSV/TSV.
  */
 export function selectHeaderRow(grid: string[][], headerRow?: number | "auto"): number {
   if (headerRow === undefined) return 0;
@@ -29,7 +33,7 @@ export function selectHeaderRow(grid: string[][], headerRow?: number | "auto"): 
     if (headerRow > grid.length) throw new Error(`headerRow ${headerRow} is past the end of the sheet (${grid.length} rows).`);
     return headerRow - 1;
   }
-  const top = grid.slice(0, 30);
+  const top = grid.slice(0, HEADER_SCAN_ROWS);
   const filled = (row: string[]) => row.filter((cell) => String(cell ?? "").trim() !== "");
   const width = Math.max(0, ...top.map((row) => filled(row).length));
   const needed = Math.max(2, Math.ceil(width * 0.6));
@@ -85,10 +89,13 @@ export const dataParquetTool = defineFinanceTool({
         } else {
           // Exports often put account details or a title above the headings. Read the text ourselves, take the
           // requested (or detected) heading row, and hand DuckDB a clean file, as for a spreadsheet.
-          const table = parseDelimited(await readFile(source, "utf8"), extension === "tsv" ? "\t" : undefined, input.headerRow === "auto" ? undefined : input.headerRow - 1);
+          const parsed = parseDelimited(await readFile(source, "utf8"), extension === "tsv" ? "\t" : undefined, 0, true);
+          const grid = [parsed.headers, ...parsed.rows];
+          const headerIndex = selectHeaderRow(grid, input.headerRow);
+          const body = grid.slice(headerIndex + 1).filter((row) => row.some((cell) => String(cell ?? "").trim() !== ""));
           const csvPath = join(parquetDir, `${input.table}.csv`);
           const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
-          await writeFile(csvPath, [table.headers, ...table.rows].map((row) => row.map((value) => escape(String(value ?? ""))).join(",")).join("\n") + "\n");
+          await writeFile(csvPath, [grid[headerIndex] ?? [], ...body].map((row) => row.map((value) => escape(String(value ?? ""))).join(",")).join("\n") + "\n");
           reader = `read_csv_auto(${quote(csvPath)}, header=true)`;
         }
       } else if (extension === "json" || extension === "jsonl") {
