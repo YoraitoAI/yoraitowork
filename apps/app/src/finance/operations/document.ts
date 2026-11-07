@@ -26,8 +26,8 @@ export function wordXmlToText(xml: string): string {
     .trim();
 }
 
-// The text of a Word file is small, but the archive also holds screenshots, so the strict shared zip reader (2 MB per
-// entry, 10 MB total) would reject real SOPs. This reads ONLY word/document.xml and caps what it may inflate to.
+// The text of a Word file is small, but the archive also holds screenshots, so the strict shared zip reader (24 MiB per
+// entry, 96 MiB total) would reject real SOPs. This reads ONLY word/document.xml and caps what it may inflate to.
 const MAX_DOCX_XML_BYTES = 20 * 1024 * 1024;
 
 export async function readWordBodyXml(bytes: Uint8Array): Promise<string> {
