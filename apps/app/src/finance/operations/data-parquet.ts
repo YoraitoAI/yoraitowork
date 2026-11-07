@@ -79,7 +79,7 @@ export const dataParquetTool = defineFinanceTool({
     const parquetDir = join(dataRoot(), "snapshots", input.snapshotId, "parquet");
     await mkdir(parquetDir, { recursive: true });
     const parquetPath = join(parquetDir, `${input.table}.parquet`);
-    const duckdbModule = duckdbModuleSpecifier();
+    const duckdbModule = await duckdbModuleSpecifier();
     const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
     const instance = await DuckDBInstance.create(":memory:");
     const connection = await instance.connect();

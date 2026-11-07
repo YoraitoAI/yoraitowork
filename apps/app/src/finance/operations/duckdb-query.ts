@@ -173,7 +173,7 @@ export const queryDuckdbTool = defineFinanceTool({
     const { readFile, readdir } = await import("node:fs/promises");
     const { join } = await import("node:path");
     const { createHash } = await import("node:crypto");
-    const duckdbModule = duckdbModuleSpecifier();
+    const duckdbModule = await duckdbModuleSpecifier();
     const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
     const parquetDir = join(dataRoot(), "snapshots", input.snapshotId, "parquet");
     const files = (await readdir(parquetDir)).filter((file) => file.endsWith(".parquet"));
