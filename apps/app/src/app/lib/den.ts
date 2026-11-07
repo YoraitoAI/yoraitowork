@@ -2983,6 +2983,9 @@ async function requestJsonRaw<T>(
   path: string,
   options: DenRequestOptions = {},
 ): Promise<RawJsonResponse<T>> {
+  // YoraitoWork is local-only: no request leaves for the hosted control plane, whoever asks for it. Every hosted
+  // call passes through here, so this covers the ones that exist today and any added later.
+  if (readDesktopDistributionInfo().flavor === "yoraito") throw new Error("Hosted services are not available in YoraitoWork.");
   const baseUrls = typeof input === "string" ? resolveDenBaseUrls(input) : input;
   const url = `${resolveRequestBaseUrl(baseUrls, path)}${path}`;
   const headers: Record<string, string> = { Accept: "application/json" };
