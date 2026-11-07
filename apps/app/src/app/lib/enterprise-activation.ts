@@ -36,6 +36,8 @@ export function outboundEgressAllowed(
   bootstrap: ActivationBootstrap,
   options: { desktopConfigLoading?: boolean } = {},
 ) {
+  // YoraitoWork is local-only: it never reaches the hosted control plane or analytics.
+  if (distribution.flavor === "yoraito") return false;
   if (!activationRequirement(distribution, bootstrap)) return true;
   return !enterpriseActivationRequired(distribution, bootstrap)
     && (!DESKTOP_POLICY_ENFORCEMENT_ENABLED || options.desktopConfigLoading !== true);

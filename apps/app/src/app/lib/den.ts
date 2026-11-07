@@ -1008,6 +1008,8 @@ function readRuntimeConfigDenApiUrl(payload: unknown): string | null {
 }
 
 async function fetchRuntimeConfigDenApiUrl(baseUrl: string): Promise<string | null> {
+  // YoraitoWork is local-only: never probe a hosted control plane.
+  if (readDesktopDistributionInfo().flavor === "yoraito") return null;
   const url = denRuntimeConfigUrl(baseUrl);
   if (!url) return null;
 
