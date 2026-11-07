@@ -131,6 +131,13 @@ export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLoo
       errors.push(`${step.id}: headerRow "auto" is a guess made on one file. Inspect the file and use the row number you found, so the flow reads every month the same way.`);
     }
   }
+  // A frozen flow repeats what the agent worked out on one month's file. If next month's file has a different
+  // shape, the run must stop and say so; a flow that loads files and never checks their columns would go on and
+  // produce wrong numbers.
+  const loadsFiles = parsed.data.steps.some((step) => step.op === "data.ingest" || step.op === "data.parquet");
+  if (loadsFiles && !parsed.data.steps.some((step) => step.op === "data.contract")) {
+    errors.push("This flow loads files into tables (data.ingest or data.parquet) but never checks their shape. Add a data.contract step for each table, so a file with different columns next time stops the run instead of producing wrong numbers.");
+  }
   const topology = topologicalOrder(parsed.data.steps as FlowStep[]);
   errors.push(...topology.errors);
   const orderIndex = new Map(topology.order.map((id, index) => [id, index]));
