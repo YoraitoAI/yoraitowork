@@ -24,7 +24,8 @@ const isNumberLike = (value: string): boolean => value.trim() !== "" && Number.i
 /**
  * Index of the header row in a sheet grid. A number is 1-based and used as given.
  * "auto" skips title and account-detail rows: the first row (within the top
- * HEADER_SCAN_ROWS) that fills at least 60% of the widest row and holds only text.
+ * HEADER_SCAN_ROWS) that fills at least 60% of the widest row, holds only text, and is
+ * followed by an equally substantial row.
  * With no option, or no match, row 0. Works the same for spreadsheets and CSV/TSV.
  */
 export function selectHeaderRow(grid: string[][], headerRow?: number | "auto"): number {
@@ -37,9 +38,13 @@ export function selectHeaderRow(grid: string[][], headerRow?: number | "auto"): 
   const filled = (row: string[]) => row.filter((cell) => String(cell ?? "").trim() !== "");
   const width = Math.max(0, ...top.map((row) => filled(row).length));
   const needed = Math.max(2, Math.ceil(width * 0.6));
-  const index = top.findIndex((row) => {
+  const index = top.findIndex((row, position) => {
     const cells = filled(row);
-    return cells.length >= needed && cells.every((cell) => !isNumberLike(String(cell)));
+    if (cells.length < needed || !cells.every((cell) => !isNumberLike(String(cell)))) return false;
+    // A heading row is followed by data, so the next row must be substantial too. This rejects a wide
+    // account-details line sitting among other narrow ones.
+    const next = grid[position + 1];
+    return next === undefined || filled(next).length >= needed;
   });
   return index === -1 ? 0 : index;
 }
