@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
+import { duckdbModuleSpecifier } from "./duckdb-module";
 
 function dataRoot(): string { return process.env.YORAITO_DATA_DIR?.trim() || "data"; }
 function quote(value: string): string { return `'${value.replace(/'/g, "''")}'`; }
@@ -28,7 +29,7 @@ export const dataContractTool = defineFinanceTool({
     const { createHash } = await import("node:crypto");
     const parquetPath = join(dataRoot(), "snapshots", input.snapshotId, "parquet", `${input.table}.parquet`);
     const bytes = await readFile(parquetPath);
-    const duckdbModule = process.env.YORAITO_DUCKDB_MODULE_PATH?.trim() || "@duckdb/node-api";
+    const duckdbModule = duckdbModuleSpecifier();
     const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
     const instance = await DuckDBInstance.create(":memory:");
     const connection = await instance.connect();

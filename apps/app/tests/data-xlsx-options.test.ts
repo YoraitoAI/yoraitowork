@@ -116,3 +116,42 @@ describe("pickSheet and selectHeaderRow", () => {
     expect(selectHeaderRow([], "auto")).toBe(0);
   });
 });
+
+describe("data.parquet CSV with a preamble above the headings", () => {
+  // Shaped like a bank export: account details first, then the heading row. All values are invented.
+  const csv = [
+    "ACCOUNT DETAILS,,,", "Account Name:,Example Co,Branch:,Main",
+    ...Array.from({ length: 40 }, (_, i) => `Detail ${i}:,x,,`),
+    "Posted On,Narrative,Paid Out,Paid In",
+    "07/09/2026,SUPPLIER,\"1,500.00\",",
+    "08/09/2026,CUSTOMER,,\"2,000.00\"",
+  ].join(String.fromCharCode(10));
+
+  async function ingest(headerRow?: number | "auto") {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-csv-"));
+    process.env.YORAITO_DATA_DIR = join(dir, "data");
+    try {
+      const source = join(dir, "statement.csv");
+      writeFileSync(source, csv);
+      await dataSnapshotTool.run({ snapshotId: "s", sourceFiles: [{ path: source }] });
+      return await dataParquetTool.run({ snapshotId: "s", file: "01-statement.csv", table: "t", ...(headerRow === undefined ? {} : { headerRow }) }) as Parquet;
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+
+  test("auto finds the real heading row, however far down it is", async () => {
+    const result = await ingest("auto");
+    expect(result.columns.map((column) => column.name)).toEqual(["Posted On", "Narrative", "Paid Out", "Paid In"]);
+    expect(result.rows).toBe(2);
+  });
+
+  test("a 1-based row number is honoured", async () => {
+    const result = await ingest(43);
+    expect(result.columns[0]?.name).toBe("Posted On");
+    expect(result.rows).toBe(2);
+  });
+
+  test("with no option the file is read exactly as before", async () => {
+    const result = await ingest();
+    expect(result.columns[0]?.name).not.toBe("Posted On");
+  });
+});
