@@ -6,6 +6,7 @@ import { dataIngestTool } from "../src/finance/operations/data-ingest";
 import { dataParquetTool, pickSheet, selectHeaderRow } from "../src/finance/operations/data-parquet";
 import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
 import { queryDuckdbTool } from "../src/finance/operations/duckdb-query";
+import { tableReadTool } from "../src/finance/operations/table";
 
 type Parquet = { rows: number; columns: Array<{ name: string }>; sheet?: string; skippedSheets?: string[] };
 
@@ -153,5 +154,21 @@ describe("data.parquet CSV with a preamble above the headings", () => {
   test("with no option the file is read exactly as before", async () => {
     const result = await ingest();
     expect(result.columns[0]?.name).not.toBe("Posted On");
+  });
+});
+
+describe("table.read headerRow auto", () => {
+  const NL = String.fromCharCode(10);
+  const content = ["STATEMENT,,,", "Account:,Example Co,Branch:,Main", ...Array.from({ length: 6 }, (_, i) => `Detail ${i}:,x,,`), "Posted On,Narrative,Paid Out,Paid In", "07/09/2026,SUPPLIER,1500,", "08/09/2026,CUSTOMER,,2000"].join(NL);
+
+  test("auto skips the lines above the headings", async () => {
+    const table = await tableReadTool.run({ content, format: "csv", headerRow: "auto" }) as { headers: string[]; rows: Array<Record<string, unknown>> };
+    expect(table.headers).toEqual(["Posted On", "Narrative", "Paid Out", "Paid In"]);
+    expect(table.rows).toHaveLength(2);
+  });
+
+  test("with no option the first line is the header, as before", async () => {
+    const table = await tableReadTool.run({ content, format: "csv" }) as { headers: string[] };
+    expect(table.headers[0]).toBe("STATEMENT");
   });
 });
