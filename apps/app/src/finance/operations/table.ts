@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { parseDelimited, parseXlsx } from "../bank-rec/parse";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
+import { selectHeaderRow } from "./data-parquet";
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const rowSchema = z.record(z.string(), cellSchema);
@@ -85,14 +86,14 @@ function compare(actual: unknown, op: string, expected: unknown): boolean {
 export const tableReadTool = defineFinanceTool({
   name: "table.read",
   title: "Read a table",
-  description: "Read CSV, TSV, or XLSX into a bounded table. headerRow is zero-based; defaults to the first row.",
+  description: "Read CSV, TSV, or XLSX into a bounded table. headerRow is zero-based; defaults to the first row. Use \"auto\" for a CSV/TSV with title or account-detail lines above the headings.",
   category: "data",
   sideEffect: "read",
   inputSchema: z.object({
     path: z.string().min(1).optional(),
     content: z.string().optional(),
     format: z.enum(["csv", "tsv", "xlsx"]).optional(),
-    headerRow: z.number().int().min(0).optional(),
+    headerRow: z.union([z.literal("auto"), z.number().int().min(0)]).optional(),
     sheet: z.string().optional(),
     contract: contractSchema.optional(),
   }).refine((input) => Boolean(input.path || input.content !== undefined), { message: "path or content is required" }),
@@ -108,7 +109,13 @@ export const tableReadTool = defineFinanceTool({
       return table;
     }
     const content = input.content ?? await (await import("node:fs/promises")).readFile(input.path!, "utf8");
-    const parsed = parseDelimited(content, format === "tsv" ? "\t" : undefined, input.headerRow ?? 0, true);
+    let parsed = parseDelimited(content, format === "tsv" ? "\t" : undefined, input.headerRow === "auto" ? 0 : input.headerRow ?? 0, true);
+    if (input.headerRow === "auto") {
+      // Skip title and account-detail lines above the headings, the same way data.parquet does.
+      const grid = [parsed.headers, ...parsed.rows];
+      const headerIndex = selectHeaderRow(grid, "auto");
+      parsed = { headers: grid[headerIndex] ?? [], rows: grid.slice(headerIndex + 1) };
+    }
     const table = rowsFromGrid(parsed.headers, parsed.rows);
     validateContract(table, input.contract);
     return table;

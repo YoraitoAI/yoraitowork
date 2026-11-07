@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "snapshotId": "snap_20261107083320",
+  "createdAt": "2026-11-07T08:33:20.292Z",
+  "files": [
+    {
+      "name": "01-tiny.csv",
+      "label": "tiny.csv",
+      "sourceHash": "3519de01e435de771413c6d1095c4f2de5ff9381fba31108b85af6e31a51ddfd",
+      "bytes": 82
+    }
+  ]
+}
