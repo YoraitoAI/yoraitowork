@@ -127,9 +127,6 @@ export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLoo
     const tool = tools.get(step.op);
     if (!tool) errors.push(`Unknown operation: ${step.op}`);
     if (tool?.sideEffect === "write" && !step.approval) errors.push(`${step.id}: write operations require an approval gate`);
-    if (usesGuessedHeader(step.input)) {
-      errors.push(`${step.id}: headerRow "auto" is a guess made on one file. Inspect the file and use the row number you found, so the flow reads every month the same way.`);
-    }
   }
   // A frozen flow repeats what the agent worked out on one month's file. If next month's file has a different
   // shape, the run must stop and say so; a flow that loads files and never checks their columns would go on and
@@ -161,6 +158,23 @@ export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLoo
     const [head, ...rest] = output.from.split(".");
     if (!head || head !== "steps" || !rest[0] || !seen.has(rest[0])) {
       errors.push(`output ${output.name}: from must reference a step, got ${output.from}`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * Validation for a flow that is being written, repaired or captured. On top of the structural checks every flow
+ * passes, a new flow must name the heading row it reads (no "auto"). Flows that were frozen earlier are not held to
+ * this when they run, so nothing already saved stops working; they are held to it when they are next rewritten.
+ */
+export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "get">): string[] {
+  const errors = validateFlowDefinition(flow, tools);
+  const parsed = flowDefinitionSchema.safeParse(flow);
+  if (!parsed.success) return errors;
+  for (const step of parsed.data.steps) {
+    if (usesGuessedHeader(step.input)) {
+      errors.push(`${step.id}: headerRow "auto" is a guess made on one file. Inspect the file and use the row number you found, so the flow reads every month the same way.`);
     }
   }
   return errors;

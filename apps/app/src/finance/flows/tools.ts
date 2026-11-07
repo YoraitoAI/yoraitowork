@@ -4,7 +4,7 @@ import { buildZip, utf8Bytes } from "@openwork/workbook";
 import { sha256 } from "../hash";
 import { defineFinanceTool, type FinanceTool, type FinanceToolRegistry } from "../tools/registry";
 import { flowApprovalSchema, flowDefinitionSchema, flowInputsSchema, flowRunManifestSchema, flowRunResultSchema, flowRunStateSchema, type FlowDefinition } from "./schema";
-import { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
+import { hashFlow, resumeFlow, runFlow, validateNewFlow } from "./runner";
 import { MemoryFlowApprovalStore, type FlowApprovalStore } from "./approvals";
 import { draftFlowWithLocalModel } from "./local-author";
 import { verifyDecision } from "../actor/signature";
@@ -43,7 +43,7 @@ export function createFlowTools(
     inputSchema: z.object({ flow: flowDefinitionSchema, save: z.boolean().optional() }),
     outputSchema: z.object({ id: z.string(), version: z.number(), hash: z.string() }),
     async run(input) {
-      const errors = validateFlowDefinition(input.flow, registry);
+      const errors = validateNewFlow(input.flow, registry);
       if (errors.length) throw new Error(errors.join("\n"));
       const hash = await hashFlow(input.flow);
       const latest = await flowStore.get(input.flow.id);
@@ -70,7 +70,7 @@ export function createFlowTools(
       hash: z.string(),
     }),
     async run(input) {
-      const errors = validateFlowDefinition(input.flow, registry);
+      const errors = validateNewFlow(input.flow, registry);
       if (errors.length === 0 && input.save !== false) await draftStore.save(input.flow);
       return { ok: errors.length === 0, errors, hash: await hashFlow(input.flow) };
     },
@@ -473,7 +473,7 @@ export function createFlowTools(
     }),
     async run(input) {
       const repaired = patchStepInput({ ...input.flow, version: input.flow.version + 1 }, input.stepId, input.patch);
-      const errors = validateFlowDefinition(repaired, registry);
+      const errors = validateNewFlow(repaired, registry);
       if (errors.length === 0 && input.save !== false) await draftStore.save(repaired);
       return { flow: repaired, errors, hash: await hashFlow(repaired) };
     },

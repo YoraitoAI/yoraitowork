@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeXlsxWorkbook } from "@openwork/workbook";
 
-import { validateFlowDefinition } from "../src/finance/flows/runner";
+import { validateFlowDefinition, validateNewFlow } from "../src/finance/flows/runner";
 import { dataParquetTool } from "../src/finance/operations/data-parquet";
 import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
 import { queryDuckdbTool } from "../src/finance/operations/duckdb-query";
@@ -81,22 +81,26 @@ describe("table.read reads the file as it is, and says what it used", () => {
   });
 });
 
-describe("a frozen flow must name its heading row", () => {
+describe("a new flow must name its heading row", () => {
   const lookup = { get: (name: string) => (name === "table.read" ? tableReadTool : undefined) } as Parameters<typeof validateFlowDefinition>[1];
   const flow = (input: Record<string, unknown>) => ({ schemaVersion: 1 as const, id: "f", name: "f", version: 1, createdAt: "2026-01-01T00:00:00Z", inputSlots: [], steps: [{ id: "read", op: "table.read", input }] });
 
   test("headerRow auto is refused, with a message that says what to do", () => {
-    const errors = validateFlowDefinition(flow({ path: "a.csv", headerRow: "auto" }), lookup);
+    const errors = validateNewFlow(flow({ path: "a.csv", headerRow: "auto" }), lookup);
     expect(errors.join(" ")).toContain('headerRow "auto" is a guess');
   });
 
   test("it is found inside nested inputs too, such as the sources of an ingest", () => {
-    const errors = validateFlowDefinition(flow({ sources: [{ path: "a.csv", headerRow: "auto" }] }), lookup);
+    const errors = validateNewFlow(flow({ sources: [{ path: "a.csv", headerRow: "auto" }] }), lookup);
     expect(errors.length).toBeGreaterThan(0);
   });
 
   test("an explicit row is accepted", () => {
-    expect(validateFlowDefinition(flow({ path: "a.csv", headerRow: 2 }), lookup)).toEqual([]);
+    expect(validateNewFlow(flow({ path: "a.csv", headerRow: 2 }), lookup)).toEqual([]);
+  });
+
+  test("a flow that was frozen earlier with auto still runs: run-time validation does not apply the rule", () => {
+    expect(validateFlowDefinition(flow({ path: "a.csv", headerRow: "auto" }), lookup)).toEqual([]);
   });
 });
 
