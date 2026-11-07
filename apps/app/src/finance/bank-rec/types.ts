@@ -6,11 +6,6 @@ export type BankRecSettings = {
   amountTolerance: number;
   mismatchPercent: number;
   minScore: number;
-  /**
-   * Do not require the bank narration and the ledger description to look alike before flagging a timing difference
-   * or an amount mismatch. Needed for rolled-up gateway batches, whose description can never resemble a bank line.
-   */
-  narrationOptional?: boolean;
   /** Narration similarity (0 to 1) needed to flag a timing difference or an amount mismatch. Default 0.35. */
   narrationMinSimilarity?: number;
 };
