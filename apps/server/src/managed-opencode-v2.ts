@@ -1,4 +1,4 @@
-import { yoraitoEngineDenyRules } from "./yoraito-local-only.js";
+import { yoraitoEngineConfigContent, yoraitoEngineDenyRules } from "./yoraito-local-only.js";
 import { envKey, setEnv } from "@openwork/paths";
 import { startupPhase } from "./startup-phase.js";
 import type { EnginePermissionRule } from "./managed-policy-rules.js";
@@ -471,6 +471,7 @@ async function createManagedOpencodeV2ServerInner(
   // skill directory is registered with the native engine.
   await writeConfig();
   const historyLease = await acquireEngineHistoryLease(options.rootDir);
+  const inlineConfig = yoraitoEngineConfigContent();
   const child = spawn(options.bin, ["serve", "--hostname", hostname, "--port", String(port)], {
     env: {
       ...inherited,
@@ -479,6 +480,8 @@ async function createManagedOpencodeV2ServerInner(
       OPENCODE_PASSWORD: password,
       OPENCODE_DB: join(options.rootDir, "opencode.db"),
       OPENCODE_CONFIG_DIR: configDir,
+      // Applied after project config, so a workspace cannot lift the Yoraito denials (see yoraitoEngineConfigContent).
+      ...(inlineConfig === undefined ? {} : { OPENCODE_CONFIG_CONTENT: inlineConfig }),
       ...(opencodeModelsUrl === undefined ? {} : { OPENCODE_MODELS_URL: opencodeModelsUrl }),
     },
     stdio: ["ignore", "pipe", "pipe", options.providerSession ? "pipe" : "ignore"],
