@@ -174,7 +174,7 @@ export const queryDuckdbTool = defineFinanceTool({
     const { join } = await import("node:path");
     const { createHash } = await import("node:crypto");
     const duckdbModule = await duckdbModuleSpecifier();
-    const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
+    const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; runAndReadUntil(sql: string, targetRowCount: number): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
     const parquetDir = join(dataRoot(), "snapshots", input.snapshotId, "parquet");
     const files = (await readdir(parquetDir)).filter((file) => file.endsWith(".parquet"));
     if (!files.length) throw new Error(`Snapshot ${input.snapshotId} has no Parquet tables.`);
@@ -195,10 +195,12 @@ export const queryDuckdbTool = defineFinanceTool({
         const countRows = await count.getRowObjects() as Array<{ rows?: number }>;
         tables.push({ ...file, rows: Number(countRows[0]?.rows ?? 0), columns: schemaRows.map((row) => String(row.column_name ?? "")).filter((column) => column !== HIDDEN_ROW_COLUMN) });
       }
-      const result = await connection.run(statement);
-      const rawRows = (await result.getRowObjects() as Array<Record<string, unknown>>).map((row) => normalize(row) as Record<string, unknown>);
-      const rows = rawRows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== HIDDEN_ROW_COLUMN)));
       const limit = input.limit ?? 10_000;
+      // Read only as many rows as the caller can receive, plus one to know whether there were more. A large
+      // result is never pulled into memory whole.
+      const result = await connection.runAndReadUntil(statement, limit + 1);
+      const rawRows = (await result.getRowObjects() as Array<Record<string, unknown>>).slice(0, limit + 1).map((row) => normalize(row) as Record<string, unknown>);
+      const rows = rawRows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== HIDDEN_ROW_COLUMN)));
       const manifest = await readFile(join(dataRoot(), "snapshots", input.snapshotId, "manifest.json"));
       const manifestHash = createHash("sha256").update(manifest).digest("hex");
       const usedTables = tables.filter((table) => referencedTables(statement).includes(table.table));
@@ -212,8 +214,8 @@ export const queryDuckdbTool = defineFinanceTool({
           const hiddenQuery = select
             ? `${statement.slice(0, select.index)}${simple.rowExpression} AS ${HIDDEN_ROW_COLUMN}, ${statement.slice(select.index)}`
             : statement;
-          const hiddenResult = await connection.run(hiddenQuery);
-          const hiddenRows = (await hiddenResult.getRowObjects() as Array<Record<string, unknown>>).map((row) => normalize(row) as Record<string, unknown>);
+          const hiddenResult = await connection.runAndReadUntil(hiddenQuery, limit + 1);
+          const hiddenRows = (await hiddenResult.getRowObjects() as Array<Record<string, unknown>>).slice(0, limit + 1).map((row) => normalize(row) as Record<string, unknown>);
           const sourceTable = tables.find((table) => table.table === simple.table);
           if (sourceTable && hiddenRows.length === rows.length) {
             sourceRows = hiddenRows.slice(0, ROW_LINEAGE_LIMIT).map((row) => ({
