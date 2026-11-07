@@ -120,3 +120,18 @@ test("public: analytics still initialises and posts to PostHog", async () => {
     intervalSpy.mockRestore()
   }
 })
+
+test("YoraitoWork refuses every hosted Den request before it reaches the main process", async () => {
+  setFlavor("yoraito")
+  const client = den.createDenClient({ baseUrl: "https://app.openworklabs.com" })
+  await expect(client.getDeploymentFeatures()).rejects.toThrow("not available in YoraitoWork")
+  await expect(client.getDeploymentFeatures({ cache: "no-store" })).rejects.toThrow("not available in YoraitoWork")
+  expect(mainFetches).toEqual([])
+})
+
+test("other builds still make the same request, so the refusal is specific to YoraitoWork", async () => {
+  setFlavor("public")
+  const client = den.createDenClient({ baseUrl: "https://app.openworklabs.com" })
+  await client.getDeploymentFeatures().catch(() => undefined)
+  expect(mainFetches.some((url) => url.endsWith("/v1/features"))).toBe(true)
+})
