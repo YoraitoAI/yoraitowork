@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 
 export const FINANCE_MCP_NAME = "yoraito-finance";
 
@@ -8,6 +9,21 @@ export type BuiltinFinanceMcp = {
 };
 
 type Env = Record<string, string | undefined>;
+
+/**
+ * The data tools load DuckDB, which the installer ships in `duckdb-runtime` beside the server file. The server
+ * cannot find it by itself, so tell it where it is. The location comes from the server path, so any install
+ * layout works. When there is no such folder (a dev checkout), the server resolves DuckDB the normal way.
+ */
+function duckdbRuntimeEnvironment(serverPath: string, env: Env): Record<string, string> {
+  const runtimeDir = join(dirname(serverPath), "duckdb-runtime");
+  const modulePath = join(runtimeDir, "node_modules", "@duckdb", "node-api", "lib", "index.js");
+  if (!existsSync(modulePath)) return {};
+  return {
+    NODE_PATH: [runtimeDir, env.NODE_PATH].filter(Boolean).join(delimiter),
+    YORAITO_DUCKDB_MODULE_PATH: modulePath,
+  };
+}
 
 /**
  * The finance MCP is shipped with YoraitoWork, not added through Settings.
@@ -37,13 +53,17 @@ export function builtinFinanceMcp(env: Env = process.env): BuiltinFinanceMcp | n
   }
 
   const runtime = env.YORAITO_FINANCE_MCP_RUNTIME === "electron" ? "electron" : "bun";
+  const environment = {
+    ...(runtime === "electron" ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+    ...duckdbRuntimeEnvironment(serverPath, env),
+  };
   return {
     name: FINANCE_MCP_NAME,
     config: {
       type: "local",
       enabled: true,
       command,
-      ...(runtime === "electron" ? { environment: { ELECTRON_RUN_AS_NODE: "1" } } : {}),
+      ...(Object.keys(environment).length ? { environment } : {}),
       timeout: 30_000,
     },
   };

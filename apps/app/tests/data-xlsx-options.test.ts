@@ -6,6 +6,7 @@ import { dataIngestTool } from "../src/finance/operations/data-ingest";
 import { dataParquetTool, pickSheet, selectHeaderRow } from "../src/finance/operations/data-parquet";
 import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
 import { queryDuckdbTool } from "../src/finance/operations/duckdb-query";
+import { tableReadTool } from "../src/finance/operations/table";
 
 type Parquet = { rows: number; columns: Array<{ name: string }>; sheet?: string; skippedSheets?: string[] };
 
@@ -114,5 +115,60 @@ describe("pickSheet and selectHeaderRow", () => {
   test("auto does not pick a numeric row and falls back to row 1", () => {
     expect(selectHeaderRow([["1", "2"], ["3", "4"]], "auto")).toBe(0);
     expect(selectHeaderRow([], "auto")).toBe(0);
+  });
+});
+
+describe("data.parquet CSV with a preamble above the headings", () => {
+  // Shaped like a bank export: account details first, then the heading row. All values are invented.
+  const csv = [
+    "ACCOUNT DETAILS,,,", "Account Name:,Example Co,Branch:,Main",
+    ...Array.from({ length: 40 }, (_, i) => `Detail ${i}:,x,,`),
+    "Posted On,Narrative,Paid Out,Paid In",
+    "07/09/2026,SUPPLIER,\"1,500.00\",",
+    "08/09/2026,CUSTOMER,,\"2,000.00\"",
+  ].join(String.fromCharCode(10));
+
+  async function ingest(headerRow?: number | "auto") {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-csv-"));
+    process.env.YORAITO_DATA_DIR = join(dir, "data");
+    try {
+      const source = join(dir, "statement.csv");
+      writeFileSync(source, csv);
+      await dataSnapshotTool.run({ snapshotId: "s", sourceFiles: [{ path: source }] });
+      return await dataParquetTool.run({ snapshotId: "s", file: "01-statement.csv", table: "t", ...(headerRow === undefined ? {} : { headerRow }) }) as Parquet;
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+
+  test("auto finds the real heading row, however far down it is", async () => {
+    const result = await ingest("auto");
+    expect(result.columns.map((column) => column.name)).toEqual(["Posted On", "Narrative", "Paid Out", "Paid In"]);
+    expect(result.rows).toBe(2);
+  });
+
+  test("a 1-based row number is honoured", async () => {
+    const result = await ingest(43);
+    expect(result.columns[0]?.name).toBe("Posted On");
+    expect(result.rows).toBe(2);
+  });
+
+  test("with no option the file is read exactly as before", async () => {
+    const result = await ingest();
+    expect(result.columns[0]?.name).not.toBe("Posted On");
+  });
+});
+
+describe("table.read headerRow auto", () => {
+  const NL = String.fromCharCode(10);
+  const content = ["STATEMENT,,,", "Account:,Example Co,Branch:,Main", ...Array.from({ length: 6 }, (_, i) => `Detail ${i}:,x,,`), "Posted On,Narrative,Paid Out,Paid In", "07/09/2026,SUPPLIER,1500,", "08/09/2026,CUSTOMER,,2000"].join(NL);
+
+  test("auto skips the lines above the headings", async () => {
+    const table = await tableReadTool.run({ content, format: "csv", headerRow: "auto" }) as { headers: string[]; rows: Array<Record<string, unknown>> };
+    expect(table.headers).toEqual(["Posted On", "Narrative", "Paid Out", "Paid In"]);
+    expect(table.rows).toHaveLength(2);
+  });
+
+  test("with no option the first line is the header, as before", async () => {
+    const table = await tableReadTool.run({ content, format: "csv" }) as { headers: string[] };
+    expect(table.headers[0]).toBe("STATEMENT");
   });
 });
