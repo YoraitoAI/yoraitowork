@@ -8,7 +8,7 @@ function quote(value: string): string { return `'${value.replace(/'/g, "''")}'`;
 export const dataContractTool = defineFinanceTool({
   name: "data.contract",
   title: "Enforce a Parquet table contract",
-  description: "Check a snapshot Parquet table against expected column names and types. Fails closed on missing, extra, or changed columns.",
+  description: "Check a snapshot Parquet table against the columns a flow relies on. Fails closed on a missing column, an extra column (unless allowExtraColumns), or a changed type. type is optional: leave it out to check names only, which is the right default because inferred types can move between months (whole numbers one month, decimals the next). Give a type only for a column whose type is stable. Read the table's columns from the data.ingest result, then list the ones the flow uses.",
   category: "data",
   sideEffect: "read",
   inputSchema: z.object({

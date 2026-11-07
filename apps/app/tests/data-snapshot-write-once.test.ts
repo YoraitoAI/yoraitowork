@@ -113,6 +113,12 @@ describe("a new flow that loads files must check their shape", () => {
     expect(validateNewFlow(flow([ingest]), lookup).join(" ")).toContain("never checks their shape");
   });
 
+  test("the refusal says how to write the contract, and to leave the type out unless it is stable", () => {
+    const message = validateNewFlow(flow([ingest]), lookup).join(" ");
+    expect(message).toContain("data.contract");
+    expect(message).toContain("Leave out type");
+  });
+
   test("loading with a contract step is accepted", () => {
     expect(validateNewFlow(flow([ingest, contract]), lookup).filter((error) => error.includes("shape"))).toEqual([]);
   });
@@ -132,6 +138,21 @@ describe("a file whose shape changed fails visibly instead of producing wrong nu
       const columns = [{ name: "Date" }, { name: "Amount" }];
       await dataContractTool.run({ snapshotId: a.snapshotId, table: "t", columns });
       await expect(dataContractTool.run({ snapshotId: b.snapshotId, table: "t", columns })).rejects.toThrow();
+    });
+  });
+});
+
+describe("a contract that lists names only survives a column whose inferred type moves", () => {
+  test("whole numbers one month and decimals the next: names-only passes both, a pinned type stops the second", async () => {
+    await inTempDir(async (dir) => {
+      const march = csv(dir, "march.csv", ["Date,Amount", "2026-03-01,5", "2026-03-02,8"]);
+      const april = csv(dir, "april.csv", ["Date,Amount", "2026-04-01,7.5", "2026-04-02,2.25"]);
+      const a = await dataIngestTool.run({ sources: [{ path: march, table: "t" }] }) as { snapshotId: string };
+      const b = await dataIngestTool.run({ sources: [{ path: april, table: "t" }] }) as { snapshotId: string };
+      const namesOnly = [{ name: "Date" }, { name: "Amount" }];
+      await dataContractTool.run({ snapshotId: a.snapshotId, table: "t", columns: namesOnly });
+      await dataContractTool.run({ snapshotId: b.snapshotId, table: "t", columns: namesOnly });
+      await expect(dataContractTool.run({ snapshotId: b.snapshotId, table: "t", columns: [{ name: "Date" }, { name: "Amount", type: "BIGINT" }] })).rejects.toThrow("typeMismatches");
     });
   });
 });
