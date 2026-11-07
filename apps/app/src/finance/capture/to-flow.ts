@@ -1,6 +1,6 @@
 import { recordFlow } from "../flows/recorder";
 import type { FlowDefinition, FlowInputSlot } from "../flows/schema";
-import { validateFlowDefinition } from "../flows/runner";
+import { validateNewFlow } from "../flows/runner";
 import type { RegistryLike } from "./registry";
 import type { CaptureDraft } from "./types";
 
@@ -41,6 +41,6 @@ export function captureToFlow(input: {
       calls: input.capture.calls.map((call) => ({ callId: call.callId, tool: call.tool, inputHash: call.inputHash, ...(call.outputHash ? { outputHash: call.outputHash } : {}) })),
     },
   });
-  const errors = validateFlowDefinition(flow, input.tools as Parameters<typeof validateFlowDefinition>[1]);
+  const errors = validateNewFlow(flow, input.tools as Parameters<typeof validateNewFlow>[1]);
   return { flow, errors };
 }
