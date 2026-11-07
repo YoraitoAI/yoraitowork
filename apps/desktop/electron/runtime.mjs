@@ -1903,6 +1903,28 @@ export function createRuntimeManager({
     }
   }
 
+  /**
+   * Who is acting, for the audit ledger: the identity the app records for its own actions (finance-actor.mjs), read the
+   * same way, without that module's signing key. The finance server the engine starts is given this identity and
+   * nothing secret.
+   */
+  function localActorIdentity() {
+    const username = os.userInfo().username;
+    let identity = { id: username, name: username };
+    let roles = ["admin", "preparer", "reviewer", "auditor"];
+    try {
+      const list = JSON.parse(readFileSync(path.join(app.getPath("userData"), "finance", "actors.json"), "utf8"));
+      const found = Array.isArray(list) ? (list.find((actor) => actor?.name === username) ?? list[0]) : null;
+      if (found?.id && found?.name) {
+        identity = { id: String(found.id), name: String(found.name) };
+        if (Array.isArray(found.roles) && found.roles.length) roles = found.roles.map(String);
+      }
+    } catch {
+      // No actors file yet: the OS account with every role, as the app itself starts out.
+    }
+    return { ...identity, roles };
+  }
+
   function configureBuiltinFinanceMcpEnv() {
     if (process.env.YORAITO_FINANCE_MCP_SERVER?.trim()) return;
     const packaged = app.isPackaged && process.resourcesPath
@@ -1912,6 +1934,16 @@ export function createRuntimeManager({
     const candidate = packaged && existsSync(packaged) ? packaged : existsSync(dev) ? dev : null;
     if (!candidate) return;
     process.env.YORAITO_FINANCE_MCP_SERVER = candidate;
+    // Storage and identity the engine's finance server needs in both layouts (see FINANCE_SERVER_ENV_KEYS in the server).
+    // The per-folder defaults below cover flows, runs, approvals, the ledger, replay and drafts; these are the rest.
+    const activeDir = (...parts) => path.join(app.getPath("userData"), "finance", "active", ...parts);
+    process.env.YORAITO_DATA_DIR = process.env.YORAITO_DATA_DIR ?? activeDir("data");
+    process.env.YORAITO_DECISION_DIR = process.env.YORAITO_DECISION_DIR ?? activeDir("decisions");
+    process.env.YORAITO_SCHEDULE_DIR = process.env.YORAITO_SCHEDULE_DIR ?? activeDir("schedules");
+    const actor = localActorIdentity();
+    process.env.YORAITO_ACTOR_ID = process.env.YORAITO_ACTOR_ID ?? actor.id;
+    process.env.YORAITO_ACTOR_NAME = process.env.YORAITO_ACTOR_NAME ?? actor.name;
+    process.env.YORAITO_ACTOR_ROLES = process.env.YORAITO_ACTOR_ROLES ?? actor.roles.join(",");
     if (candidate === packaged) {
       process.env.YORAITO_FINANCE_MCP_RUNTIME = "electron";
       process.env.YORAITO_MODEL_SURFACE = process.env.YORAITO_MODEL_SURFACE ?? "flow-analysis";
