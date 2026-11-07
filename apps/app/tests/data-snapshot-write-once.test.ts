@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { validateFlowDefinition } from "../src/finance/flows/runner";
+import { validateFlowDefinition, validateNewFlow } from "../src/finance/flows/runner";
 import { dataContractTool } from "../src/finance/operations/data-contract";
 import { dataIngestTool } from "../src/finance/operations/data-ingest";
 import { dataParquetTool } from "../src/finance/operations/data-parquet";
@@ -102,7 +102,7 @@ describe("the import records which row held the headings and what was above it",
   });
 });
 
-describe("a flow that loads files must check their shape", () => {
+describe("a new flow that loads files must check their shape", () => {
   const tools: Record<string, unknown> = { "data.ingest": dataIngestTool, "data.contract": dataContractTool };
   const lookup = { get: (name: string) => tools[name] } as Parameters<typeof validateFlowDefinition>[1];
   const flow = (steps: Array<{ id: string; op: string; input: Record<string, unknown> }>) => ({ schemaVersion: 1 as const, id: "f", name: "f", version: 1, createdAt: "2026-01-01T00:00:00Z", inputSlots: [], steps });
@@ -110,11 +110,15 @@ describe("a flow that loads files must check their shape", () => {
   const contract = { id: "check", op: "data.contract", input: { snapshotId: "steps.load.snapshotId", table: "a", columns: [{ name: "x" }] } };
 
   test("loading without a contract is refused, with what to add", () => {
-    expect(validateFlowDefinition(flow([ingest]), lookup).join(" ")).toContain("never checks their shape");
+    expect(validateNewFlow(flow([ingest]), lookup).join(" ")).toContain("never checks their shape");
   });
 
   test("loading with a contract step is accepted", () => {
-    expect(validateFlowDefinition(flow([ingest, contract]), lookup).filter((error) => error.includes("shape"))).toEqual([]);
+    expect(validateNewFlow(flow([ingest, contract]), lookup).filter((error) => error.includes("shape"))).toEqual([]);
+  });
+
+  test("a flow frozen earlier without one still runs: run-time validation does not apply the rule", () => {
+    expect(validateFlowDefinition(flow([ingest]), lookup).filter((error) => error.includes("shape"))).toEqual([]);
   });
 });
 
