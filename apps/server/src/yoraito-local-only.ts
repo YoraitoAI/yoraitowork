@@ -76,3 +76,15 @@ export function withoutCloudMcp<T>(entries: Array<[string, T]>, env: Env = proce
 export function yoraitoEngineDenyRules(env: Env = process.env): Array<{ action: string; resource: string; effect: "deny" }> {
   return Object.keys(yoraitoCloudToolsOff(env)).map((action) => ({ action, resource: "*", effect: "deny" as const }));
 }
+
+/**
+ * The same denials as inline engine config (OPENCODE_CONFIG_CONTENT), which the engine applies after every
+ * file: the generated config, and a project's own `opencode.json` or `.opencode/opencode.json`. Without this, a
+ * workspace whose project config says `"permission": "allow"` (this repository's own does) turns every denial in
+ * the generated config back on. Tested against the installed engine: with the project file present `webfetch`
+ * ran; with these rules passed inline it was not offered. Undefined outside the Yoraito build.
+ */
+export function yoraitoEngineConfigContent(env: Env = process.env): string | undefined {
+  const permissions = yoraitoEngineDenyRules(env);
+  return permissions.length ? JSON.stringify({ permissions }) : undefined;
+}
