@@ -3,11 +3,13 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { TransformStream } from "node:stream/web";
 
 import {
+  mapStatementColumns,
   parseAmount,
   parseDate,
   parseDelimited,
   parseStatement,
   parseXlsx,
+  withinOneEdit,
 } from "../src/finance/bank-rec/parse";
 import { createBankRecScenario, scenarioToDelimited } from "../src/finance/bank-rec/scenario";
 import { writeXlsxWorkbook } from "@openwork/workbook";
@@ -143,5 +145,36 @@ describe("parseStatement", () => {
     const bank = parseStatement("bank", table, scenario.settings);
     expect(bank.rows).toHaveLength(8);
     expect(bank.rows[0]?.amount).toBe(125000);
+  });
+});
+
+describe("misspelled headings", () => {
+  const map = (headers: string[]) => mapStatementColumns("bank", headers);
+
+  test("a heading one typo from a known one is still recognised, in any column", () => {
+    expect(map(["Date", "Narration", "Withdrawl Amt", "Deposit Amt"]).debit).toBe(2);
+    expect(map(["Date", "Description", "Debt", "Credit"]).debit).toBeNull(); // "debt" is not within reach of the short alias "debit"
+    expect(map(["Date", "Narraton", "Debit", "Credit"]).description).toBe(1);
+    expect(map(["Date", "Particulrs", "Debit", "Credit"]).description).toBe(1);
+  });
+
+  test("two typos, short aliases and unrelated words are not matched", () => {
+    expect(map(["Date", "Details", "Withdrwl Amt", "Deposit"]).debit).toBeNull();
+    expect(map(["Date", "Details", "Debit", "Crd"]).credit).toBeNull();
+    expect(map(["Date", "Details", "Refer", "Amount"]).reference).toBeNull();
+  });
+
+  test("an exact heading always wins over a near one", () => {
+    expect(map(["Date", "Description", "Withdrawl", "Withdrawal", "Credit"]).debit).toBe(3);
+  });
+});
+
+describe("withinOneEdit", () => {
+  test("one inserted, deleted or changed letter only", () => {
+    expect(withinOneEdit("withdrawl", "withdrawal")).toBe(true);
+    expect(withinOneEdit("narratoin", "narration")).toBe(false); // a swap is two edits, so not matched
+    expect(withinOneEdit("deposit", "deposits")).toBe(true);
+    expect(withinOneEdit("deposit", "deposit")).toBe(false);
+    expect(withinOneEdit("abc", "xyz")).toBe(false);
   });
 });

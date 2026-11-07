@@ -17,7 +17,7 @@ const DESCRIPTION_ALIASES = [
   "description", "narration", "particulars", "details", "memo", "transaction details",
   "transaction", "narrative", "payee", "name",
 ];
-const DEBIT_ALIASES = ["debit", "withdrawal", "withdrawal amt", "withdrawl", "withdrawl amt", "withdrawals", "paid out", "money out", "dr"];
+const DEBIT_ALIASES = ["debit", "withdrawal", "withdrawal amt", "withdrawals", "paid out", "money out", "dr"];
 const CREDIT_ALIASES = ["credit", "deposit", "deposit amt", "deposits", "paid in", "money in", "cr"];
 const AMOUNT_ALIASES = ["amount", "transaction amount", "value", "amt", "net amount"];
 const REFERENCE_ALIASES = ["reference", "ref", "cheque", "cheque no", "chq", "chq no", "transaction id", "utr", "txn id"];
@@ -72,7 +72,24 @@ function findColumn(headers: string[], aliases: string[]): number | null {
     });
     if (index >= 0) return index;
   }
+  // Last resort: a heading one typo away from an alias ("Withdrawl" for "Withdrawal"). Only for aliases of six or more
+  // letters, so short ones like "dr", "cr" and "ref" never match by accident, and only a single-edit difference.
+  for (const alias of aliases) {
+    if (alias.length < 6) continue;
+    const index = normalized.findIndex((header) => withinOneEdit(header, alias) || header.split(" ").some((word) => word.length >= 6 && withinOneEdit(word, alias)));
+    if (index >= 0) return index;
+  }
   return null;
+}
+
+/** True when the two strings differ by exactly one inserted, deleted or changed letter. */
+export function withinOneEdit(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  const [longer, shorter] = a.length > b.length ? [a, b] : [b, a];
+  return longer.slice(i + 1) === shorter.slice(i);
 }
 
 /**
@@ -81,6 +98,19 @@ function findColumn(headers: string[], aliases: string[]): number | null {
  * exceptions on every reconciliation. Only a line with a zero or blank movement is ignored, so a real transaction
  * that happens to be described "Opening balance transfer" still counts.
  */
+/**
+ * A balance line is not a transaction. Two signals, either is enough, and both need a zero or blank movement so a real
+ * transaction is never dropped:
+ *  - structural, in any language: the row carries a running balance but moves nothing (an opening, closing or
+ *    brought-forward line always looks like this);
+ *  - wording, for statements without a balance column: the description names an opening/closing/carried line.
+ */
+function isBalanceLine(amount: number | null, description: string, balanceCell: string | undefined): boolean {
+  const noMovement = amount === 0;
+  if (noMovement && balanceCell !== undefined && parseAmount(balanceCell) !== null) return true;
+  return (amount === null || amount === 0) && BALANCE_LINE.test(normalizeHeader(description));
+}
+
 const BALANCE_LINE = /^(opening|closing|brought forward|carried forward|balance b f|balance c f|b f|c f)\b|\b(opening|closing) balance\b/;
 
 export function mapStatementColumns(kind: "bank" | "ledger", headers: string[]): ColumnMapping {
@@ -92,6 +122,7 @@ export function mapStatementColumns(kind: "bank" | "ledger", headers: string[]):
     credit: findColumn(headers, CREDIT_ALIASES),
     reference: findColumn(headers, REFERENCE_ALIASES),
     account: kind === "ledger" ? findColumn(headers, ACCOUNT_ALIASES) : null,
+    balance: findColumn(headers, BALANCE_ALIASES),
   };
 }
 
@@ -294,7 +325,7 @@ export function parseStatement(
       amount = parseAmount(raw[mapping.amount]);
     }
 
-    if ((amount === null || amount === 0) && BALANCE_LINE.test(normalizeHeader(description))) {
+    if (isBalanceLine(amount, description, mapping.balance != null ? raw[mapping.balance] : undefined)) {
       balanceLines += 1;
       return;
     }

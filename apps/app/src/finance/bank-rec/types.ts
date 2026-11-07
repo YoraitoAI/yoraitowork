@@ -11,6 +11,8 @@ export type BankRecSettings = {
    * or an amount mismatch. Needed for rolled-up gateway batches, whose description can never resemble a bank line.
    */
   narrationOptional?: boolean;
+  /** Narration similarity (0 to 1) needed to flag a timing difference or an amount mismatch. Default 0.35. */
+  narrationMinSimilarity?: number;
 };
 
 export const DEFAULT_BANK_REC_SETTINGS: BankRecSettings = {
@@ -34,6 +36,8 @@ export type ColumnMapping = {
   credit: number | null;
   reference: number | null;
   account: number | null;
+  /** The running-balance column, when there is one. Used to recognise balance lines in any language. */
+  balance?: number | null;
 };
 
 export type BankRecTxn = {
