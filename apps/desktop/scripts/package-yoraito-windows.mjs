@@ -80,14 +80,25 @@ stageWindowsDuckdb();
 
 mkdirSync(output, { recursive: true });
 const builderTarget = isWindows ? "nsis" : "zip";
-run(process.platform === "win32" ? "pnpm.cmd" : "pnpm", [
-  "exec", "electron-builder",
-  "--config", "electron-builder.yoraito.yml",
-  "--win", builderTarget,
-  "--x64",
-  "--publish", "never",
-  `--config.directories.output=${output}`,
-], { cwd: desktopRoot, env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" } });
+let packaged = false;
+for (let attempt = 1; attempt <= 3; attempt += 1) {
+  const result = spawnSync(process.platform === "win32" ? "pnpm.cmd" : "pnpm", [
+    "exec", "electron-builder",
+    "--config", "electron-builder.yoraito.yml",
+    "--win", builderTarget,
+    "--x64",
+    "--publish", "never",
+    `--config.directories.output=${output}`,
+  ], {
+    cwd: desktopRoot,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+    env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" },
+  });
+  if (result.status === 0) { packaged = true; break; }
+  if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 5_000));
+}
+if (!packaged) throw new Error("electron-builder failed after 3 attempts.");
 
 const unpacked = join(output, "win-unpacked");
 if (!isWindows && existsSync(unpacked)) {
