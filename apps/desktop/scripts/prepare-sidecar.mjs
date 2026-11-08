@@ -269,11 +269,16 @@ if (shouldDownloadOpencode) {
     const psScript = [
       "$ErrorActionPreference = 'Stop'",
       "for ($attempt = 1; $attempt -le 5; $attempt++) {",
-      `  try { Invoke-WebRequest -Uri ${psQuote(opencodeUrl)} -OutFile ${psQuote(archivePath)}; break }`,
-      "  catch { if ($attempt -eq 5) { throw }; Start-Sleep -Seconds (2 * $attempt) }",
+      "  try {",
+      `    Invoke-WebRequest -Uri ${psQuote(opencodeUrl)} -OutFile ${psQuote(archivePath)}`,
+      "    break",
+      "  } catch {",
+      "    if ($attempt -eq 5) { throw }",
+      "    Start-Sleep -Seconds (2 * $attempt)",
+      "  }",
       "}",
       `Expand-Archive -Path ${psQuote(archivePath)} -DestinationPath ${psQuote(extractDir)} -Force`,
-    ].join("; ");
+    ].join("\n");
 
     const result = spawnSync("powershell", ["-NoProfile", "-Command", psScript], {
       stdio: "inherit",
