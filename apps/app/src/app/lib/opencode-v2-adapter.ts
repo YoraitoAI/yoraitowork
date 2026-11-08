@@ -215,8 +215,17 @@ type V2QuestionField = {
   options: { value: string; label: string; description: string }[];
 };
 
+/**
+ * Engine forms the question prompt can show. Every one holds fields of type string or multiselect with options, which
+ * is exactly what a question is. A form of any other kind is left alone, because it may expect its own screen.
+ * "websearch.provider" is the engine's one-time "Allow search via ...?" question: it was dropped here, so the person
+ * never saw it, and the search waited on it until the engine cancelled ("Web search cancelled").
+ */
+const RENDERABLE_FORM_KINDS: ReadonlySet<string> = new Set(["question", "websearch.provider"]);
+
 function mapV2Question(value: unknown): { request: QuestionRequest; fields: V2QuestionField[] } | null {
-  if (!isRecord(value) || readString(value.metadata, "kind") !== "question") return null;
+  const kind = isRecord(value) ? readString(value.metadata, "kind") : undefined;
+  if (!isRecord(value) || kind === undefined || !RENDERABLE_FORM_KINDS.has(kind)) return null;
   const id = readString(value, "id");
   const sessionID = readString(value, "sessionID");
   if (!id || !sessionID || !Array.isArray(value.fields) || value.fields.length === 0) return null;
