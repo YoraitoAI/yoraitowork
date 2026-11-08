@@ -264,26 +264,35 @@ if (shouldDownloadOpencode) {
 
   mkdirSync(extractDir, { recursive: true });
 
+  const curl = process.platform === "win32" ? "curl.exe" : "curl";
+  const auth = process.env.GITHUB_TOKEN?.trim();
+  const download = (url, headers = []) => spawnSync(curl, [
+    "--fail", "--location", "--retry", "5", "--retry-all-errors", "--retry-delay", "2",
+    "--connect-timeout", "20", "--max-time", "600", ...headers, "--output", archivePath, url,
+  ], { stdio: "inherit" });
+
+  let downloaded = download(opencodeUrl);
+  if (downloaded.status !== 0 && opencodeAsset) {
+    // github.com/releases/download can return a gateway error; the release-assets API path is a different endpoint.
+    const headers = [{ "Accept": "application/octet-stream" }];
+    if (auth) headers.push({ Authorization: `Bearer ${auth}` });
+    const release = await fetch(`https://api.github.com/repos/${opencodeGithubRepo}/releases/tags/v${normalizedOpencodeVersion}`, {
+      headers: auth ? { Authorization: `Bearer ${auth}` } : {},
+    }).then((response) => response.ok ? response.json() : null).catch(() => null);
+    const asset = release?.assets?.find((entry) => entry?.name === opencodeAsset);
+    if (asset?.id) {
+      downloaded = download(`https://api.github.com/repos/${opencodeGithubRepo}/releases/assets/${asset.id}`, headers.flatMap((header) => Object.entries(header).flatMap(([key, value]) => ["-H", `${key}: ${value}`])));
+    }
+  }
+  if (downloaded.status !== 0) process.exit(downloaded.status ?? 1);
+
   if (process.platform === "win32") {
     const psQuote = (value) => `'${value.replace(/'/g, "''")}'`;
-    const download = spawnSync("curl.exe", [
-      "--fail", "--location", "--retry", "5", "--retry-all-errors", "--retry-delay", "2",
-      "--connect-timeout", "20", "--max-time", "600", "--output", archivePath, opencodeUrl,
-    ], { stdio: "inherit" });
-    if (download.status !== 0) process.exit(download.status ?? 1);
     const expand = spawnSync("powershell", ["-NoProfile", "-Command",
       `Expand-Archive -Path ${psQuote(archivePath)} -DestinationPath ${psQuote(extractDir)} -Force`,
     ], { stdio: "inherit" });
     if (expand.status !== 0) process.exit(expand.status ?? 1);
   } else {
-    const downloadResult = spawnSync("curl", ["-fsSL", "--retry", "5", "--retry-delay", "2", "--retry-all-errors", "-o", archivePath, opencodeUrl], {
-      stdio: "inherit",
-    });
-    if (downloadResult.status !== 0) {
-      process.exit(downloadResult.status ?? 1);
-    }
-
-    mkdirSync(extractDir, { recursive: true });
 
     if (opencodeAsset.endsWith(".zip")) {
       const unzipResult = spawnSync("unzip", ["-q", archivePath, "-d", extractDir], {
