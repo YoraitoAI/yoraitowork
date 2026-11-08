@@ -11,6 +11,8 @@ jobs:
     name: Build Windows x64
     runs-on: windows-latest
     timeout-minutes: 120
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
     defaults:
       run:
         shell: bash
