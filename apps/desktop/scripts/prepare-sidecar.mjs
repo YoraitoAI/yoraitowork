@@ -266,27 +266,15 @@ if (shouldDownloadOpencode) {
 
   if (process.platform === "win32") {
     const psQuote = (value) => `'${value.replace(/'/g, "''")}'`;
-    const psScript = [
-      "$ErrorActionPreference = 'Stop'",
-      "for ($attempt = 1; $attempt -le 5; $attempt++) {",
-      "  try {",
-      `    Invoke-WebRequest -Uri ${psQuote(opencodeUrl)} -OutFile ${psQuote(archivePath)}`,
-      "    break",
-      "  } catch {",
-      "    if ($attempt -eq 5) { throw }",
-      "    Start-Sleep -Seconds (2 * $attempt)",
-      "  }",
-      "}",
+    const download = spawnSync("curl.exe", [
+      "--fail", "--location", "--retry", "5", "--retry-all-errors", "--retry-delay", "2",
+      "--connect-timeout", "20", "--max-time", "600", "--output", archivePath, opencodeUrl,
+    ], { stdio: "inherit" });
+    if (download.status !== 0) process.exit(download.status ?? 1);
+    const expand = spawnSync("powershell", ["-NoProfile", "-Command",
       `Expand-Archive -Path ${psQuote(archivePath)} -DestinationPath ${psQuote(extractDir)} -Force`,
-    ].join("\n");
-
-    const result = spawnSync("powershell", ["-NoProfile", "-Command", psScript], {
-      stdio: "inherit",
-    });
-
-    if (result.status !== 0) {
-      process.exit(result.status ?? 1);
-    }
+    ], { stdio: "inherit" });
+    if (expand.status !== 0) process.exit(expand.status ?? 1);
   } else {
     const downloadResult = spawnSync("curl", ["-fsSL", "--retry", "5", "--retry-delay", "2", "--retry-all-errors", "-o", archivePath, opencodeUrl], {
       stdio: "inherit",
