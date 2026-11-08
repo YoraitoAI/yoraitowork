@@ -268,7 +268,10 @@ if (shouldDownloadOpencode) {
     const psQuote = (value) => `'${value.replace(/'/g, "''")}'`;
     const psScript = [
       "$ErrorActionPreference = 'Stop'",
-      `Invoke-WebRequest -Uri ${psQuote(opencodeUrl)} -OutFile ${psQuote(archivePath)}`,
+      "for ($attempt = 1; $attempt -le 5; $attempt++) {",
+      `  try { Invoke-WebRequest -Uri ${psQuote(opencodeUrl)} -OutFile ${psQuote(archivePath)}; break }`,
+      "  catch { if ($attempt -eq 5) { throw }; Start-Sleep -Seconds (2 * $attempt) }",
+      "}",
       `Expand-Archive -Path ${psQuote(archivePath)} -DestinationPath ${psQuote(extractDir)} -Force`,
     ].join("; ");
 
@@ -280,7 +283,7 @@ if (shouldDownloadOpencode) {
       process.exit(result.status ?? 1);
     }
   } else {
-    const downloadResult = spawnSync("curl", ["-fsSL", "-o", archivePath, opencodeUrl], {
+    const downloadResult = spawnSync("curl", ["-fsSL", "--retry", "5", "--retry-delay", "2", "--retry-all-errors", "-o", archivePath, opencodeUrl], {
       stdio: "inherit",
     });
     if (downloadResult.status !== 0) {
