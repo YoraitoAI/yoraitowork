@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parseDelimited } from "../bank-rec/parse";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
 import { pickSheet, selectHeaderRow } from "./data-parquet";
+import { decodeText } from "./text-encoding";
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const rowSchema = z.record(z.string(), cellSchema);
@@ -105,6 +106,8 @@ export const tableReadTool = defineFinanceTool({
     format: z.enum(["csv", "tsv", "xlsx"]).optional(),
     headerRow: z.union([z.literal("auto"), z.number().int().min(0)]).optional(),
     sheet: z.string().optional(),
+    /** CSV/TSV from a file: its encoding when it is not UTF-8 ("windows-1252" for Excel's "CSV"). A file that is not UTF-8 is refused, not read with replaced characters. */
+    encoding: z.string().min(1).max(40).optional(),
     contract: contractSchema.optional(),
   }).refine((input) => Boolean(input.path || input.content !== undefined), { message: "path or content is required" }),
   outputSchema: tableReadSchema,
@@ -126,10 +129,12 @@ export const tableReadTool = defineFinanceTool({
       validateContract(table, input.contract);
       return table;
     }
-    const content = input.content ?? await (await import("node:fs/promises")).readFile(input.path!, "utf8");
+    const content = input.content ?? decodeText(new Uint8Array(await (await import("node:fs/promises")).readFile(input.path!)), input.encoding, input.path!);
     // Read every line as it is; the heading row is then chosen explicitly (or, for looking around, by "auto").
     const lines = parseDelimited(content, format === "tsv" ? "\t" : undefined, 0, true);
     const grid = [lines.headers, ...lines.rows];
+    // A file that ends with a newline has an empty last line. It is not data, and data.ingest does not count it either.
+    while (grid.length > 1 && (grid[grid.length - 1] ?? []).every((cell) => String(cell ?? "").trim() === "")) grid.pop();
     const headerIndex = input.headerRow === "auto" ? selectHeaderRow(grid, "auto") : input.headerRow ?? 0;
     if (grid.length > 1 && headerIndex >= grid.length) throw new Error(`headerRow ${headerIndex} is past the end of the file (${grid.length} lines).`);
     const table = {

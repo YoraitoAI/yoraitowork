@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
 import { parseDelimited } from "../bank-rec/parse";
 import { duckdbModuleSpecifier } from "./duckdb-module";
+import { decodeText, isUtf8, notUtf8Message } from "./text-encoding";
 
 function dataRoot(): string { return process.env.YORAITO_DATA_DIR?.trim() || "data"; }
 
@@ -69,6 +70,8 @@ export const dataParquetTool = defineFinanceTool({
     sheet: z.union([z.string().min(1), z.number().int().nonnegative()]).optional(),
     /** Excel only: 1-based header row, or "auto" to skip title rows. Default: row 1. Rows above it are dropped. */
     headerRow: z.union([z.literal("auto"), z.number().int().positive()]).optional(),
+    /** Text files only (CSV, TSV, text): the file's encoding when it is not UTF-8. "windows-1252" is what Excel's "CSV" saves; "utf-16le" and "utf-16be" also work. Default UTF-8; a file that is not UTF-8 is refused, never guessed at. */
+    encoding: z.string().min(1).max(40).optional(),
   }),
   outputSchema: z.object({
     snapshotId: z.string(), table: z.string(), parquetPath: z.string(), parquetHash: z.string(), rows: z.number().int().nonnegative(), columns: z.array(z.object({ name: z.string(), type: z.string() })),
@@ -76,6 +79,8 @@ export const dataParquetTool = defineFinanceTool({
     skippedSheets: z.array(z.string()).optional(),
     /** Which row held the headings and what sat above it, so the evidence shows what the import dropped. */
     header: z.object({ row: z.number().int().positive(), skippedRows: z.number().int().nonnegative(), skippedSha256: z.string().optional() }).optional(),
+    /** Set when the file was decoded from a non-UTF-8 encoding; the raw file in the snapshot is unchanged. */
+    encoding: z.string().optional(),
   }),
   async run(input) {
     const { join } = await import("node:path");
@@ -102,12 +107,19 @@ export const dataParquetTool = defineFinanceTool({
     try {
       const extension = input.file.toLowerCase().split(".").pop();
       if (["csv", "tsv", "txt"].includes(extension ?? "")) {
+        const decodeFirst = !isUtf8(input.encoding);
         if (input.headerRow === undefined) {
-          reader = `read_csv_auto(${quote(source)}, header=true${extension === "tsv" ? ", delim='\\t'" : ""})`;
+          let readable = source;
+          if (decodeFirst) {
+            // Decode a copy to UTF-8 next to the table; the raw file in the snapshot stays exactly as received.
+            readable = join(parquetDir, `${input.table}.utf8.csv`);
+            await writeFile(readable, decodeText(new Uint8Array(await readFile(source)), input.encoding, input.file));
+          }
+          reader = `read_csv_auto(${quote(readable)}, header=true${extension === "tsv" ? ", delim='\\t'" : ""})`;
         } else {
           // Exports often put account details or a title above the headings. Read the text ourselves, take the
           // requested (or detected) heading row, and hand DuckDB a clean file, as for a spreadsheet.
-          const parsed = parseDelimited(await readFile(source, "utf8"), extension === "tsv" ? "\t" : undefined, 0, true);
+          const parsed = parseDelimited(decodeText(new Uint8Array(await readFile(source)), input.encoding, input.file), extension === "tsv" ? "\t" : undefined, 0, true);
           const grid = [parsed.headers, ...parsed.rows];
           const headerIndex = selectHeaderRow(grid, input.headerRow);
           header = headerEvidence(grid, headerIndex, (text) => createHash("sha256").update(text).digest("hex"));
@@ -137,7 +149,13 @@ export const dataParquetTool = defineFinanceTool({
         sheetName = sheet.name;
         skippedSheets = workbook.sheets.filter((other) => other !== sheet).map((other) => other.name);
       }
-      await connection.run(`CREATE TABLE ${input.table} AS SELECT * FROM ${reader}`);
+      try {
+        await connection.run(`CREATE TABLE ${input.table} AS SELECT * FROM ${reader}`);
+      } catch (error) {
+        // DuckDB's own message for a file that is not UTF-8 is accurate but gives no way forward.
+        if (error instanceof Error && /invalid unicode|not utf-?8/i.test(error.message)) throw new Error(notUtf8Message(input.file));
+        throw error;
+      }
       await connection.run(`COPY ${input.table} TO ${quote(parquetPath)} (FORMAT PARQUET)`);
       const schema = await connection.run(`DESCRIBE ${input.table}`);
       const schemaRows = await schema.getRowObjects() as Array<{ column_name?: string; column_type?: string }>;
@@ -151,6 +169,7 @@ export const dataParquetTool = defineFinanceTool({
         columns: schemaRows.map((row) => ({ name: String(row.column_name ?? ""), type: String(row.column_type ?? "") })),
         ...(sheetName !== undefined ? { sheet: sheetName } : {}),
         ...(header ? { header } : {}),
+        ...(input.encoding && !isUtf8(input.encoding) ? { encoding: input.encoding } : {}),
         // Name every sheet that was NOT read, so a multi-sheet workbook never loses data silently.
         ...(skippedSheets && skippedSheets.length ? { skippedSheets } : {}),
       };

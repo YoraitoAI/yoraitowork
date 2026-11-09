@@ -21,6 +21,8 @@ export const dataIngestTool = defineFinanceTool({
       sheet: z.union([z.string().min(1), z.number().int().nonnegative()]).optional(),
       /** Excel only: 1-based header row, or "auto" to skip title rows (default: row 1). */
       headerRow: z.union([z.literal("auto"), z.number().int().positive()]).optional(),
+      /** Text files only: the encoding when it is not UTF-8, e.g. "windows-1252" (what Excel's "CSV" saves). */
+      encoding: z.string().min(1).max(40).optional(),
     })).min(1),
   }),
   outputSchema: z.object({
@@ -33,6 +35,7 @@ export const dataIngestTool = defineFinanceTool({
       sheet: z.string().optional(),
       skippedSheets: z.array(z.string()).optional(),
       header: z.object({ row: z.number().int().positive(), skippedRows: z.number().int().nonnegative(), skippedSha256: z.string().optional() }).optional(),
+      encoding: z.string().optional(),
     })),
   }),
   async run(input) {
@@ -56,15 +59,17 @@ export const dataIngestTool = defineFinanceTool({
         snapshotId: snapshot.snapshotId, file, table,
         ...(source.sheet !== undefined ? { sheet: source.sheet } : {}),
         ...(source.headerRow !== undefined ? { headerRow: source.headerRow } : {}),
+        ...(source.encoding ? { encoding: source.encoding } : {}),
       }) as {
         parquetPath: string; parquetHash: string; rows: number; columns: Array<{ name: string; type: string }>;
-        sheet?: string; skippedSheets?: string[]; header?: { row: number; skippedRows: number; skippedSha256?: string };
+        sheet?: string; skippedSheets?: string[]; header?: { row: number; skippedRows: number; skippedSha256?: string }; encoding?: string;
       };
       parquet.push({
         table, file, parquetHash: result.parquetHash, rows: result.rows, columns: result.columns,
         ...(result.sheet !== undefined ? { sheet: result.sheet } : {}),
         ...(result.skippedSheets ? { skippedSheets: result.skippedSheets } : {}),
         ...(result.header ? { header: result.header } : {}),
+        ...(result.encoding ? { encoding: result.encoding } : {}),
       });
     }
     return { snapshotId: snapshot.snapshotId, manifestPath: snapshot.manifestPath, files: snapshot.files, parquet };
