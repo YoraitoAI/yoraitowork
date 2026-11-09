@@ -6,16 +6,21 @@ import { journalApprovalStore } from "../journal/store";
 import { defineFinanceTool } from "./registry";
 import type { ApprovalStoreLike } from "../approvals";
 import { verifyDecision } from "../actor/signature";
+import { actorFromEnv } from "../actor";
+
+/** Who an entry is recorded as proposed by when a model prepared it. Never text the model chose. */
+export const AGENT_PROPOSER = "agent";
 
 export function createJournalTools(store: ApprovalStoreLike = journalApprovalStore) {
 const proposeTool = defineFinanceTool({
   name: "finance.journal.propose",
   title: "Propose a journal entry",
   description:
-    "Validate a balanced journal and open a hash-bound approval proposal. Does not post. Approval is refused for the proposer (four eyes).",
+    "Validate a balanced journal and open a hash-bound approval proposal for the user to review. Does not post. The entry is recorded as proposed by the agent, whatever name is passed; the signed-in user approves it in the app.",
   category: "calculation",
   sideEffect: "propose",
-  inputSchema: z.object({ journal: journalInputSchema, proposedBy: z.string().min(1) }),
+  // proposedBy is accepted for older callers and ignored: the proposer is the agent, not a name the model picked.
+  inputSchema: z.object({ journal: journalInputSchema, proposedBy: z.string().optional() }),
   outputSchema: z.object({
     ok: z.boolean(),
     proposal: approvalProposalSchema.optional(),
@@ -23,7 +28,32 @@ const proposeTool = defineFinanceTool({
     errors: z.array(z.string()).optional(),
   }),
   async run(input) {
-    const result = await proposeJournal(store, input.journal, input.proposedBy);
+    const result = await proposeJournal(store, input.journal, AGENT_PROPOSER);
+    if (!result.ok) return { ok: false, errors: result.errors };
+    const proposal = await store.get(result.proposalId);
+    return { ok: true, proposal: proposal ?? undefined, journal: result.journal };
+  },
+});
+
+const proposeAsUserTool = defineFinanceTool({
+  name: "finance.journal.propose_as_user",
+  title: "Propose a journal entry as the signed-in user",
+  description: "Open a journal proposal recorded under the signed-in user's identity. Used by the app's own entry form.",
+  category: "calculation",
+  sideEffect: "propose",
+  // Offered to a model this would let it file entries under the user's name. The app's form opts in by name.
+  exposure: "internal",
+  inputSchema: z.object({ journal: journalInputSchema }),
+  outputSchema: z.object({
+    ok: z.boolean(),
+    proposal: approvalProposalSchema.optional(),
+    journal: normalizedJournalSchema.optional(),
+    errors: z.array(z.string()).optional(),
+  }),
+  async run(input) {
+    const actor = actorFromEnv();
+    if (!actor) throw new Error("No signed-in user is configured, so the entry cannot be recorded under one.");
+    const result = await proposeJournal(store, input.journal, actor.id);
     if (!result.ok) return { ok: false, errors: result.errors };
     const proposal = await store.get(result.proposalId);
     return { ok: true, proposal: proposal ?? undefined, journal: result.journal };
@@ -111,7 +141,7 @@ const listTool = defineFinanceTool({
   },
 });
 
-return [proposeTool, approveTool, commitTool, listTool, verifyTool];
+return [proposeTool, proposeAsUserTool, approveTool, commitTool, listTool, verifyTool];
 }
 
 export const journalTools = createJournalTools();
