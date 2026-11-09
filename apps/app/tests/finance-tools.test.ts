@@ -67,6 +67,7 @@ describe("finance tool registry", () => {
       "finance.journal.commit",
       "finance.journal.list",
       "finance.journal.propose",
+      "finance.journal.propose_as_user",
       "finance.journal.verify_approval",
       "finance.operation.run",
       "finance.quickbooks.balance_sheet",
