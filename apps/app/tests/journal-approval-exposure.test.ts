@@ -14,6 +14,7 @@ describe("journal approval is a human decision", () => {
   test("a model is not offered finance.journal.approve", () => {
     const names = createFinanceToolRegistry().modelFacingTools().map((tool) => tool.name);
     expect(names).not.toContain("finance.journal.approve");
+    expect(names).not.toContain("finance.journal.propose_as_user");
     // The rest of the journal workflow stays available: propose, commit, verify, list.
     for (const name of ["finance.journal.propose", "finance.journal.commit", "finance.journal.verify_approval", "finance.journal.list"]) expect(names).toContain(name);
   });
