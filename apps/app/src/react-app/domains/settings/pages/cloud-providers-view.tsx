@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import * as React from "react";
 
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import type { CloudImportedProvider } from "@/app/cloud/import-state";
 import type { DesktopAppRestrictionChecker } from "@/app/cloud/desktop-app-restrictions";
 import type { DenOrgLlmProvider, DenOrgLlmProviderAccess } from "@/app/lib/den";
@@ -244,6 +245,8 @@ export function CloudProvidersView({
   }, [actionId, connectCloudProvider]);
 
   if (!isSignedIn) {
+    // YoraitoWork is local-only: there is no organization to sign in to.
+    if (isYoraitoDistribution()) return null;
     const notice = (
       <section className="flex flex-col gap-3" aria-labelledby="ai-providers-organization">
         <div className="space-y-1">
