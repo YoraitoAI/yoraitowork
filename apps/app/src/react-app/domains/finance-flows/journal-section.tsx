@@ -22,7 +22,7 @@ const money = (value: number) => value.toLocaleString("en-US", { minimumFraction
 
 /**
  * Prepare a journal entry with a form instead of a chat. Every field is checked with the finance server's own rules,
- * the entry is proposed under the signed-in user's name, a second person approves it, and only then can it be committed.
+ * the entry is proposed under the signed-in user's name, you approve it, and only then can it be committed.
  * Nothing here involves a model, so it works the same with any model or none.
  */
 export function JournalSection({ roles = [] }: { roles?: string[] }) {
@@ -63,7 +63,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
       if (result?.ok === false) throw new Error((result.errors ?? ["The journal was refused."]).join(" "));
       setForm(emptyJournalForm(new Date(), journal.currency));
       setTouched(false);
-      return "Sent for review. A second person needs to approve it.";
+      return "Saved for review. Approve it below when you are ready.";
     });
   };
 
@@ -80,7 +80,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
     <section className="space-y-4 rounded-lg border border-border p-4" data-journal-section>
       <div>
         <h2 className="text-sm font-medium">Journal entry</h2>
-        <p className="text-xs text-muted-foreground">Fill in the entry, send it for review, and a second person approves it before it is committed.</p>
+        <p className="text-xs text-muted-foreground">Fill in the entry, save it for review, then approve it before it is committed.</p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-4">
