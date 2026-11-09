@@ -83,7 +83,7 @@ describe("journal section", () => {
     expect(journal.entity).toBe("Example Co");
     expect(journal.totals.debit).toBe(100);
     expect(journal.lines.map((line) => [line.debit, line.credit])).toEqual([[100, 0], [0, 100]]);
-    expect(container.textContent).toContain("Sent for review");
+    expect(container.textContent).toContain("Saved for review");
     await unmount();
   });
 
