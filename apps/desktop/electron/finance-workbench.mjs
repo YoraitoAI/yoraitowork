@@ -162,7 +162,8 @@ export async function financeJournalPropose(journal) {
   if (!journal || typeof journal !== "object") throw new Error("A journal is required.");
   const actor = await readLocalActor();
   if (!actor.roles.includes("preparer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the preparer role.");
-  return call("finance_journal_propose", { journal, proposedBy: actor.id });
+  // The agent-facing propose tool records the agent as proposer; this form opts in to the one that records the signed-in user.
+  return call("finance_journal_propose_as_user", { journal }, undefined, { YORAITO_EXTRA_TOOLS: "finance.journal.propose_as_user" });
 }
 
 export function financeJournalList() {
