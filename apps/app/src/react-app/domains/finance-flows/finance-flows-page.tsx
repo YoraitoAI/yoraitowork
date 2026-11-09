@@ -142,6 +142,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
 } = {}) {
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [runs, setRuns] = useState<RunSummary[]>([]);
+  // Runs that have finished. An approval whose run is finished has nothing left to resume.
+  const [finishedRunIds, setFinishedRunIds] = useState<ReadonlySet<string>>(new Set());
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
   const [decisions, setDecisions] = useState<DecisionTable[]>([]);
   const [schedules, setSchedules] = useState<ScheduleSummary[]>([]);
@@ -200,6 +202,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       setClients(Array.isArray(clientList?.clients) ? clientList.clients : []);
       setActiveClientId(clientList?.activeId ?? "");
       setFlows(nextFlows as FlowSummary[]);
+      setFinishedRunIds(new Set((nextRuns as RunSummary[]).filter((run) => run.status === "ok" || run.status === "failed").map((run) => run.runId)));
       setRuns((nextRuns as RunSummary[]).slice().sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, 30));
       setApprovals(nextApprovals as ApprovalSummary[]);
       setDecisions(nextDecisions as DecisionTable[]);
@@ -489,7 +492,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   };
 
   const pending = approvals.filter((approval) => approval.status === "pending");
-  const approved = approvals.filter((approval) => approval.status === "approved");
+  const approved = approvals.filter((approval) => approval.status === "approved" && !finishedRunIds.has(approval.runId));
   const failedRuns = runs.filter((run) => run.status === "failed");
 
   return (
