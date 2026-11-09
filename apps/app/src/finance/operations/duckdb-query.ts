@@ -11,8 +11,30 @@ type SourceRow = { table: string; parquetFile: string; rowNumber: number };
 
 function dataRoot(): string { return process.env.YORAITO_DATA_DIR?.trim() || "data"; }
 function quote(value: string): string { return `'${value.replace(/'/g, "''")}'`; }
+/**
+ * DuckDB hands back dates, decimals and timestamps as wrapper objects (a date is {"days":20605}, a decimal is its digits
+ * and a scale). Passed through as they are, a reader has to decode them, and a model that does gets dates wrong by a day
+ * or has to re-run a query with casts. Each wrapper already knows how to print itself, so use that: "2026-06-01",
+ * "300.50", "2026-06-01 10:30:15". A decimal with up to 15 significant digits becomes a number, which is exact at
+ * that size; a longer one stays text rather than lose digits.
+ */
+const DUCKDB_TEXT_VALUES: ReadonlySet<string> = new Set([
+  "DuckDBDateValue", "DuckDBTimeValue", "DuckDBTimeTZValue", "DuckDBTimestampValue", "DuckDBTimestampTZValue",
+  "DuckDBTimestampSecondsValue", "DuckDBTimestampMillisecondsValue", "DuckDBTimestampNanosecondsValue",
+  "DuckDBIntervalValue", "DuckDBUUIDValue",
+]);
+
 function normalize(value: unknown): unknown {
   if (typeof value === "bigint") return Number.isSafeInteger(Number(value)) ? Number(value) : value.toString();
+  if (value && typeof value === "object") {
+    const kind = value.constructor?.name;
+    if (kind && DUCKDB_TEXT_VALUES.has(kind)) return String(value);
+    if (kind === "DuckDBDecimalValue") {
+      const text = String(value);
+      const significant = text.replace(/^-/, "").replace(".", "").replace(/^0+/, "").length;
+      return significant <= 15 ? Number(text) : text;
+    }
+  }
   if (value instanceof Uint8Array) return Buffer.from(value).toString("base64");
   if (Array.isArray(value)) return value.map(normalize);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, normalize(entry)]));
