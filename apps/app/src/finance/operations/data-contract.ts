@@ -5,6 +5,20 @@ import { duckdbModuleSpecifier } from "./duckdb-module";
 function dataRoot(): string { return process.env.YORAITO_DATA_DIR?.trim() || "data"; }
 function quote(value: string): string { return `'${value.replace(/'/g, "''")}'`; }
 
+/**
+ * The message a person reads when a file no longer has the columns a flow was built for. Plain sentences, no JSON:
+ * it is shown to accountants on the Flows page and read by the agent.
+ */
+export function contractFailureMessage(table: string, drift: { missing: string[]; extra: string[]; typeMismatches: Array<{ name: string; expected: string; actual: string }> }): string {
+  const quoted = (names: string[]) => names.map((name) => `"${name}"`).join(", ");
+  const parts: string[] = [];
+  if (drift.missing.length) parts.push(`the file has no ${drift.missing.length === 1 ? "column" : "columns"} ${quoted(drift.missing)}`);
+  if (drift.extra.length) parts.push(`it has ${drift.extra.length === 1 ? "an unexpected column" : "unexpected columns"} ${quoted(drift.extra)}`);
+  for (const mismatch of drift.typeMismatches) parts.push(`column "${mismatch.name}" holds ${mismatch.actual} values, not ${mismatch.expected}`);
+  const renamed = drift.missing.length > 0 && drift.extra.length > 0 ? " A column may have been renamed." : "";
+  return `Schema contract failed for ${table}: ${parts.join("; ")}.${renamed} Check that this is the right file. If the layout changed on purpose, update the flow.`;
+}
+
 export const dataContractTool = defineFinanceTool({
   name: "data.contract",
   title: "Enforce a Parquet table contract",
@@ -51,7 +65,7 @@ export const dataContractTool = defineFinanceTool({
       });
       const drift = missing.length || extra.length || typeMismatches.length;
       if (drift) {
-        throw new Error(`Schema contract failed for ${input.table}: ${JSON.stringify({ missing, extra, typeMismatches })}`);
+        throw new Error(contractFailureMessage(input.table, { missing, extra, typeMismatches }));
       }
       return {
         snapshotId: input.snapshotId, table: input.table, parquetHash: createHash("sha256").update(bytes).digest("hex"),
