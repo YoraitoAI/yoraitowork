@@ -210,3 +210,38 @@ describe("finance flows page", () => {
     }
   });
 });
+
+describe("finance flows page: approved, ready to resume", () => {
+  const mount = async (runs: unknown[]) => {
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string) => {
+        if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowList", "financeConnectorList"].includes(command)) return [];
+        if (command === "financeFlowRuns") return runs;
+        if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
+        if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
+        if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
+        if (command === "financeFlowApprovals") return [{ id: "fap_9", runId: "run_9", stepId: "release", action: "release", summary: "Release the close report", payloadHash: "b".repeat(64), status: "approved", proposedAt: "2026-10-31T00:00:00.000Z", approvedBy: "reviewer" }];
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<FinanceFlowsPage />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    return { container, done: () => act(async () => root.unmount()) };
+  };
+  const resumeButtons = (container: HTMLElement) => [...container.querySelectorAll("button")].filter((button) => button.textContent?.includes("Resume"));
+
+  test("an approved run that has not finished offers Resume", async () => {
+    const { container, done } = await mount([]);
+    try { expect(resumeButtons(container).length).toBe(1); } finally { await done(); }
+  });
+
+  test("an approval whose run already finished does not offer Resume", async () => {
+    const { container, done } = await mount([{ runId: "run_9", flowId: "close-report", flowVersion: 1, finishedAt: "2026-11-01T00:00:00.000Z", runHash: "c".repeat(64), status: "ok" }]);
+    try {
+      expect(resumeButtons(container).length).toBe(0);
+      expect(container.textContent).toContain("No approved runs are waiting to resume.");
+    } finally { await done(); }
+  });
+});
