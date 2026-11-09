@@ -19,6 +19,8 @@ export const financialPeriodSchema = z.object({
   accounts_payable: z.number().optional(),
   operating_cash_flow: z.number().optional(),
   ebitda: z.number().optional(),
+  /** How many days the revenue and cost figures cover: 365 for a year (the default), 30 for a month, 90 for a quarter. The day-based measures (DSO, DIO, DPO) scale with it. */
+  period_days: z.number().int().positive().optional(),
   free_cash_flow: z.number().optional(),
   net_debt: z.number().optional(),
   growth_rate: z.number().optional(),

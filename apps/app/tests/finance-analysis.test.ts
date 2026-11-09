@@ -49,6 +49,20 @@ describe("finance analysis", () => {
     expect(result.periods.FY26?.debt_to_equity).toBe(0.5);
   });
 
+  test("the day-based measures follow the number of days the figures cover", () => {
+    const month = { revenue: 100_000, cogs: 60_000, accounts_receivable: 20_000, inventory: 15_000, accounts_payable: 10_000 };
+    const yearly = workingCapital(month);
+    const monthly = workingCapital({ ...month, period_days: 30 });
+    expect(yearly.dso).toBe(73);
+    expect(monthly.dso).toBe(6);
+    expect(monthly.dpo).toBe(5);
+    expect(monthly.dio).toBe(8);
+    // Nothing else changes with the period: only the day counts do.
+    expect(monthly.net_working_capital).toBe(yearly.net_working_capital);
+    expect(ratioAnalysis({ M: { ...month, period_days: 30 } }).periods.M?.receivable_days).toBe(6);
+    expect(ratioAnalysis({ Y: month }).periods.Y?.receivable_days).toBe(73);
+  });
+
   test("working capital exposes DSO, DIO, DPO, and CCC", () => {
     const result = workingCapital(period);
     expect(result.dso).toBe(44);
