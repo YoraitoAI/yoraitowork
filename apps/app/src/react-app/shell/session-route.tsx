@@ -1678,6 +1678,11 @@ export function SessionRoute() {
   }, [navigate, selectedSessionId, sidebarActiveWorkspaceId]);
 
   const extensionsMainOpen = /^\/(?:workspace\/[^/]+\/)?extensions(?:\/|$)/.test(location.pathname);
+  // Flows is shown over the other pages while it is open, so choosing Dashboard, Automations, Library or Activity in the
+  // sidebar must close it, or the sidebar changes and the page does not.
+  useEffect(() => {
+    if (activityRouteActive || appsRouteActive || automationsRouteActive || dashboardRouteActive || calendarRouteActive || extensionsMainOpen) setFinanceFlowsOpen(false);
+  }, [activityRouteActive, appsRouteActive, automationsRouteActive, dashboardRouteActive, calendarRouteActive, extensionsMainOpen]);
   const [libraryHeaderActionsTarget, setLibraryHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
   const [dashboardHeaderActionsTarget, setDashboardHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
   const [automationsHeaderActionsTarget, setAutomationsHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
