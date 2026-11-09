@@ -507,7 +507,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
             {t("status.docs")}
           </DropdownMenuItem>
         ) : null}
-        {shellConfig.feedbackButton && props.onSendFeedback ? (
+        {shellConfig.feedbackButton && props.onSendFeedback && !yoraito ? (
           <DropdownMenuItem onClick={props.onSendFeedback}>
             <MessageCircleMore className="size-3.5" />
             {t("status.feedback")}
