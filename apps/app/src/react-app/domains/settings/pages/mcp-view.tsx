@@ -79,6 +79,7 @@ import { isDesktopRuntime, isWindowsPlatform } from "../../../../app/utils";
 import { t } from "../../../../i18n";
 import { Button } from "@/components/ui/button";
 import { CloudSignInBanner } from "@/react-app/domains/cloud/cloud-sign-in-banner";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ConfirmModal } from "../../../design-system/modals/confirm-modal";
@@ -2475,11 +2476,13 @@ export function LibraryInventory(props: {
     .map((section) => ({ section, rows: visible.filter((row) => row.section === section) }))
     .filter((entry) => entry.rows.length > 0);
   const containerClassName = "flex flex-col [&>div]:border-b [&>div]:border-dls-border/60";
-  const showLocked = props.signedOut === true && category === "all" && !needle && !props.onlyNeedsSignIn;
+  // YoraitoWork is local-only: cloud sign-in prompts and locked cloud previews are not shown.
+  const cloudPrompts = !isYoraitoDistribution();
+  const showLocked = cloudPrompts && props.signedOut === true && category === "all" && !needle && !props.onlyNeedsSignIn;
 
   return (
     <div className="space-y-6">
-      {props.signedOut ? <LibrarySignUpBanner onSignUp={props.onSignUp} /> : null}
+      {props.signedOut && cloudPrompts ? <LibrarySignUpBanner onSignUp={props.onSignUp} /> : null}
       {sections.length === 0 && props.loading ? (
         <div className="flex flex-col gap-2">
           {[0, 1, 2].map((index) => (
