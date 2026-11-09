@@ -172,3 +172,20 @@ describe("table.read headerRow auto", () => {
     expect(table.headers[0]).toBe("STATEMENT");
   });
 });
+
+describe("pickSheet and hidden sheets", () => {
+  const sheets = [{ name: "Scratch", hidden: true }, { name: "Report", hidden: false }, { name: "Other" }];
+  test("with nothing named, the first visible sheet is read, not a hidden one", () => {
+    expect(pickSheet(sheets).name).toBe("Report");
+  });
+  test("a hidden sheet can still be read when it is named or numbered", () => {
+    expect(pickSheet(sheets, "Scratch").name).toBe("Scratch");
+    expect(pickSheet(sheets, 0).name).toBe("Scratch");
+  });
+  test("when every sheet is hidden the first one is read rather than failing", () => {
+    expect(pickSheet([{ name: "A", hidden: true }, { name: "B", hidden: true }]).name).toBe("A");
+  });
+  test("a workbook with no hidden sheets behaves as before", () => {
+    expect(pickSheet([{ name: "A" }, { name: "B" }]).name).toBe("A");
+  });
+});

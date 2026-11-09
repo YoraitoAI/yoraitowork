@@ -8,10 +8,13 @@ function dataRoot(): string { return process.env.YORAITO_DATA_DIR?.trim() || "da
 
 function quote(value: string): string { return `'${value.replace(/'/g, "''")}'`; }
 
-/** Choose the sheet to read: by name, by 0-based position, or the first one. */
-export function pickSheet<T extends { name: string }>(sheets: T[], wanted?: string | number): T {
+/**
+ * Choose the sheet to read: by name, by 0-based position, or the first visible one. A hidden sheet is read only when asked
+ * for by name or position: scratch and helper sheets are often hidden, and reading one as the data gives a wrong answer.
+ */
+export function pickSheet<T extends { name: string; hidden?: boolean }>(sheets: T[], wanted?: string | number): T {
   if (sheets.length === 0) throw new Error("XLSX snapshot has no sheets.");
-  if (wanted === undefined) return sheets[0] as T;
+  if (wanted === undefined) return (sheets.find((sheet) => !sheet.hidden) ?? sheets[0]) as T;
   const found = typeof wanted === "number" ? sheets[wanted] : sheets.find((sheet) => sheet.name === wanted);
   if (!found) throw new Error(`Sheet ${JSON.stringify(wanted)} not found. Available sheets: ${sheets.map((sheet) => sheet.name).join(", ")}.`);
   return found;
