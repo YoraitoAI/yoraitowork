@@ -152,7 +152,7 @@ describe("a contract that lists names only survives a column whose inferred type
       const namesOnly = [{ name: "Date" }, { name: "Amount" }];
       await dataContractTool.run({ snapshotId: a.snapshotId, table: "t", columns: namesOnly });
       await dataContractTool.run({ snapshotId: b.snapshotId, table: "t", columns: namesOnly });
-      await expect(dataContractTool.run({ snapshotId: b.snapshotId, table: "t", columns: [{ name: "Date" }, { name: "Amount", type: "BIGINT" }] })).rejects.toThrow("typeMismatches");
+      await expect(dataContractTool.run({ snapshotId: b.snapshotId, table: "t", columns: [{ name: "Date" }, { name: "Amount", type: "BIGINT" }] })).rejects.toThrow('column "Amount" holds DOUBLE values, not BIGINT');
     });
   });
 });
