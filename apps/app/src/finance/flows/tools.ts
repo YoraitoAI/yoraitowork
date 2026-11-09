@@ -15,6 +15,31 @@ import type { FlowLedger } from "./ledger";
 import type { FlowReplayStore } from "./replay";
 import { MemoryFlowDraftStore, MemoryFlowRunStateStore, MemoryFlowRunStore, MemoryFlowStore, type FlowDraftStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "./store";
 
+type SignatureCheck = "none" | "verified" | "invalid" | "unverifiable";
+
+const SIGNATURE_NOTE = "These approvals are signed, but the signing key is not available to this process, so the signatures could not be checked here. That is not a failed check. The app, which holds the key, can verify them.";
+
+/**
+ * Check the signatures on approval decisions. A signature is checkable only by a process that holds the key. Without the
+ * key the honest answer is "could not check", never "failed": reporting a genuine signature as failed warns an auditor
+ * about a problem that does not exist and hides one that does.
+ */
+async function checkApprovalSignatures(
+  signedApprovals: Array<{ payloadHash: string; approvedById?: string; approvedBy?: string; approvedRole?: string; approvedAt?: string; decisionSignature?: string }>,
+  key: string | undefined,
+): Promise<SignatureCheck> {
+  if (signedApprovals.length === 0) return "none";
+  if (!key) return "unverifiable";
+  const results = await Promise.all(signedApprovals.map((approval) => verifyDecision(key, {
+    approval: approval.payloadHash,
+    actorId: approval.approvedById ?? approval.approvedBy ?? "",
+    role: approval.approvedRole ?? "reviewer",
+    at: approval.approvedAt ?? "",
+    decision: "approved",
+  }, approval.decisionSignature ?? "")));
+  return results.every(Boolean) ? "verified" : "invalid";
+}
+
 export function createFlowTools(
   registry: FinanceToolRegistry,
   options: {
@@ -276,6 +301,9 @@ export function createFlowTools(
       approvals: z.number().int().nonnegative().optional(),
       signed: z.number().int().nonnegative().optional(),
       signaturesOk: z.boolean().optional(),
+      /** "verified" and "invalid" need the signing key; without it the signatures are "unverifiable", which is not a failure. */
+      signatureCheck: z.enum(["verified", "invalid", "unverifiable"]).optional(),
+      signatureNote: z.string().optional(),
     }),
     async run() {
       if (!options.ledger) return { ok: false, error: "No ledger is configured.", events: 0 };
@@ -283,17 +311,13 @@ export function createFlowTools(
       const events = (await options.ledger.read()).length;
       const approvals = await options.approvals?.list() ?? [];
       const signedApprovals = approvals.filter((approval) => approval.decisionSignature);
-      const key = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();
-      const signaturesOk = signedApprovals.length === 0
-        ? undefined
-        : Boolean(key) && (await Promise.all(signedApprovals.map((approval) => verifyDecision(key!, {
-          approval: approval.payloadHash,
-          actorId: approval.approvedById ?? approval.approvedBy,
-          role: approval.approvedRole ?? "reviewer",
-          at: approval.approvedAt,
-          decision: "approved",
-        }, approval.decisionSignature!)))).every(Boolean);
-      return { ...result, events, approvals: approvals.length, signed: signedApprovals.length, ...(signaturesOk === undefined ? {} : { signaturesOk }) };
+      const check = await checkApprovalSignatures(signedApprovals, process.env.YORAITO_ACTOR_SIGNING_KEY?.trim());
+      return {
+        ...result, events, approvals: approvals.length, signed: signedApprovals.length,
+        ...(check === "verified" ? { signaturesOk: true, signatureCheck: check } : {}),
+        ...(check === "invalid" ? { signaturesOk: false, signatureCheck: check } : {}),
+        ...(check === "unverifiable" ? { signatureCheck: check, signatureNote: SIGNATURE_NOTE } : {}),
+      };
     },
   });
 
@@ -326,17 +350,13 @@ export function createFlowTools(
       const lastOfRun = allEvents.reduce((last, event, index) => event.runId === input.runId ? index : last, -1);
       const ledger = lastOfRun < 0 ? [] : allEvents.slice(0, lastOfRun + 1);
       const ledgerVerification = options.ledger ? await options.ledger.verify() : { ok: false, error: "No ledger is configured." };
-      const signatureKey = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();
       const signedApprovals = approvals.filter((approval) => approval.decisionSignature);
+      const signatureCheck = await checkApprovalSignatures(signedApprovals, process.env.YORAITO_ACTOR_SIGNING_KEY?.trim());
+      // ok is true or false only when the signatures could actually be checked; otherwise null, with the reason.
       const signatureVerification = {
         signed: signedApprovals.length,
-        ok: signedApprovals.length === 0 ? null : Boolean(signatureKey) && (await Promise.all(signedApprovals.map((approval) => verifyDecision(signatureKey!, {
-          approval: approval.payloadHash,
-          actorId: approval.approvedById ?? approval.approvedBy,
-          role: approval.approvedRole ?? "reviewer",
-          at: approval.approvedAt,
-          decision: "approved",
-        }, approval.decisionSignature!)))).every(Boolean),
+        ok: signatureCheck === "verified" ? true : signatureCheck === "invalid" ? false : null,
+        ...(signatureCheck === "unverifiable" ? { check: signatureCheck, note: SIGNATURE_NOTE } : {}),
       };
       const verification = { ...ledgerVerification, signatureVerification };
       const lineage = run.dataEvidence ?? [];
