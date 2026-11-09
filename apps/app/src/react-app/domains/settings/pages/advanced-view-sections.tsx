@@ -3,6 +3,7 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 import { Cpu, RefreshCcw, Server } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
@@ -202,6 +203,9 @@ export function AdvancedOrganizationServerSection(props: AdvancedOrganizationSer
     setClearConfirming(false);
     void props.onClearServerConfiguration();
   };
+
+  // YoraitoWork is local-only: there is no organization server to show or change.
+  if (isYoraitoDistribution()) return null;
 
   return (
     <LayoutSection id="advanced-organization-server">

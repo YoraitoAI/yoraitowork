@@ -121,8 +121,8 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
         </div>
       </div>
 
-      {/* Feedback */}
-      <div className="space-y-3">
+      {/* Feedback: these links go to OpenWork's channels, which YoraitoWork does not use. */}
+      {isYoraitoDistribution() ? null : <div className="space-y-3">
         <div className="text-[11px] font-semibold uppercase tracking-[0.15em] text-dls-secondary">
           Help
         </div>
@@ -164,7 +164,7 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
             </div>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
