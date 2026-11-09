@@ -43,7 +43,7 @@ export const workingCapitalTool = defineFinanceTool({
   name: "finance.analysis.working_capital",
   title: "Working capital and cash conversion",
   description:
-    "Calculate DSO, DIO, DPO, the cash conversion cycle, net working capital, and optimization opportunities.",
+    "Calculate DSO, DIO, DPO, the cash conversion cycle, net working capital, and optimization opportunities. The day-based measures assume the revenue and cost figures cover a year (365 days); if they cover a month or a quarter, pass period_days (30, 90) so the days are right.",
   category: "calculation",
   sideEffect: "read",
   inputSchema: workingCapitalInputSchema,
