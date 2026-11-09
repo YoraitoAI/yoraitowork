@@ -77,7 +77,8 @@ export class FileApprovalStore implements ApprovalStoreLike {
     const actorName = process.env.YORAITO_ACTOR_NAME?.trim() || approver.trim();
     const roles = (process.env.YORAITO_ACTOR_ROLES ?? "").split(",").filter(Boolean);
     if (roles.length && !roles.includes("reviewer") && !roles.includes("admin")) throw new ApprovalError("not_approved", "This local actor does not have the reviewer role.");
-    if (actorName === proposal.proposedBy.trim()) throw new ApprovalError("self_approval", "The proposer cannot approve their own action.");
+    // A personal install has one person, so they approve what they prepared. Collaboration turns the separation back on.
+    if (process.env.YORAITO_ALLOW_SELF_APPROVAL !== "1" && actorName === proposal.proposedBy.trim()) throw new ApprovalError("self_approval", "The proposer cannot approve their own action.");
     const decisionHash = await sha256({ proposal: proposal.payloadHash, action: proposal.action, approver: actorName, at, decision: "approved" });
     const actorId = process.env.YORAITO_ACTOR_ID?.trim();
     const key = process.env.YORAITO_ACTOR_SIGNING_KEY?.trim();

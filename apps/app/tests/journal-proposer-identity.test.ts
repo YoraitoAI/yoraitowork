@@ -67,3 +67,20 @@ describe("who a journal proposal is recorded as coming from", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+describe("a person approves the entry they prepared themselves (personal mode)", () => {
+  test("filed through the form, refused by default, approved when the app's personal mode is on", async () => {
+    const { dir, find } = setup();
+    try {
+      process.env.YORAITO_ACTOR_ID = "Dana Kowalski";
+      process.env.YORAITO_ACTOR_NAME = "Dana Kowalski";
+      process.env.YORAITO_ACTOR_ROLES = "preparer,reviewer";
+      const out = await find("finance.journal.propose_as_user").run({ journal }) as Proposed;
+      delete process.env.YORAITO_ALLOW_SELF_APPROVAL;
+      await expect(find("finance.journal.approve").run({ proposalId: out.proposal.id, approver: "Dana Kowalski" })).rejects.toMatchObject({ code: "self_approval" });
+      process.env.YORAITO_ALLOW_SELF_APPROVAL = "1";
+      const approved = await find("finance.journal.approve").run({ proposalId: out.proposal.id, approver: "Dana Kowalski" }) as { status: string; approvedBy: string };
+      expect(approved).toMatchObject({ status: "approved", approvedBy: "Dana Kowalski" });
+    } finally { delete process.env.YORAITO_ALLOW_SELF_APPROVAL; rmSync(dir, { recursive: true, force: true }); }
+  });
+});

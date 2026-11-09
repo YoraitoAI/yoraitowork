@@ -176,7 +176,7 @@ export async function financeJournalApprove(proposalId) {
   const actor = await readLocalActor();
   if (!actor.roles.includes("reviewer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the reviewer role.");
   // finance_journal_approve is not offered to a model; this person-driven call opts in by name.
-  return call("finance_journal_approve", { proposalId: id, approver: actor.name }, undefined, { YORAITO_EXTRA_TOOLS: "finance.journal.approve" });
+  return call("finance_journal_approve", { proposalId: id, approver: actor.name }, undefined, { YORAITO_EXTRA_TOOLS: "finance.journal.approve", YORAITO_ALLOW_SELF_APPROVAL: "1" });
 }
 
 export async function financeJournalCommit(proposalId, journal) {
