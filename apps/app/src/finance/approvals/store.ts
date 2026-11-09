@@ -46,7 +46,8 @@ export class ApprovalStore {
     if (proposal.status !== "pending") {
       throw new ApprovalError("not_pending", `Proposal ${id} is ${proposal.status}, not pending.`);
     }
-    if (approver.trim() === proposal.proposedBy.trim()) {
+    // A personal install has one person, so they approve what they prepared. Collaboration turns the separation back on.
+    if (process.env.YORAITO_ALLOW_SELF_APPROVAL !== "1" && approver.trim() === proposal.proposedBy.trim()) {
       throw new ApprovalError("self_approval", "The proposer cannot approve their own action.");
     }
     const decisionHash = await sha256({
