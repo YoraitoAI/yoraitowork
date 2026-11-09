@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { FileApprovalStore } from "../src/finance/approvals";
+import { FileApprovalStore } from "../src/finance/approvals/file-store";
 import { createJournalTools } from "../src/finance/tools/journal-tools";
 
 const journal = {

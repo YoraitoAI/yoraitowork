@@ -28,7 +28,7 @@ describe("journal MCP tools", () => {
 
     await expect(financeTools.call("finance.journal.approve", {
       proposalId: proposed.proposal.id,
-      approver: "preparer",
+      approver: "agent",
     })).rejects.toMatchObject({ code: "self_approval" });
 
     await financeTools.call("finance.journal.approve", { proposalId: proposed.proposal.id, approver: "reviewer" });
