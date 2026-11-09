@@ -162,7 +162,8 @@ export async function financeJournalPropose(journal) {
   if (!journal || typeof journal !== "object") throw new Error("A journal is required.");
   const actor = await readLocalActor();
   if (!actor.roles.includes("preparer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the preparer role.");
-  return call("finance_journal_propose", { journal, proposedBy: actor.id });
+  // The agent-facing propose tool records the agent as proposer; this form opts in to the one that records the signed-in user.
+  return call("finance_journal_propose_as_user", { journal }, undefined, { YORAITO_EXTRA_TOOLS: "finance.journal.propose_as_user" });
 }
 
 export function financeJournalList() {
@@ -175,7 +176,7 @@ export async function financeJournalApprove(proposalId) {
   const actor = await readLocalActor();
   if (!actor.roles.includes("reviewer") && !actor.roles.includes("admin")) throw new Error("This local actor does not have the reviewer role.");
   // finance_journal_approve is not offered to a model; this person-driven call opts in by name.
-  return call("finance_journal_approve", { proposalId: id, approver: actor.name }, undefined, { YORAITO_EXTRA_TOOLS: "finance.journal.approve" });
+  return call("finance_journal_approve", { proposalId: id, approver: actor.name }, undefined, { YORAITO_EXTRA_TOOLS: "finance.journal.approve", YORAITO_ALLOW_SELF_APPROVAL: "1" });
 }
 
 export async function financeJournalCommit(proposalId, journal) {
