@@ -32,6 +32,7 @@ export function ratioAnalysis(periods: Record<string, FinancialPeriod>) {
     const ebit = period.ebit ?? operatingIncome;
     const interest = period.interest_expense ?? 0;
     const receivables = period.accounts_receivable ?? 0;
+    const days = period.period_days ?? 365;
     const payables = period.accounts_payable ?? 0;
     const cogs = period.cogs ?? 0;
 
@@ -48,9 +49,9 @@ export function ratioAnalysis(periods: Record<string, FinancialPeriod>) {
       debt_to_assets: round(totalAssets ? totalDebt / totalAssets : 0),
       interest_coverage: round(interest ? ebit / interest : 0),
       asset_turnover: round(totalAssets ? revenue / totalAssets : 0),
-      inventory_days: round(cogs ? (inventory / cogs) * 365 : 0, 0),
-      receivable_days: round(revenue ? (receivables / revenue) * 365 : 0, 0),
-      payable_days: round(cogs ? (payables / cogs) * 365 : 0, 0),
+      inventory_days: round(cogs ? (inventory / cogs) * days : 0, 0),
+      receivable_days: round(revenue ? (receivables / revenue) * days : 0, 0),
+      payable_days: round(cogs ? (payables / cogs) * days : 0, 0),
     };
   }
   return { periods: result, insights: ["Ratios calculated across liquidity, profitability, leverage, and efficiency."] };
@@ -62,9 +63,10 @@ export function workingCapital(input: WorkingCapitalInput) {
   const payables = input.accounts_payable ?? 0;
   const revenue = input.revenue;
   const cogs = input.cogs;
-  const dio = cogs ? (inventory / cogs) * 365 : 0;
-  const dso = revenue ? (receivables / revenue) * 365 : 0;
-  const dpo = cogs ? (payables / cogs) * 365 : 0;
+  const days = input.period_days ?? 365;
+  const dio = cogs ? (inventory / cogs) * days : 0;
+  const dso = revenue ? (receivables / revenue) * days : 0;
+  const dpo = cogs ? (payables / cogs) * days : 0;
   const ccc = dio + dso - dpo;
   const nwc = inventory + receivables - payables;
   const optimization: { area: string; issue: string; target?: number; potential_release?: number; description?: string }[] = [];
