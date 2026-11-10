@@ -52,6 +52,8 @@ export type LocalPreferences = {
     workspaceRunMode: boolean;
     /** Add files from the composer with the system file dialog and send paths. Unset: on in the YoraitoWork build only. */
     composerNativeFilePicker?: boolean;
+    /** The plain Flows page. Unset: on in the YoraitoWork build only. */
+    financeFlowsSimple?: boolean;
   };
   /**
    * Set to true after the user completes the welcome/onboarding flow

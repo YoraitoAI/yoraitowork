@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { desktopBridge } from "@/app/lib/desktop";
+import { desktopBridge, pickFile as pickNativeFile } from "@/app/lib/desktop";
 import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/authoring";
 import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
 import { plainErrorMessage } from "@/finance/journal/form-model";
+import { FlowsAttention, FlowsList, FlowsRecentRuns } from "./flows-overview";
 import { JournalSection } from "./journal-section";
 import { PromptDialog, type PromptField } from "./prompt-dialog";
 
@@ -172,7 +173,9 @@ function display(value: unknown): string {
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }
 }
 
-export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCaptureSession }: {
+export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCaptureSession, simple = false }: {
+  /** The plain page: what needs attention, the flows to run and recent runs; technical sections sit under Advanced. */
+  simple?: boolean;
   onClose?: () => void;
   onAuthor?: (prompt: string) => void;
   captureSessions?: Array<{ id: string; title: string }>;
@@ -375,6 +378,14 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     setPath(flowId, slot, path);
   };
 
+  // The system file dialog hands back a real path, so a person never types one.
+  const chooseFile = async (flowId: string, slot: string) => {
+    try {
+      const picked = await pickNativeFile({ title: "Choose a file", multiple: false });
+      if (typeof picked === "string" && picked) setPath(flowId, slot, picked);
+    } catch (nextError) { setError(errorText(nextError)); }
+  };
+
   const run = async (flow: FlowSummary) => {
     setBusy(flow.id); setMessage(""); setError("");
     try {
@@ -540,12 +551,381 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   const approved = approvals.filter((approval) => approval.status === "approved" && !finishedRunIds.has(approval.runId));
   const failedRuns = runs.filter((run) => run.status === "failed");
 
+  const flowName = (flowId: string) => flows.find((flow) => flow.id === flowId)?.name ?? flowId;
+
+  const advancedTop = (
+    <>
+        <details className="rounded-lg border border-border p-4" data-local-access>
+          <summary className="cursor-pointer text-sm font-medium">Local access and roles</summary>
+          <p className="mt-2 text-xs text-muted-foreground">The local operating-system account is the authenticated actor. Approvals require the reviewer or admin role and are signed with an OS-protected key.</p>
+          <div className="mt-3 flex flex-wrap gap-4">
+            {["admin", "preparer", "reviewer", "auditor"].map((role) => <label key={role} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={actorRoles.includes(role)} disabled={Boolean(busy)} onChange={(event) => setActorRoles((current) => event.target.checked ? [...new Set([...current, role])] : current.filter((entry) => entry !== role))} />{role}</label>)}
+            <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveRoles(actorRoles)}>Save roles</Button>
+          </div>
+        </details>
+
+        {onCaptureSession ? (
+          <section className="rounded-lg border border-border p-4" data-flow-capture>
+            <h2 className="text-sm font-medium">Capture a completed session</h2>
+            <p className="mt-1 text-xs text-muted-foreground">Turn supported completed tool calls from a conversation into a flow draft. Unsupported tools block capture instead of being silently skipped.</p>
+            <div className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_auto]">
+              <select aria-label="Session to capture" className="h-8 rounded border border-border bg-background px-2 text-xs" value={captureSessionId} onChange={(event) => setCaptureSessionId(event.target.value)}>
+                <option value="">Choose session</option>
+                {captureSessions.map((session) => <option key={session.id} value={session.id}>{session.title || session.id}</option>)}
+              </select>
+              <input aria-label="Captured flow name" className="h-8 rounded border border-border bg-background px-2 text-xs" value={captureName} onChange={(event) => setCaptureName(event.target.value)} />
+              <Button size="sm" disabled={!captureSessionId || Boolean(busy)} onClick={() => void captureSession()}>Capture as flow</Button>
+            </div>
+            <div className="mt-3 grid gap-2 md:grid-cols-2">
+              <label className="space-y-1 text-xs"><span className="text-muted-foreground">Input slots JSON</span><textarea className="min-h-20 w-full rounded border border-border bg-background p-2 font-mono text-[11px]" value={captureInputSlots} onChange={(event) => setCaptureInputSlots(event.target.value)} /></label>
+              <label className="space-y-1 text-xs"><span className="text-muted-foreground">Bindings JSON</span><textarea className="min-h-20 w-full rounded border border-border bg-background p-2 font-mono text-[11px]" value={captureBindings} onChange={(event) => setCaptureBindings(event.target.value)} /></label>
+            </div>
+            {captureReview ? <div className="mt-3 space-y-2" data-capture-review>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>{captureReview.calls?.length ?? 0} captured steps · {captureReview.unsupported?.length ?? 0} unsupported</span>{(captureReview.suggestions?.length ?? 0) > 0 ? <Button size="sm" variant="outline" onClick={() => { setCaptureInputSlots(JSON.stringify(captureReview.suggestions!.map((suggestion) => ({ name: suggestion.slot, label: suggestion.label, required: true })), null, 2)); setCaptureBindings(JSON.stringify(captureReview.suggestions!.map((suggestion) => ({ slot: suggestion.slot, stepId: `step_${suggestion.stepIndex + 1}`, path: suggestion.path })), null, 2)); }}>Use suggested inputs</Button> : null}</div>
+              {(captureReview.suggestions ?? []).map((suggestion) => <div key={suggestion.slot} className="rounded border border-border px-2 py-1 text-[11px]"><span className="font-mono">{suggestion.slot}</span> ← <span className="font-mono">{suggestion.path}</span> · {suggestion.kind} · <span className="text-muted-foreground">{suggestion.sample}</span></div>)}
+              {(captureReview.calls ?? []).map((call, index) => <div key={`${call.tool}-${index}`} className="rounded border border-border px-2 py-1 font-mono text-[11px]"><span className="font-semibold">{index + 1}. {call.operation ?? call.tool}</span><pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{JSON.stringify(call.input, null, 2)}</pre></div>)}
+              {(captureReview.unsupported ?? []).map((call) => <div key={call.tool} className="text-xs text-destructive">{call.tool}: {call.reason}</div>)}
+            </div> : null}
+          </section>
+        ) : null}
+
+        <section className="rounded-lg border border-border p-4" data-flow-local-author>
+          <h2 className="text-sm font-medium">Draft with a local model</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Use an OpenAI-compatible local endpoint without sending finance data to a cloud model. The draft is validated before it appears above.</p>
+          <textarea className="mt-3 min-h-20 w-full rounded border border-border bg-background px-2 py-1 text-sm" value={localPrompt} onChange={(event) => setLocalPrompt(event.target.value)} placeholder="Read the orders file, map the columns, deduplicate order IDs, and write a revenue workbook" />
+          <div className="mt-2 grid gap-2 md:grid-cols-2">
+            <input aria-label="Local model URL" className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={localBaseUrl} onChange={(event) => setLocalBaseUrl(event.target.value)} />
+            <input aria-label="Local model name" className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={localModel} onChange={(event) => setLocalModel(event.target.value)} />
+          </div>
+          <Button className="mt-2" size="sm" disabled={!localPrompt.trim() || Boolean(busy)} onClick={() => void draftLocally()}>Draft locally</Button>
+        </section>
+
+        {onAuthor ? (
+          <section className="rounded-lg border border-border p-4" data-flow-author>
+            <h2 className="text-sm font-medium">Draft with the agent</h2>
+            <p className="mt-1 text-xs text-muted-foreground">Describe the process in plain English. The agent will ask for files and draft the flow in chat.</p>
+            <div className="mt-3 flex gap-2">
+              <input className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-sm" value={authorPrompt} onChange={(event) => setAuthorPrompt(event.target.value)} placeholder="Reconcile the bank account, classify exceptions, and prepare the journal for review" />
+              <Button size="sm" disabled={!authorPrompt.trim()} onClick={() => onAuthor(authorPrompt.trim())}>Open chat</Button>
+            </div>
+          </section>
+        ) : null}
+
+        <details className="rounded-lg border border-border p-4" data-browser-demonstration>
+          <summary className="cursor-pointer text-sm font-medium">Record or convert a browser task</summary>
+          <p className="mt-2 text-xs text-muted-foreground">Choose a browser tab, perform the task once, select the values to extract, then create a replayable flow. Entered values and navigation addresses are never stored in the demonstration.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "tabs" })}>Find browser tabs</Button>
+            {browserTabs.map((tab) => <Button key={tab.id} size="sm" variant="outline" disabled={Boolean(browserBusy) || Boolean(browserDemo)} onClick={() => void browserStep({ action: "start", tabId: tab.id })}>Start in {tab.origin}</Button>)}
+          </div>
+          {browserDemo ? (
+            <div className="mt-4 space-y-3" data-browser-demo-phase={browserDemo.phase}>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded bg-muted px-2 py-1 font-mono">{browserDemo.phase}</span>
+                <span className="font-mono text-muted-foreground">{browserDemo.id}</span>
+                {browserDemo.phase === "recording" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "pause" })}>Pause</Button> : null}
+                {browserDemo.phase === "paused" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "resume" })}>Resume</Button> : null}
+                {browserDemo.phase === "recording" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "pick" })}>Select information</Button> : null}
+                {browserDemo.phase !== "draft" ? <Button size="sm" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "finish" })}>Finish recording</Button> : null}
+                <Button size="sm" variant="ghost" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "discard" })}>Discard</Button>
+              </div>
+              {browserDemo.notice ? <p className="text-xs text-warning">{browserDemo.notice}</p> : null}
+              <ol className="space-y-2">
+                {browserDemo.steps.map((step) => (
+                  <li key={step.id} className="rounded border border-border px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span><span className="font-mono text-muted-foreground">{step.id}</span> <span className="font-medium">{step.kind}</span> {step.target?.role ? <span className="ml-1 font-mono text-muted-foreground">{step.target.role}</span> : null} {step.target?.name ? <span className="ml-1">{step.target.name}</span> : null}</span>
+                      {browserDemo.phase === "draft" && (step.kind === "fill" || step.kind === "select") ? <input aria-label={`Parameter for step ${step.id}`} className="h-7 w-40 rounded border border-border bg-background px-2 font-mono text-[11px]" defaultValue={step.parameter ?? ""} placeholder="parameter" onBlur={(event) => { if (event.target.value.trim()) void editBrowserStep(step, { parameter: event.target.value.trim() }); }} /> : null}
+                      {browserDemo.phase === "draft" && step.kind === "extract" ? <input aria-label={`Field for step ${step.id}`} className="h-7 w-40 rounded border border-border bg-background px-2 font-mono text-[11px]" defaultValue={step.field ?? ""} placeholder="field" onBlur={(event) => { if (event.target.value.trim()) void editBrowserStep(step, { field: event.target.value.trim() }); }} /> : null}
+                    </div>
+                    {browserDemo.phase === "draft" ? <input aria-label={`Explanation for step ${step.id}`} className="mt-1 h-7 w-full rounded border border-border bg-background px-2 text-[11px]" defaultValue={step.explanation} placeholder="Explain what this step does" onBlur={(event) => void editBrowserStep(step, { explanation: event.target.value })} /> : null}
+                    {step.explanation && browserDemo.phase !== "draft" ? <div className="mt-1 text-muted-foreground">{step.explanation}</div> : null}
+                  </li>
+                ))}
+              </ol>
+              {browserDemo.phase === "draft" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input aria-label="Browser flow name" className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-sm" value={browserName} onChange={(event) => setBrowserName(event.target.value)} />
+                  <Button size="sm" disabled={!browserName.trim() || Boolean(browserBusy)} onClick={() => void createBrowserFlow()}>Create flow draft</Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </details>
+
+        <details className="rounded-lg border border-border p-4" data-flow-draft>
+          <summary className="cursor-pointer text-sm font-medium">Draft, review, or freeze a flow</summary>
+          <p className="mt-2 text-xs text-muted-foreground">Paste the flow JSON the agent drafted in chat. Validate the steps, checks, and approval gates before freezing.</p>
+          <textarea className="mt-3 min-h-40 w-full rounded-md border border-border bg-background p-3 font-mono text-xs" value={draftText} onChange={(event) => setDraftText(event.target.value)} placeholder='{"schemaVersion":1,"id":"...","name":"...","version":1,"createdAt":"...","inputSlots":[],"steps":[]}' />
+          <div className="mt-3 flex items-center gap-2">
+            <Button size="sm" variant="outline" disabled={!draftText.trim() || Boolean(busy)} onClick={() => void draft()}>Validate draft</Button>
+            <Button size="sm" disabled={!draftText.trim() || Boolean(busy)} onClick={() => void freeze()}>Freeze</Button>
+            {draftResult ? <span className="font-mono text-[11px] text-muted-foreground">{draftResult}</span> : null}
+          </div>
+          {draftFlow ? (
+            <div className="mt-4 space-y-3" data-flow-draft-preview>
+              <div className="text-xs text-muted-foreground">{draftFlow.name} · v{draftFlow.version} · {draftFlow.inputSlots?.length ?? 0} inputs · {draftFlow.steps?.length ?? 0} steps</div>
+              <div className="grid gap-2 md:grid-cols-2">
+                {(draftFlow.inputSlots ?? []).map((slot) => <div key={slot.name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{slot.label}</span><span className="ml-2 font-mono text-muted-foreground">{slot.name}</span></div>)}
+              </div>
+              <ol className="space-y-2">
+                {(draftFlow.steps ?? []).map((step) => (
+                  <li key={step.id} className="rounded border border-border px-3 py-2">
+                    <div className="flex items-center justify-between gap-3 text-sm"><span>{step.description ?? step.op}</span><span className="font-mono text-[11px] text-muted-foreground">{step.id}</span></div>
+                    <div className="mt-1 font-mono text-[11px] text-muted-foreground">{step.op}{step.needs?.length ? ` · after ${step.needs.join(", ")}` : ""}{step.approval ? ` · approval: ${step.approval.summary}` : ""}</div>
+                    <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">Parameters</summary><pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 text-[11px]">{JSON.stringify(step.input, null, 2)}</pre></details>
+                    {step.op === "table.map" && step.input.mapping && typeof step.input.mapping === "object" ? (
+                      <details className="mt-1" open><summary className="cursor-pointer text-[11px] text-muted-foreground">Column mapping</summary>
+                        <div className="mt-1 space-y-1">
+                          {Object.entries(step.input.mapping as Record<string, unknown>).map(([source, semantic]) => (
+                            <div key={source} className="flex items-center gap-2 text-[11px]">
+                              <span className="w-1/2 truncate font-mono">{source}</span>
+                              <input className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-2" value={String(semantic)} onChange={(event) => editDraft((current) => setMapping(current as never, step.id, source, event.target.value) as FlowSummary)} />
+                              <button type="button" className="text-muted-foreground hover:text-destructive" onClick={() => editDraft((current) => removeMapping(current as never, step.id, source) as FlowSummary)}>Remove</button>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    ) : null}
+                    {typeof step.input.sql === "string" ? <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">SQL</summary><pre className="mt-1 overflow-auto rounded bg-muted p-2 text-[11px]">{step.input.sql}</pre></details> : null}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
+        </details>
+
+        <details className="rounded-lg border border-border p-4" data-finance-connectors>
+          <summary className="cursor-pointer text-sm font-medium">Connectors and credentials</summary>
+          <p className="mt-2 text-xs text-muted-foreground">Credentials are encrypted with operating-system secure storage. Secret values are never returned to this page or sent to the model.</p>
+          <div className="mt-3 space-y-3">
+            {connectorDefinitions.map((definition) => {
+              const status = connectors.find((entry) => entry.id === definition.id);
+              const draft = connectorDrafts[definition.id] ?? {};
+              return (
+                <details key={definition.id} className="rounded border border-border p-3" data-connector={definition.id}>
+                  <summary className="cursor-pointer text-sm"><span className="font-medium">{definition.label}</span><span className="ml-2 text-xs text-muted-foreground">{status?.configured ? "configured" : "not configured"}</span></summary>
+                  <p className="mt-1 text-xs text-muted-foreground">{definition.description}</p>
+                  <div className="mt-2 grid gap-2 md:grid-cols-2">
+                    {definition.fields.map((field) => {
+                      const saved = status?.values[field.key];
+                      const secretSaved = status?.secrets[field.key];
+                      if (field.kind === "boolean") return <label key={field.key} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(draft[field.key] ?? saved)} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.checked } }))} />{field.label}</label>;
+                      if (field.kind === "select") return <label key={field.key} className="space-y-1 text-xs"><span className="text-muted-foreground">{field.label}</span><select className="h-8 w-full rounded border border-border bg-background px-2 text-xs" value={String(draft[field.key] ?? saved ?? field.options?.[0] ?? "")} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.value } }))}>{field.options?.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>;
+                      return <label key={field.key} className="space-y-1 text-xs"><span className="text-muted-foreground">{field.label}</span><input className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]" type={field.kind === "secret" ? "password" : "text"} value={String(draft[field.key] ?? (field.kind === "secret" ? "" : saved ?? ""))} placeholder={field.kind === "secret" && secretSaved ? "Saved; enter to replace" : field.placeholder ?? ""} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.value } }))} /></label>;
+                    })}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveConnector(definition.id)}>Save</Button>
+                    {["quickbooks", "gusto", "google", "microsoft"].includes(definition.id) ? <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void authorizeConnector(definition.id)}>Connect with browser</Button> : null}
+                    {status?.configured ? <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void checkConnector(definition.id)}>Check</Button> : null}
+                    {status?.configured ? <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => void deleteConnector(definition.id)}>Remove</Button> : null}
+                    {connectorHealth[definition.id] ? <span className={connectorHealth[definition.id]!.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>{connectorHealth[definition.id]!.ok ? `Reachable · ${connectorHealth[definition.id]!.latencyMs} ms` : connectorHealth[definition.id]!.error ?? connectorHealth[definition.id]!.code}</span> : null}
+                  </div>
+                </details>
+              );
+            })}
+          </div>
+        </details>
+
+        <section className="space-y-3" data-flow-snapshots>
+          <h2 className="text-sm font-medium">Snapshots</h2>
+          {snapshots.length === 0 ? <p className="text-sm text-muted-foreground">No immutable snapshots yet. Snapshot a source file before querying it.</p> : snapshots.map((snapshot) => (
+            <div key={snapshot.snapshotId} className="rounded-lg border border-border p-3" data-snapshot={snapshot.snapshotId}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div><div className="font-mono text-xs">{snapshot.snapshotId}</div><div className="text-xs text-muted-foreground">{snapshot.entity ?? "No entity"}{snapshot.period ? ` · ${snapshot.period}` : ""} · {snapshot.files} source files · {snapshot.parquetTables} Parquet tables</div></div>
+                <Button size="sm" variant="outline" disabled={snapshotBusy === snapshot.snapshotId} onClick={() => void inspectSnapshot(snapshot.snapshotId)}>Inspect</Button>
+              </div>
+              {selectedSnapshot?.snapshotId === snapshot.snapshotId ? <div className="mt-2 space-y-2 rounded border border-border bg-muted/40 p-2 text-[11px]" data-snapshot-detail>
+                <div className="space-y-1">{(selectedSnapshot.manifest.files ?? []).map((file) => <div key={file.name} className="flex flex-wrap justify-between gap-2 font-mono"><span>{file.name}</span><span className="text-muted-foreground">{file.bytes} bytes · {file.sourceHash.slice(0, 16)}…</span></div>)}</div>
+                {selectedSnapshot.parquet.length === 0 ? <p className="text-muted-foreground">No Parquet tables yet.</p> : <div className="flex flex-wrap gap-2">{selectedSnapshot.parquet.map((table) => <span key={table.table} className="rounded bg-background px-2 py-1 font-mono">{table.table} · {table.file} · {table.bytes} bytes</span>)}</div>}
+              </div> : null}
+            </div>
+          ))}
+        </section>
+    </>
+  );
+
+  const approvalQueues = (
+    <>
+        <section className="space-y-3">
+          <h2 className="text-sm font-medium">Waiting for approval</h2>
+          {pending.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is waiting.</p> : pending.map((approval) => (
+            <div key={approval.id} className="rounded-lg border border-border p-4" data-flow-approval={approval.id}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="text-sm font-medium">{approval.summary}</div>
+                  <div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.action} · {approval.stepId} · {approval.runId}</div>
+                  <div className="mt-1 font-mono text-[11px] text-muted-foreground">payload {approval.payloadHash.slice(0, 16)}…</div>
+                </div>
+                <Button size="sm" disabled={!actor.trim() || (!actorRoles.includes("reviewer") && !actorRoles.includes("admin")) || busy === approval.id} onClick={() => void approve(approval)}><Check className="size-3.5" /> Approve</Button>
+              </div>
+            </div>
+          ))}
+        </section>
+
+        <section className="space-y-3" data-flow-exceptions>
+          <h2 className="text-sm font-medium">Exceptions</h2>
+          {failedRuns.length === 0 ? <p className="text-sm text-muted-foreground">No failed runs.</p> : failedRuns.map((run) => (
+            <button key={run.runId} type="button" className="flex w-full items-start justify-between gap-3 rounded-lg border border-destructive/40 px-4 py-3 text-left" onClick={() => void openRun(run)}>
+              <span><span className="block font-mono text-xs">{run.runId}</span><span className="text-xs text-destructive">{run.error ?? "Flow run failed."}</span></span>
+              <ChevronRight className="size-3.5 text-muted-foreground" />
+            </button>
+          ))}
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-sm font-medium">Approved, ready to resume</h2>
+          {approved.length === 0 ? <p className="text-sm text-muted-foreground">No approved runs are waiting to resume.</p> : approved.map((approval) => (
+            <div key={approval.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4">
+              <div><div className="text-sm font-medium">{approval.summary}</div><div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.runId} · approved by {approval.approvedBy}</div></div>
+              <Button size="sm" disabled={busy === approval.id} onClick={() => void resume(approval)}><RotateCcw className="size-3.5" /> Resume</Button>
+            </div>
+          ))}
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-sm font-medium">Frozen flows</h2>
+          {flows.length === 0 ? <p className="text-sm text-muted-foreground">No frozen flows yet. Draft one above or ask the agent to freeze one.</p> : flows.map((flow) => {
+            const paths = flowPaths[flow.id] ?? {};
+            const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !paths[slot.name]?.trim());
+            return (
+              <div key={`${flow.id}@${flow.version}`} className="rounded-lg border border-border p-4" data-flow-id={flow.id}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div><div className="text-sm font-medium">{flow.name}</div><div className="font-mono text-[11px] text-muted-foreground">{flow.id} · v{flow.version} · {flow.pack ?? "no pack"} · {flow.frozenHash?.slice(0, 16)}…</div></div>
+                  <Button size="sm" variant="outline" disabled={Boolean(busy) || missing.length > 0} onClick={() => void run(flow)}>Run</Button>
+                </div>
+                {(flow.inputSlots ?? []).length > 0 ? (
+                  <div className="mt-3 grid gap-2 md:grid-cols-2">
+                    {(flow.inputSlots ?? []).map((slot) => (
+                      <label key={slot.name} className="space-y-1 text-xs">
+                        <span className="text-muted-foreground">{slot.label}{slot.required === false ? " (optional)" : ""}</span>
+                        <input className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]" value={paths[slot.name] ?? ""} onChange={(event) => setPath(flow.id, slot.name, event.target.value)} placeholder="/path/to/input" />
+                        <input type="file" className="w-full text-[11px]" onChange={(event) => pickFile(flow.id, slot.name, event.target.files?.[0] ?? null)} />
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </section>
+    </>
+  );
+
+  const schedulesAndDecisions = (
+    <>
+        <section className="space-y-3" data-flow-schedules>
+          <h2 className="text-sm font-medium">Schedules</h2>
+          <div className="grid gap-2 rounded-lg border border-border p-3 md:grid-cols-4">
+            <select className="h-8 rounded border border-border bg-background px-2 text-xs" value={scheduleFlow} onChange={(event) => setScheduleFlow(event.target.value)}>
+              <option value="">Choose flow</option>
+              {flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
+            </select>
+            <input className="h-8 rounded border border-border bg-background px-2 text-xs" type="number" min={1} value={scheduleMinutes} onChange={(event) => setScheduleMinutes(Number(event.target.value))} />
+            <input className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={scheduleInputs} onChange={(event) => setScheduleInputs(event.target.value)} />
+            <Button size="sm" disabled={!scheduleFlow || Boolean(busy)} onClick={() => void saveSchedule()}>Schedule</Button>
+          </div>
+          {schedules.length === 0 ? <p className="text-sm text-muted-foreground">No schedules.</p> : schedules.map((schedule) => (
+            <div key={schedule.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
+              <span><span className="font-medium">{schedule.flowId}</span><span className="ml-2 font-mono text-muted-foreground">every {schedule.intervalMinutes}m · {schedule.enabled ? "enabled" : "disabled"}{schedule.lastStatus ? ` · ${schedule.lastStatus}` : ""}</span></span>
+              <span className="flex items-center gap-2">{schedule.lastError ? <span className="text-destructive">{schedule.lastError}</span> : null}<Button size="sm" variant="ghost" onClick={() => void desktopBridge.financeScheduleRunDue()}>Run due</Button><Button size="sm" variant="ghost" onClick={() => void desktopBridge.financeScheduleDelete(schedule.id).then(load)}>Delete</Button></span>
+            </div>
+          ))}
+        </section>
+
+        <section className="space-y-3" data-flow-decisions>
+          <h2 className="text-sm font-medium">Decision tables</h2>
+          {decisions.length === 0 ? <p className="text-sm text-muted-foreground">No stored decisions yet.</p> : decisions.map((table) => (
+            <details key={table.id} className="rounded-lg border border-border p-3">
+              <summary className="cursor-pointer text-sm"><span className="font-medium">{table.name}</span><span className="ml-2 font-mono text-[11px] text-muted-foreground">{table.id} · v{table.version} · {table.decisions.length} decisions</span></summary>
+              <div className="mt-2 space-y-1">
+                {table.decisions.map((decision, index) => (
+                  <div key={index} className="rounded bg-muted px-2 py-1 font-mono text-[11px]">{JSON.stringify(decision)}</div>
+                ))}
+                <Button size="sm" variant="outline" disabled={!actor.trim() || busy === table.id} onClick={() => void recordDecision(table.id)}>Record decision</Button>
+              </div>
+            </details>
+          ))}
+        </section>
+    </>
+  );
+
+  const legacyRuns = (
+    <>
+        <section className="space-y-3">
+          <h2 className="text-sm font-medium">Recent runs</h2>
+          {runs.length === 0 ? <p className="text-sm text-muted-foreground">No runs yet.</p> : runs.map((run) => (
+            <button key={run.runId} type="button" className="flex w-full items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left hover:bg-muted/40" onClick={() => void openRun(run)} data-flow-run={run.runId}>
+              <span><span className="block font-mono text-xs">{run.runId}</span><span className="text-xs text-muted-foreground">{run.flowId} · v{run.flowVersion} · {new Date(run.finishedAt).toLocaleString()}</span></span>
+              <span className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">{run.runHash.slice(0, 16)}… <ChevronRight className="size-3.5" /></span>
+            </button>
+          ))}
+        </section>
+    </>
+  );
+
+  const runDetail = (
+    <>
+        {selectedRun ? (
+          <section className="space-y-3" data-flow-run-detail={selectedRun.runId}>
+            <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-medium">Run {selectedRun.runId}</h2><Button size="sm" variant="ghost" onClick={() => { setSelectedRun(null); setEvidence(null); }}>Close</Button></div>
+            <div className="font-mono text-[11px] text-muted-foreground">{selectedRun.flowId} v{selectedRun.flowVersion} · {selectedRun.runHash}{selectedRun.status ? ` · ${selectedRun.status}` : ""}</div>
+            {selectedRun.error ? <p className="text-sm text-destructive">{selectedRun.error}</p> : null}
+            {(() => {
+              const previous = runs.find((run) => run.flowId === selectedRun.flowId && run.runId !== selectedRun.runId);
+              if (!previous) return null;
+              const previousSteps = new Map((previous.steps ?? []).map((step) => [step.stepId, step]));
+              return <div className="space-y-2" data-flow-replay-diff><h3 className="text-xs font-medium text-muted-foreground">Compared with {previous.runId}</h3>{(selectedRun.steps ?? []).map((step) => { const prior = previousSteps.get(step.stepId); const changed = prior?.outputHash !== step.outputHash; return <div key={step.stepId} className="flex justify-between rounded border border-border px-3 py-2 text-xs"><span>{step.stepId}</span><span className={changed ? "text-warning" : "text-muted-foreground"}>{changed ? "changed" : "same"}{prior?.mode === "cached" || step.mode === "cached" ? " · cached" : ""}</span></div>; })}</div>;
+            })()}
+            <div className="space-y-2">
+              {(selectedRun.steps ?? []).map((step) => (
+                <div key={step.stepId} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
+                  <span className="font-medium">{step.stepId} <span className="font-mono text-muted-foreground">{step.op}</span></span>
+                  <span className="font-mono text-[11px] text-muted-foreground">{step.mode} · {step.outputHash.slice(0, 16)}…</span>
+                </div>
+              ))}
+            </div>
+            {(() => {
+              const dataEvidence = (evidence as { run?: { dataEvidence?: Array<{
+                stepId: string; snapshotId: string; queryHash: string;
+                parquetFiles: Array<{ table: string; file: string; rows: number; sha256: string }>;
+                rowLineage: { method: string; granularity: string; sourceRowCount: number; sourceTables: Array<{ table: string; parquetFile: string; rows: number }>; truncated: boolean };
+                columnLineage: Array<{ result: string; sources: Array<{ table: string; column: string }> }>;
+              }> } } | null)?.run?.dataEvidence;
+              if (!Array.isArray(dataEvidence) || dataEvidence.length === 0) return null;
+              return <div className="space-y-2" data-flow-data-lineage><h3 className="text-xs font-medium text-muted-foreground">Data lineage</h3>{dataEvidence.map((entry) => (
+                <div key={entry.stepId} className="space-y-2 rounded border border-border px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{entry.stepId}</span><span className="font-mono text-[11px] text-muted-foreground">snapshot {entry.snapshotId} · {entry.rowLineage.method} · {entry.rowLineage.granularity} lineage</span></div>
+                  <div className="flex flex-wrap gap-2">{entry.parquetFiles.map((file) => <span key={file.table} className="rounded bg-muted px-2 py-1 font-mono text-[11px]">{file.table} · {file.rows} rows · {file.sha256.slice(0, 12)}…</span>)}</div>
+                  <div className="font-mono text-[11px] text-muted-foreground">query {entry.queryHash.slice(0, 16)}… · source rows {entry.rowLineage.sourceRowCount}{entry.rowLineage.truncated ? " (truncated)" : ""}</div>
+                  <div className="space-y-1">{entry.columnLineage.map((column) => <div key={column.result} className="font-mono text-[11px]"><span className="font-medium">{column.result}</span>{column.sources.length ? <span className="text-muted-foreground"> ← {column.sources.map((source) => `${source.table}.${source.column}`).join(", ")}</span> : <span className="text-warning"> ← no source column resolved</span>}</div>)}</div>
+                </div>
+              ))}</div>;
+            })()}
+            <div className="space-y-2" data-flow-artifacts>
+              <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
+              {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : Object.entries(selectedRun.outputs ?? {}).flatMap(([name, output]) => {
+                if (Array.isArray(output)) {
+                  return output.filter((entry): entry is string => typeof entry === "string").map((path, index) => <div key={`${name}-${index}`} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name} {index + 1}</span><span className="ml-2 font-mono text-muted-foreground">{path}</span><Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button></div>);
+                }
+                const record = output as { path?: string; sha256?: string; screenshots?: string[] };
+                return [<div key={name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name}</span>{record?.path ? <span className="ml-2 font-mono text-muted-foreground">{record.path}</span> : null}{record?.sha256 ? <span className="ml-2 font-mono text-[11px] text-muted-foreground">{record.sha256.slice(0, 16)}…</span> : null}{record?.path ? <Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(record.path!)}>Reveal</Button> : null}</div>, ...(record?.screenshots ?? []).map((path, index) => <div key={`${name}-shot-${index}`} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name} screenshot {index + 1}</span><span className="ml-2 font-mono text-muted-foreground">{path}</span><Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button></div>)];
+              })}
+            </div>
+            <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => void openRun(selectedRun)}>Refresh evidence</Button>{evidence ? <span className="text-xs text-muted-foreground">Evidence loaded</span> : null}</div>
+            {evidence ? <pre className="max-h-80 overflow-auto rounded border border-border bg-muted p-3 text-[11px]">{display(evidence)}</pre> : null}
+          </section>
+        ) : null}
+    </>
+  );
+
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 px-6 py-8 sm:px-8" data-finance-flows-page>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">Flows</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Draft, run, inspect, and approve repeatable finance processes.</p>
+          {simple ? null : <p className="mt-1 text-sm text-muted-foreground">Draft, run, inspect, and approve repeatable finance processes.</p>}
         </div>
         <div className="flex items-center gap-2">
           <label className="text-xs text-muted-foreground" htmlFor="finance-client">Client</label>
@@ -553,9 +933,13 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             {clients.length === 0 ? <option value="">No client</option> : clients.map((client) => <option key={client.id} value={client.id}>{client.name} · {client.baseCurrency}</option>)}
           </select>
           <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void createClient()}>New client</Button>
-          <span className="text-xs text-muted-foreground">Local actor</span>
-          <span className="rounded border border-border px-2 py-1 text-sm" data-local-actor>{actor}</span>
-          <span className="font-mono text-[11px] text-muted-foreground">{actorRoles.join(", ") || "no roles"}</span>
+          {simple ? null : (
+            <>
+              <span className="text-xs text-muted-foreground">Local actor</span>
+              <span className="rounded border border-border px-2 py-1 text-sm" data-local-actor>{actor}</span>
+              <span className="font-mono text-[11px] text-muted-foreground">{actorRoles.join(", ") || "no roles"}</span>
+            </>
+          )}
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={Boolean(busy)}><RefreshCw className="size-3.5" /> Refresh</Button>
           {onClose ? <Button variant="ghost" size="sm" onClick={onClose}>Back to chat</Button> : null}
         </div>
@@ -566,354 +950,55 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       {error ? <p role="alert" data-flow-error className="sticky top-2 z-20 rounded-md border border-destructive/40 bg-background p-3 text-sm text-destructive shadow-sm">{error}</p> : null}
       {message ? <p role="status" data-flow-message className="sticky top-2 z-20 rounded-md border border-border bg-background p-3 text-sm shadow-sm">{message}</p> : null}
 
+      {simple ? (
+        <>
+          <FlowsAttention
+            pending={pending}
+            approvedToResume={approved}
+            failedRuns={failedRuns}
+            flowName={flowName}
+            canApprove={Boolean(actor.trim()) && (actorRoles.includes("reviewer") || actorRoles.includes("admin"))}
+            busy={busy}
+            onApprove={(approval) => void approve(approval as ApprovalSummary)}
+            onResume={(approval) => void resume(approval as ApprovalSummary)}
+            onOpenRun={(run) => void openRun(run as RunSummary)}
+          />
+          <FlowsList
+            flows={flows}
+            paths={flowPaths}
+            busy={busy}
+            canChoose={Boolean(window.__OPENWORK_ELECTRON__)}
+            onPathChange={setPath}
+            onChoose={(flowId, slot) => void chooseFile(flowId, slot)}
+            onRun={(flow) => void run(flow as FlowSummary)}
+          />
+          <FlowsRecentRuns runs={runs} flowName={flowName} onOpen={(run) => void openRun(run as RunSummary)} />
+          {runDetail}
+        </>
+      ) : null}
+
       <JournalSection roles={actorRoles} />
 
-      <details className="rounded-lg border border-border p-4" data-local-access>
-        <summary className="cursor-pointer text-sm font-medium">Local access and roles</summary>
-        <p className="mt-2 text-xs text-muted-foreground">The local operating-system account is the authenticated actor. Approvals require the reviewer or admin role and are signed with an OS-protected key.</p>
-        <div className="mt-3 flex flex-wrap gap-4">
-          {["admin", "preparer", "reviewer", "auditor"].map((role) => <label key={role} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={actorRoles.includes(role)} disabled={Boolean(busy)} onChange={(event) => setActorRoles((current) => event.target.checked ? [...new Set([...current, role])] : current.filter((entry) => entry !== role))} />{role}</label>)}
-          <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveRoles(actorRoles)}>Save roles</Button>
-        </div>
-      </details>
-
-      {onCaptureSession ? (
-        <section className="rounded-lg border border-border p-4" data-flow-capture>
-          <h2 className="text-sm font-medium">Capture a completed session</h2>
-          <p className="mt-1 text-xs text-muted-foreground">Turn supported completed tool calls from a conversation into a flow draft. Unsupported tools block capture instead of being silently skipped.</p>
-          <div className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_auto]">
-            <select aria-label="Session to capture" className="h-8 rounded border border-border bg-background px-2 text-xs" value={captureSessionId} onChange={(event) => setCaptureSessionId(event.target.value)}>
-              <option value="">Choose session</option>
-              {captureSessions.map((session) => <option key={session.id} value={session.id}>{session.title || session.id}</option>)}
-            </select>
-            <input aria-label="Captured flow name" className="h-8 rounded border border-border bg-background px-2 text-xs" value={captureName} onChange={(event) => setCaptureName(event.target.value)} />
-            <Button size="sm" disabled={!captureSessionId || Boolean(busy)} onClick={() => void captureSession()}>Capture as flow</Button>
+      {simple ? (
+        <details className="group text-sm" data-flows-advanced>
+          <summary className="flex cursor-pointer select-none list-none items-center gap-1 py-2 font-medium [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" />Advanced
+          </summary>
+          <div className="mt-3 space-y-6">
+            <p className="text-xs text-muted-foreground">Signed in as <span data-local-actor>{actor}</span>{actorRoles.length ? ` (${actorRoles.join(", ")})` : ""}</p>
+            {advancedTop}
+            {schedulesAndDecisions}
           </div>
-          <div className="mt-3 grid gap-2 md:grid-cols-2">
-            <label className="space-y-1 text-xs"><span className="text-muted-foreground">Input slots JSON</span><textarea className="min-h-20 w-full rounded border border-border bg-background p-2 font-mono text-[11px]" value={captureInputSlots} onChange={(event) => setCaptureInputSlots(event.target.value)} /></label>
-            <label className="space-y-1 text-xs"><span className="text-muted-foreground">Bindings JSON</span><textarea className="min-h-20 w-full rounded border border-border bg-background p-2 font-mono text-[11px]" value={captureBindings} onChange={(event) => setCaptureBindings(event.target.value)} /></label>
-          </div>
-          {captureReview ? <div className="mt-3 space-y-2" data-capture-review>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>{captureReview.calls?.length ?? 0} captured steps · {captureReview.unsupported?.length ?? 0} unsupported</span>{(captureReview.suggestions?.length ?? 0) > 0 ? <Button size="sm" variant="outline" onClick={() => { setCaptureInputSlots(JSON.stringify(captureReview.suggestions!.map((suggestion) => ({ name: suggestion.slot, label: suggestion.label, required: true })), null, 2)); setCaptureBindings(JSON.stringify(captureReview.suggestions!.map((suggestion) => ({ slot: suggestion.slot, stepId: `step_${suggestion.stepIndex + 1}`, path: suggestion.path })), null, 2)); }}>Use suggested inputs</Button> : null}</div>
-            {(captureReview.suggestions ?? []).map((suggestion) => <div key={suggestion.slot} className="rounded border border-border px-2 py-1 text-[11px]"><span className="font-mono">{suggestion.slot}</span> ← <span className="font-mono">{suggestion.path}</span> · {suggestion.kind} · <span className="text-muted-foreground">{suggestion.sample}</span></div>)}
-            {(captureReview.calls ?? []).map((call, index) => <div key={`${call.tool}-${index}`} className="rounded border border-border px-2 py-1 font-mono text-[11px]"><span className="font-semibold">{index + 1}. {call.operation ?? call.tool}</span><pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{JSON.stringify(call.input, null, 2)}</pre></div>)}
-            {(captureReview.unsupported ?? []).map((call) => <div key={call.tool} className="text-xs text-destructive">{call.tool}: {call.reason}</div>)}
-          </div> : null}
-        </section>
-      ) : null}
-
-      <section className="rounded-lg border border-border p-4" data-flow-local-author>
-        <h2 className="text-sm font-medium">Draft with a local model</h2>
-        <p className="mt-1 text-xs text-muted-foreground">Use an OpenAI-compatible local endpoint without sending finance data to a cloud model. The draft is validated before it appears above.</p>
-        <textarea className="mt-3 min-h-20 w-full rounded border border-border bg-background px-2 py-1 text-sm" value={localPrompt} onChange={(event) => setLocalPrompt(event.target.value)} placeholder="Read the orders file, map the columns, deduplicate order IDs, and write a revenue workbook" />
-        <div className="mt-2 grid gap-2 md:grid-cols-2">
-          <input aria-label="Local model URL" className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={localBaseUrl} onChange={(event) => setLocalBaseUrl(event.target.value)} />
-          <input aria-label="Local model name" className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={localModel} onChange={(event) => setLocalModel(event.target.value)} />
-        </div>
-        <Button className="mt-2" size="sm" disabled={!localPrompt.trim() || Boolean(busy)} onClick={() => void draftLocally()}>Draft locally</Button>
-      </section>
-
-      {onAuthor ? (
-        <section className="rounded-lg border border-border p-4" data-flow-author>
-          <h2 className="text-sm font-medium">Draft with the agent</h2>
-          <p className="mt-1 text-xs text-muted-foreground">Describe the process in plain English. The agent will ask for files and draft the flow in chat.</p>
-          <div className="mt-3 flex gap-2">
-            <input className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-sm" value={authorPrompt} onChange={(event) => setAuthorPrompt(event.target.value)} placeholder="Reconcile the bank account, classify exceptions, and prepare the journal for review" />
-            <Button size="sm" disabled={!authorPrompt.trim()} onClick={() => onAuthor(authorPrompt.trim())}>Open chat</Button>
-          </div>
-        </section>
-      ) : null}
-
-      <details className="rounded-lg border border-border p-4" data-browser-demonstration>
-        <summary className="cursor-pointer text-sm font-medium">Record or convert a browser task</summary>
-        <p className="mt-2 text-xs text-muted-foreground">Choose a browser tab, perform the task once, select the values to extract, then create a replayable flow. Entered values and navigation addresses are never stored in the demonstration.</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "tabs" })}>Find browser tabs</Button>
-          {browserTabs.map((tab) => <Button key={tab.id} size="sm" variant="outline" disabled={Boolean(browserBusy) || Boolean(browserDemo)} onClick={() => void browserStep({ action: "start", tabId: tab.id })}>Start in {tab.origin}</Button>)}
-        </div>
-        {browserDemo ? (
-          <div className="mt-4 space-y-3" data-browser-demo-phase={browserDemo.phase}>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded bg-muted px-2 py-1 font-mono">{browserDemo.phase}</span>
-              <span className="font-mono text-muted-foreground">{browserDemo.id}</span>
-              {browserDemo.phase === "recording" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "pause" })}>Pause</Button> : null}
-              {browserDemo.phase === "paused" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "resume" })}>Resume</Button> : null}
-              {browserDemo.phase === "recording" ? <Button size="sm" variant="outline" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "pick" })}>Select information</Button> : null}
-              {browserDemo.phase !== "draft" ? <Button size="sm" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "finish" })}>Finish recording</Button> : null}
-              <Button size="sm" variant="ghost" disabled={Boolean(browserBusy)} onClick={() => void browserStep({ action: "discard" })}>Discard</Button>
-            </div>
-            {browserDemo.notice ? <p className="text-xs text-warning">{browserDemo.notice}</p> : null}
-            <ol className="space-y-2">
-              {browserDemo.steps.map((step) => (
-                <li key={step.id} className="rounded border border-border px-3 py-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span><span className="font-mono text-muted-foreground">{step.id}</span> <span className="font-medium">{step.kind}</span> {step.target?.role ? <span className="ml-1 font-mono text-muted-foreground">{step.target.role}</span> : null} {step.target?.name ? <span className="ml-1">{step.target.name}</span> : null}</span>
-                    {browserDemo.phase === "draft" && (step.kind === "fill" || step.kind === "select") ? <input aria-label={`Parameter for step ${step.id}`} className="h-7 w-40 rounded border border-border bg-background px-2 font-mono text-[11px]" defaultValue={step.parameter ?? ""} placeholder="parameter" onBlur={(event) => { if (event.target.value.trim()) void editBrowserStep(step, { parameter: event.target.value.trim() }); }} /> : null}
-                    {browserDemo.phase === "draft" && step.kind === "extract" ? <input aria-label={`Field for step ${step.id}`} className="h-7 w-40 rounded border border-border bg-background px-2 font-mono text-[11px]" defaultValue={step.field ?? ""} placeholder="field" onBlur={(event) => { if (event.target.value.trim()) void editBrowserStep(step, { field: event.target.value.trim() }); }} /> : null}
-                  </div>
-                  {browserDemo.phase === "draft" ? <input aria-label={`Explanation for step ${step.id}`} className="mt-1 h-7 w-full rounded border border-border bg-background px-2 text-[11px]" defaultValue={step.explanation} placeholder="Explain what this step does" onBlur={(event) => void editBrowserStep(step, { explanation: event.target.value })} /> : null}
-                  {step.explanation && browserDemo.phase !== "draft" ? <div className="mt-1 text-muted-foreground">{step.explanation}</div> : null}
-                </li>
-              ))}
-            </ol>
-            {browserDemo.phase === "draft" ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <input aria-label="Browser flow name" className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-sm" value={browserName} onChange={(event) => setBrowserName(event.target.value)} />
-                <Button size="sm" disabled={!browserName.trim() || Boolean(browserBusy)} onClick={() => void createBrowserFlow()}>Create flow draft</Button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </details>
-
-      <details className="rounded-lg border border-border p-4" data-flow-draft>
-        <summary className="cursor-pointer text-sm font-medium">Draft, review, or freeze a flow</summary>
-        <p className="mt-2 text-xs text-muted-foreground">Paste the flow JSON the agent drafted in chat. Validate the steps, checks, and approval gates before freezing.</p>
-        <textarea className="mt-3 min-h-40 w-full rounded-md border border-border bg-background p-3 font-mono text-xs" value={draftText} onChange={(event) => setDraftText(event.target.value)} placeholder='{"schemaVersion":1,"id":"...","name":"...","version":1,"createdAt":"...","inputSlots":[],"steps":[]}' />
-        <div className="mt-3 flex items-center gap-2">
-          <Button size="sm" variant="outline" disabled={!draftText.trim() || Boolean(busy)} onClick={() => void draft()}>Validate draft</Button>
-          <Button size="sm" disabled={!draftText.trim() || Boolean(busy)} onClick={() => void freeze()}>Freeze</Button>
-          {draftResult ? <span className="font-mono text-[11px] text-muted-foreground">{draftResult}</span> : null}
-        </div>
-        {draftFlow ? (
-          <div className="mt-4 space-y-3" data-flow-draft-preview>
-            <div className="text-xs text-muted-foreground">{draftFlow.name} · v{draftFlow.version} · {draftFlow.inputSlots?.length ?? 0} inputs · {draftFlow.steps?.length ?? 0} steps</div>
-            <div className="grid gap-2 md:grid-cols-2">
-              {(draftFlow.inputSlots ?? []).map((slot) => <div key={slot.name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{slot.label}</span><span className="ml-2 font-mono text-muted-foreground">{slot.name}</span></div>)}
-            </div>
-            <ol className="space-y-2">
-              {(draftFlow.steps ?? []).map((step) => (
-                <li key={step.id} className="rounded border border-border px-3 py-2">
-                  <div className="flex items-center justify-between gap-3 text-sm"><span>{step.description ?? step.op}</span><span className="font-mono text-[11px] text-muted-foreground">{step.id}</span></div>
-                  <div className="mt-1 font-mono text-[11px] text-muted-foreground">{step.op}{step.needs?.length ? ` · after ${step.needs.join(", ")}` : ""}{step.approval ? ` · approval: ${step.approval.summary}` : ""}</div>
-                  <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">Parameters</summary><pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 text-[11px]">{JSON.stringify(step.input, null, 2)}</pre></details>
-                  {step.op === "table.map" && step.input.mapping && typeof step.input.mapping === "object" ? (
-                    <details className="mt-1" open><summary className="cursor-pointer text-[11px] text-muted-foreground">Column mapping</summary>
-                      <div className="mt-1 space-y-1">
-                        {Object.entries(step.input.mapping as Record<string, unknown>).map(([source, semantic]) => (
-                          <div key={source} className="flex items-center gap-2 text-[11px]">
-                            <span className="w-1/2 truncate font-mono">{source}</span>
-                            <input className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-2" value={String(semantic)} onChange={(event) => editDraft((current) => setMapping(current as never, step.id, source, event.target.value) as FlowSummary)} />
-                            <button type="button" className="text-muted-foreground hover:text-destructive" onClick={() => editDraft((current) => removeMapping(current as never, step.id, source) as FlowSummary)}>Remove</button>
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  ) : null}
-                  {typeof step.input.sql === "string" ? <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">SQL</summary><pre className="mt-1 overflow-auto rounded bg-muted p-2 text-[11px]">{step.input.sql}</pre></details> : null}
-                </li>
-              ))}
-            </ol>
-          </div>
-        ) : null}
-      </details>
-
-      <details className="rounded-lg border border-border p-4" data-finance-connectors>
-        <summary className="cursor-pointer text-sm font-medium">Connectors and credentials</summary>
-        <p className="mt-2 text-xs text-muted-foreground">Credentials are encrypted with operating-system secure storage. Secret values are never returned to this page or sent to the model.</p>
-        <div className="mt-3 space-y-3">
-          {connectorDefinitions.map((definition) => {
-            const status = connectors.find((entry) => entry.id === definition.id);
-            const draft = connectorDrafts[definition.id] ?? {};
-            return (
-              <details key={definition.id} className="rounded border border-border p-3" data-connector={definition.id}>
-                <summary className="cursor-pointer text-sm"><span className="font-medium">{definition.label}</span><span className="ml-2 text-xs text-muted-foreground">{status?.configured ? "configured" : "not configured"}</span></summary>
-                <p className="mt-1 text-xs text-muted-foreground">{definition.description}</p>
-                <div className="mt-2 grid gap-2 md:grid-cols-2">
-                  {definition.fields.map((field) => {
-                    const saved = status?.values[field.key];
-                    const secretSaved = status?.secrets[field.key];
-                    if (field.kind === "boolean") return <label key={field.key} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(draft[field.key] ?? saved)} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.checked } }))} />{field.label}</label>;
-                    if (field.kind === "select") return <label key={field.key} className="space-y-1 text-xs"><span className="text-muted-foreground">{field.label}</span><select className="h-8 w-full rounded border border-border bg-background px-2 text-xs" value={String(draft[field.key] ?? saved ?? field.options?.[0] ?? "")} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.value } }))}>{field.options?.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>;
-                    return <label key={field.key} className="space-y-1 text-xs"><span className="text-muted-foreground">{field.label}</span><input className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]" type={field.kind === "secret" ? "password" : "text"} value={String(draft[field.key] ?? (field.kind === "secret" ? "" : saved ?? ""))} placeholder={field.kind === "secret" && secretSaved ? "Saved; enter to replace" : field.placeholder ?? ""} onChange={(event) => setConnectorDrafts((current) => ({ ...current, [definition.id]: { ...(current[definition.id] ?? {}), [field.key]: event.target.value } }))} /></label>;
-                  })}
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveConnector(definition.id)}>Save</Button>
-                  {["quickbooks", "gusto", "google", "microsoft"].includes(definition.id) ? <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void authorizeConnector(definition.id)}>Connect with browser</Button> : null}
-                  {status?.configured ? <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void checkConnector(definition.id)}>Check</Button> : null}
-                  {status?.configured ? <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => void deleteConnector(definition.id)}>Remove</Button> : null}
-                  {connectorHealth[definition.id] ? <span className={connectorHealth[definition.id]!.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>{connectorHealth[definition.id]!.ok ? `Reachable · ${connectorHealth[definition.id]!.latencyMs} ms` : connectorHealth[definition.id]!.error ?? connectorHealth[definition.id]!.code}</span> : null}
-                </div>
-              </details>
-            );
-          })}
-        </div>
-      </details>
-
-      <section className="space-y-3" data-flow-snapshots>
-        <h2 className="text-sm font-medium">Snapshots</h2>
-        {snapshots.length === 0 ? <p className="text-sm text-muted-foreground">No immutable snapshots yet. Snapshot a source file before querying it.</p> : snapshots.map((snapshot) => (
-          <div key={snapshot.snapshotId} className="rounded-lg border border-border p-3" data-snapshot={snapshot.snapshotId}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div><div className="font-mono text-xs">{snapshot.snapshotId}</div><div className="text-xs text-muted-foreground">{snapshot.entity ?? "No entity"}{snapshot.period ? ` · ${snapshot.period}` : ""} · {snapshot.files} source files · {snapshot.parquetTables} Parquet tables</div></div>
-              <Button size="sm" variant="outline" disabled={snapshotBusy === snapshot.snapshotId} onClick={() => void inspectSnapshot(snapshot.snapshotId)}>Inspect</Button>
-            </div>
-            {selectedSnapshot?.snapshotId === snapshot.snapshotId ? <div className="mt-2 space-y-2 rounded border border-border bg-muted/40 p-2 text-[11px]" data-snapshot-detail>
-              <div className="space-y-1">{(selectedSnapshot.manifest.files ?? []).map((file) => <div key={file.name} className="flex flex-wrap justify-between gap-2 font-mono"><span>{file.name}</span><span className="text-muted-foreground">{file.bytes} bytes · {file.sourceHash.slice(0, 16)}…</span></div>)}</div>
-              {selectedSnapshot.parquet.length === 0 ? <p className="text-muted-foreground">No Parquet tables yet.</p> : <div className="flex flex-wrap gap-2">{selectedSnapshot.parquet.map((table) => <span key={table.table} className="rounded bg-background px-2 py-1 font-mono">{table.table} · {table.file} · {table.bytes} bytes</span>)}</div>}
-            </div> : null}
-          </div>
-        ))}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium">Waiting for approval</h2>
-        {pending.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is waiting.</p> : pending.map((approval) => (
-          <div key={approval.id} className="rounded-lg border border-border p-4" data-flow-approval={approval.id}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="text-sm font-medium">{approval.summary}</div>
-                <div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.action} · {approval.stepId} · {approval.runId}</div>
-                <div className="mt-1 font-mono text-[11px] text-muted-foreground">payload {approval.payloadHash.slice(0, 16)}…</div>
-              </div>
-              <Button size="sm" disabled={!actor.trim() || (!actorRoles.includes("reviewer") && !actorRoles.includes("admin")) || busy === approval.id} onClick={() => void approve(approval)}><Check className="size-3.5" /> Approve</Button>
-            </div>
-          </div>
-        ))}
-      </section>
-
-      <section className="space-y-3" data-flow-exceptions>
-        <h2 className="text-sm font-medium">Exceptions</h2>
-        {failedRuns.length === 0 ? <p className="text-sm text-muted-foreground">No failed runs.</p> : failedRuns.map((run) => (
-          <button key={run.runId} type="button" className="flex w-full items-start justify-between gap-3 rounded-lg border border-destructive/40 px-4 py-3 text-left" onClick={() => void openRun(run)}>
-            <span><span className="block font-mono text-xs">{run.runId}</span><span className="text-xs text-destructive">{run.error ?? "Flow run failed."}</span></span>
-            <ChevronRight className="size-3.5 text-muted-foreground" />
-          </button>
-        ))}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium">Approved, ready to resume</h2>
-        {approved.length === 0 ? <p className="text-sm text-muted-foreground">No approved runs are waiting to resume.</p> : approved.map((approval) => (
-          <div key={approval.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4">
-            <div><div className="text-sm font-medium">{approval.summary}</div><div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.runId} · approved by {approval.approvedBy}</div></div>
-            <Button size="sm" disabled={busy === approval.id} onClick={() => void resume(approval)}><RotateCcw className="size-3.5" /> Resume</Button>
-          </div>
-        ))}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium">Frozen flows</h2>
-        {flows.length === 0 ? <p className="text-sm text-muted-foreground">No frozen flows yet. Draft one above or ask the agent to freeze one.</p> : flows.map((flow) => {
-          const paths = flowPaths[flow.id] ?? {};
-          const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !paths[slot.name]?.trim());
-          return (
-            <div key={`${flow.id}@${flow.version}`} className="rounded-lg border border-border p-4" data-flow-id={flow.id}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><div className="text-sm font-medium">{flow.name}</div><div className="font-mono text-[11px] text-muted-foreground">{flow.id} · v{flow.version} · {flow.pack ?? "no pack"} · {flow.frozenHash?.slice(0, 16)}…</div></div>
-                <Button size="sm" variant="outline" disabled={Boolean(busy) || missing.length > 0} onClick={() => void run(flow)}>Run</Button>
-              </div>
-              {(flow.inputSlots ?? []).length > 0 ? (
-                <div className="mt-3 grid gap-2 md:grid-cols-2">
-                  {(flow.inputSlots ?? []).map((slot) => (
-                    <label key={slot.name} className="space-y-1 text-xs">
-                      <span className="text-muted-foreground">{slot.label}{slot.required === false ? " (optional)" : ""}</span>
-                      <input className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]" value={paths[slot.name] ?? ""} onChange={(event) => setPath(flow.id, slot.name, event.target.value)} placeholder="/path/to/input" />
-                      <input type="file" className="w-full text-[11px]" onChange={(event) => pickFile(flow.id, slot.name, event.target.files?.[0] ?? null)} />
-                    </label>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
-      </section>
-
-      <section className="space-y-3" data-flow-schedules>
-        <h2 className="text-sm font-medium">Schedules</h2>
-        <div className="grid gap-2 rounded-lg border border-border p-3 md:grid-cols-4">
-          <select className="h-8 rounded border border-border bg-background px-2 text-xs" value={scheduleFlow} onChange={(event) => setScheduleFlow(event.target.value)}>
-            <option value="">Choose flow</option>
-            {flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
-          </select>
-          <input className="h-8 rounded border border-border bg-background px-2 text-xs" type="number" min={1} value={scheduleMinutes} onChange={(event) => setScheduleMinutes(Number(event.target.value))} />
-          <input className="h-8 rounded border border-border bg-background px-2 font-mono text-[11px]" value={scheduleInputs} onChange={(event) => setScheduleInputs(event.target.value)} />
-          <Button size="sm" disabled={!scheduleFlow || Boolean(busy)} onClick={() => void saveSchedule()}>Schedule</Button>
-        </div>
-        {schedules.length === 0 ? <p className="text-sm text-muted-foreground">No schedules.</p> : schedules.map((schedule) => (
-          <div key={schedule.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
-            <span><span className="font-medium">{schedule.flowId}</span><span className="ml-2 font-mono text-muted-foreground">every {schedule.intervalMinutes}m · {schedule.enabled ? "enabled" : "disabled"}{schedule.lastStatus ? ` · ${schedule.lastStatus}` : ""}</span></span>
-            <span className="flex items-center gap-2">{schedule.lastError ? <span className="text-destructive">{schedule.lastError}</span> : null}<Button size="sm" variant="ghost" onClick={() => void desktopBridge.financeScheduleRunDue()}>Run due</Button><Button size="sm" variant="ghost" onClick={() => void desktopBridge.financeScheduleDelete(schedule.id).then(load)}>Delete</Button></span>
-          </div>
-        ))}
-      </section>
-
-      <section className="space-y-3" data-flow-decisions>
-        <h2 className="text-sm font-medium">Decision tables</h2>
-        {decisions.length === 0 ? <p className="text-sm text-muted-foreground">No stored decisions yet.</p> : decisions.map((table) => (
-          <details key={table.id} className="rounded-lg border border-border p-3">
-            <summary className="cursor-pointer text-sm"><span className="font-medium">{table.name}</span><span className="ml-2 font-mono text-[11px] text-muted-foreground">{table.id} · v{table.version} · {table.decisions.length} decisions</span></summary>
-            <div className="mt-2 space-y-1">
-              {table.decisions.map((decision, index) => (
-                <div key={index} className="rounded bg-muted px-2 py-1 font-mono text-[11px]">{JSON.stringify(decision)}</div>
-              ))}
-              <Button size="sm" variant="outline" disabled={!actor.trim() || busy === table.id} onClick={() => void recordDecision(table.id)}>Record decision</Button>
-            </div>
-          </details>
-        ))}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium">Recent runs</h2>
-        {runs.length === 0 ? <p className="text-sm text-muted-foreground">No runs yet.</p> : runs.map((run) => (
-          <button key={run.runId} type="button" className="flex w-full items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left hover:bg-muted/40" onClick={() => void openRun(run)} data-flow-run={run.runId}>
-            <span><span className="block font-mono text-xs">{run.runId}</span><span className="text-xs text-muted-foreground">{run.flowId} · v{run.flowVersion} · {new Date(run.finishedAt).toLocaleString()}</span></span>
-            <span className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">{run.runHash.slice(0, 16)}… <ChevronRight className="size-3.5" /></span>
-          </button>
-        ))}
-      </section>
-
-      {selectedRun ? (
-        <section className="space-y-3" data-flow-run-detail={selectedRun.runId}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-medium">Run {selectedRun.runId}</h2><Button size="sm" variant="ghost" onClick={() => { setSelectedRun(null); setEvidence(null); }}>Close</Button></div>
-          <div className="font-mono text-[11px] text-muted-foreground">{selectedRun.flowId} v{selectedRun.flowVersion} · {selectedRun.runHash}{selectedRun.status ? ` · ${selectedRun.status}` : ""}</div>
-          {selectedRun.error ? <p className="text-sm text-destructive">{selectedRun.error}</p> : null}
-          {(() => {
-            const previous = runs.find((run) => run.flowId === selectedRun.flowId && run.runId !== selectedRun.runId);
-            if (!previous) return null;
-            const previousSteps = new Map((previous.steps ?? []).map((step) => [step.stepId, step]));
-            return <div className="space-y-2" data-flow-replay-diff><h3 className="text-xs font-medium text-muted-foreground">Compared with {previous.runId}</h3>{(selectedRun.steps ?? []).map((step) => { const prior = previousSteps.get(step.stepId); const changed = prior?.outputHash !== step.outputHash; return <div key={step.stepId} className="flex justify-between rounded border border-border px-3 py-2 text-xs"><span>{step.stepId}</span><span className={changed ? "text-warning" : "text-muted-foreground"}>{changed ? "changed" : "same"}{prior?.mode === "cached" || step.mode === "cached" ? " · cached" : ""}</span></div>; })}</div>;
-          })()}
-          <div className="space-y-2">
-            {(selectedRun.steps ?? []).map((step) => (
-              <div key={step.stepId} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
-                <span className="font-medium">{step.stepId} <span className="font-mono text-muted-foreground">{step.op}</span></span>
-                <span className="font-mono text-[11px] text-muted-foreground">{step.mode} · {step.outputHash.slice(0, 16)}…</span>
-              </div>
-            ))}
-          </div>
-          {(() => {
-            const dataEvidence = (evidence as { run?: { dataEvidence?: Array<{
-              stepId: string; snapshotId: string; queryHash: string;
-              parquetFiles: Array<{ table: string; file: string; rows: number; sha256: string }>;
-              rowLineage: { method: string; granularity: string; sourceRowCount: number; sourceTables: Array<{ table: string; parquetFile: string; rows: number }>; truncated: boolean };
-              columnLineage: Array<{ result: string; sources: Array<{ table: string; column: string }> }>;
-            }> } } | null)?.run?.dataEvidence;
-            if (!Array.isArray(dataEvidence) || dataEvidence.length === 0) return null;
-            return <div className="space-y-2" data-flow-data-lineage><h3 className="text-xs font-medium text-muted-foreground">Data lineage</h3>{dataEvidence.map((entry) => (
-              <div key={entry.stepId} className="space-y-2 rounded border border-border px-3 py-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{entry.stepId}</span><span className="font-mono text-[11px] text-muted-foreground">snapshot {entry.snapshotId} · {entry.rowLineage.method} · {entry.rowLineage.granularity} lineage</span></div>
-                <div className="flex flex-wrap gap-2">{entry.parquetFiles.map((file) => <span key={file.table} className="rounded bg-muted px-2 py-1 font-mono text-[11px]">{file.table} · {file.rows} rows · {file.sha256.slice(0, 12)}…</span>)}</div>
-                <div className="font-mono text-[11px] text-muted-foreground">query {entry.queryHash.slice(0, 16)}… · source rows {entry.rowLineage.sourceRowCount}{entry.rowLineage.truncated ? " (truncated)" : ""}</div>
-                <div className="space-y-1">{entry.columnLineage.map((column) => <div key={column.result} className="font-mono text-[11px]"><span className="font-medium">{column.result}</span>{column.sources.length ? <span className="text-muted-foreground"> ← {column.sources.map((source) => `${source.table}.${source.column}`).join(", ")}</span> : <span className="text-warning"> ← no source column resolved</span>}</div>)}</div>
-              </div>
-            ))}</div>;
-          })()}
-          <div className="space-y-2" data-flow-artifacts>
-            <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
-            {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : Object.entries(selectedRun.outputs ?? {}).flatMap(([name, output]) => {
-              if (Array.isArray(output)) {
-                return output.filter((entry): entry is string => typeof entry === "string").map((path, index) => <div key={`${name}-${index}`} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name} {index + 1}</span><span className="ml-2 font-mono text-muted-foreground">{path}</span><Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button></div>);
-              }
-              const record = output as { path?: string; sha256?: string; screenshots?: string[] };
-              return [<div key={name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name}</span>{record?.path ? <span className="ml-2 font-mono text-muted-foreground">{record.path}</span> : null}{record?.sha256 ? <span className="ml-2 font-mono text-[11px] text-muted-foreground">{record.sha256.slice(0, 16)}…</span> : null}{record?.path ? <Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(record.path!)}>Reveal</Button> : null}</div>, ...(record?.screenshots ?? []).map((path, index) => <div key={`${name}-shot-${index}`} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name} screenshot {index + 1}</span><span className="ml-2 font-mono text-muted-foreground">{path}</span><Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button></div>)];
-            })}
-          </div>
-          <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => void openRun(selectedRun)}>Refresh evidence</Button>{evidence ? <span className="text-xs text-muted-foreground">Evidence loaded</span> : null}</div>
-          {evidence ? <pre className="max-h-80 overflow-auto rounded border border-border bg-muted p-3 text-[11px]">{display(evidence)}</pre> : null}
-        </section>
-      ) : null}
+        </details>
+      ) : (
+        <>
+          {advancedTop}
+          {approvalQueues}
+          {schedulesAndDecisions}
+          {legacyRuns}
+          {runDetail}
+        </>
+      )}
 
       <PromptDialog
         open={dialog?.kind === "client"}
