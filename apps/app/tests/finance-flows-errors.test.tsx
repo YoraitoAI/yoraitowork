@@ -74,7 +74,7 @@ describe("flows page: a failed action says so in plain words, where it can be se
     try {
       const text = (await clickDraft(container))?.textContent ?? "";
       expect(text).toContain("Could not reach the local model at http://127.0.0.1:11434");
-      expect(text).toContain("Settings → Ollama");
+      expect(text).toContain("under Ollama in Settings");
     } finally { await done(); }
   });
 
