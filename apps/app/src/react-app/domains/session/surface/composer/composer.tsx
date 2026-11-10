@@ -9,6 +9,10 @@ import { toast } from "@/components/ui/sonner";
 import type { CloudImportedPlugin, CloudImportedPluginFile } from "@/app/cloud/import-state";
 import type { ComposerAttachment, McpServerEntry, McpStatus, McpStatusMap, ModelOption, ModelRef, SkillCard, SlashCommandOption } from "@/app/types";
 import { t } from "@/i18n";
+import { pickFile } from "@/app/lib/desktop";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
+import { useLocal } from "@/react-app/kernel/local-provider";
+import { addFilesWithNativePicker, nativeFilePickerEnabled } from "./composer-native-file-picker";
 import { useComposerStateStore } from "../composer-state-store";
 import {
   composerConfigureSectionForMenu,
@@ -967,7 +971,22 @@ export const ReactSessionComposer = memo(function ReactSessionComposer(props: Co
   };
 
 
+  const { prefs } = useLocal();
+  const useNativeFilePicker = nativeFilePickerEnabled(prefs.featureFlags?.composerNativeFilePicker, isYoraitoDistribution());
+
   const openFilePicker = () => {
+    // Files picked in the system dialog arrive as paths, so they do not need the model to accept attachments.
+    void addFilesWithNativePicker({
+      enabled: useNativeFilePicker,
+      title: t("composer.add_files_title"),
+      pick: pickFile,
+      insert: applyFileSelection,
+    }).then((result) => {
+      if (!result.used) openBrowserFilePicker();
+    });
+  };
+
+  const openBrowserFilePicker = () => {
     if (!props.attachmentsEnabled) {
       toast.warning(props.attachmentsDisabledReason ?? t("composer.attachments_unavailable"));
       return;

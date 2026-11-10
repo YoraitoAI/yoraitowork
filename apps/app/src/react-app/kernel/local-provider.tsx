@@ -50,6 +50,8 @@ export type LocalPreferences = {
   releaseChannel: ReleaseChannel;
   featureFlags: {
     workspaceRunMode: boolean;
+    /** Add files from the composer with the system file dialog and send paths. Unset: on in the YoraitoWork build only. */
+    composerNativeFilePicker?: boolean;
   };
   /**
    * Set to true after the user completes the welcome/onboarding flow
