@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 
-import { isYoraitoDistribution } from "@/app/lib/distribution";
+import { isYoraitoDistribution, localFlag } from "@/app/lib/distribution";
 import { nativeFilePickerEnabled } from "../../session/surface/composer/composer-native-file-picker";
 import { useLocal } from "../../../kernel/local-provider";
 
@@ -29,7 +29,20 @@ export function useFeatureFlagsPreferences() {
     }));
   }, [setPrefs]);
 
+  const financeFlowsSimpleEnabled = localFlag(prefs.featureFlags?.financeFlowsSimple);
+  const toggleFinanceFlowsSimple = useCallback(() => {
+    setPrefs((previous) => ({
+      ...previous,
+      featureFlags: {
+        ...previous.featureFlags,
+        financeFlowsSimple: !localFlag(previous.featureFlags?.financeFlowsSimple),
+      },
+    }));
+  }, [setPrefs]);
+
   return {
+    financeFlowsSimpleEnabled,
+    toggleFinanceFlowsSimple,
     composerNativeFilePickerEnabled,
     toggleComposerNativeFilePicker,
     workspaceRunModeEnabled,
