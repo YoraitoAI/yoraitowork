@@ -7,6 +7,7 @@ import { desktopBridge } from "@/app/lib/desktop";
 import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/authoring";
 import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
+import { plainErrorMessage } from "@/finance/journal/form-model";
 import { JournalSection } from "./journal-section";
 
 type FlowStep = {
@@ -125,8 +126,26 @@ type ApprovalSummary = {
   approvedBy?: string;
 };
 
+/** What a person reads: Electron's "Error invoking remote method ..." wrapper is removed. */
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return plainErrorMessage(error);
+}
+
+/**
+ * Why a draft from a local model could not be used, in words a person can act on. A small model often writes a flow that
+ * does not hold together; the engine's own list of what is wrong is kept after the plain sentence.
+ */
+function localDraftProblem(error: unknown, baseUrl: string): string {
+  const reason = plainErrorMessage(error);
+  const validation = /failed validation:\s*(.*)$/s.exec(reason)?.[1];
+  if (validation) {
+    const details = validation.length > 320 ? `${validation.slice(0, 320).trimEnd()}…` : validation;
+    return `The local model's draft could not be used, so it was discarded. Small local models often make mistakes on this. Try describing the steps more simply, use a larger model, or paste a flow into "Draft, review, or freeze a flow" below. What was wrong: ${details}`;
+  }
+  if (/ECONNREFUSED|fetch failed|did not respond|timeout|timed out|could not reach/i.test(reason)) {
+    return `Could not reach the local model at ${baseUrl}. Check that Ollama is running (Settings → Ollama), then try again. (${reason})`;
+  }
+  return `The local model could not draft a flow. ${reason}`;
 }
 
 function display(value: unknown): string {
@@ -282,13 +301,14 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
 
   const draftLocally = async () => {
     setBusy("local-draft"); setError(""); setDraftResult("");
+    setMessage("Asking the local model to draft the flow. This can take a minute or two.");
     try {
       const result = await desktopBridge.financeFlowLocalDraft({ description: localPrompt.trim(), baseUrl: localBaseUrl.trim(), model: localModel.trim(), timeoutMs: 180_000 }) as { flow?: FlowSummary };
       if (!result.flow) throw new Error("The local model returned no flow.");
       setDraftText(JSON.stringify(result.flow, null, 2));
       setDraftResult(`Local draft · ${result.flow.steps?.length ?? 0} steps`);
       setMessage("Local model draft created. Review it before freezing.");
-    } catch (nextError) { setError(errorText(nextError)); }
+    } catch (nextError) { setMessage(""); setError(localDraftProblem(nextError, localBaseUrl.trim())); }
     finally { setBusy(""); }
   };
 
@@ -517,8 +537,9 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       </header>
 
       {!window.__OPENWORK_ELECTRON__ ? <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow authoring and approvals require the desktop app.</p> : null}
-      {error ? <p className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</p> : null}
-      {message ? <p className="rounded-md border border-border p-3 text-sm">{message}</p> : null}
+      {/* Sticky: this page is long, and a result that appears above the fold looks like nothing happened. */}
+      {error ? <p role="alert" data-flow-error className="sticky top-2 z-20 rounded-md border border-destructive/40 bg-background p-3 text-sm text-destructive shadow-sm">{error}</p> : null}
+      {message ? <p role="status" data-flow-message className="sticky top-2 z-20 rounded-md border border-border bg-background p-3 text-sm shadow-sm">{message}</p> : null}
 
       <JournalSection roles={actorRoles} />
 
