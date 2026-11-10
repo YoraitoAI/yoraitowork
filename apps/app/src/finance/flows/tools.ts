@@ -61,7 +61,7 @@ export function createFlowTools(
   const freeze = defineFinanceTool({
     name: "finance.flow.freeze",
     title: "Freeze a finance flow",
-    description: "Validate and persist a versioned flow. Freezing pins the exact steps, parameters, SQL references, and checks.",
+    description: "Validate and persist a versioned flow. Freezing pins the exact steps, parameters, SQL references, and checks. Check the flow with finance.flow.draft first; the same rules apply, and a flow that breaks one is refused with the reason.",
     category: "workflow",
     sideEffect: "artifact",
     exposure: "flow",
@@ -84,7 +84,7 @@ export function createFlowTools(
   const draft = defineFinanceTool({
     name: "finance.flow.draft",
     title: "Draft a finance flow",
-    description: "Validate a proposed flow without saving or running it. Returns field errors and the would-be frozen hash for review.",
+    description: "Validate a proposed flow without saving or running it. Returns field errors and the would-be frozen hash for review. Use this to check a flow; do not run a flow to test it. A flow repeats every period, so: give tables neutral names (bank_statement, not bank_2026_09); take files, report paths and periods from inputs ({{inputs.name}}); pass the loading step's snapshot on with {{steps.<stepId>.snapshotId}} and never write a snapshot id; read a value from an earlier step with {{steps.<stepId>.field}} or {{steps.<stepId>.rows.0.column}}; name the heading row instead of \"auto\"; add a data.contract step for each loaded table; put an approval on every write step; and make the flow output exactly steps.<stepId>.",
     category: "workflow",
     sideEffect: "read",
     exposure: "flow",
