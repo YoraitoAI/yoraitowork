@@ -136,6 +136,7 @@ export default {
   "composer.plus_search_placeholder": "Search files, skills, connectors",
   "composer.plus_search_in": "Search {section}",
   "composer.plus_attach": "Attach a file",
+  "composer.add_files_title": "Add files",
   "composer.plus_recent": "Recent",
   "composer.plus_browse": "Browse",
   "composer.plus_skills": "Skills",
