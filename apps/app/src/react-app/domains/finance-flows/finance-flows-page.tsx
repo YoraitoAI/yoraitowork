@@ -532,7 +532,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
 
   const approve = async (approval: ApprovalSummary) => {
     setBusy(approval.id); setMessage(""); setError("");
-    try { await desktopBridge.financeFlowApprove(approval.id, actor); setMessage(`Approved ${approval.id}`); await load(); }
+    try { await desktopBridge.financeFlowApprove(approval.id, actor); setMessage(`Approved: ${approval.summary}.`); await load(); }
     catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
   };
@@ -541,7 +541,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     setBusy(approval.id); setMessage(""); setError("");
     try {
       const result = await desktopBridge.financeFlowResume(approval.runId, approval.id) as { status?: string; paused?: { message?: string } };
-      setMessage(result.status === "ok" ? `Run ${approval.runId} completed.` : result.paused?.message ?? `Run ${approval.runId} is ${result.status ?? "unknown"}.`);
+      setMessage(result.status === "ok" ? `${approval.summary} finished.` : result.paused?.message ?? `${approval.summary} is ${result.status ?? "unknown"}.`);
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
