@@ -115,6 +115,19 @@ function usesGuessedHeader(value: unknown): boolean {
   return Object.entries(value).some(([key, entry]) => (key === "headerRow" && entry === "auto") || usesGuessedHeader(entry));
 }
 
+/** Every [key, string value] pair anywhere inside a step input, so a rule can look at one field wherever it is nested. */
+function stringFields(value: unknown, out: Array<[string, string]> = [], key = ""): Array<[string, string]> {
+  if (typeof value === "string") out.push([key, value]);
+  else if (Array.isArray(value)) for (const entry of value) stringFields(entry, out, key);
+  else if (value !== null && typeof value === "object") for (const [k, entry] of Object.entries(value)) stringFields(entry, out, k);
+  return out;
+}
+
+// A year and month written into a name: 2026_09, 2026-09, 202609.
+const PERIOD_IN_NAME = /(?:^|[^0-9])(?:19|20)\d{2}[_-]?(?:0[1-9]|1[0-2])(?:$|[^0-9])/;
+// The same thing as a table name written inside SQL, such as bank_2026_09. Dates in quotes are not table names.
+const PERIOD_TABLE_IN_SQL = /\b[A-Za-z][A-Za-z0-9]*_(?:19|20)\d{2}_?(?:0[1-9]|1[0-2])\b/;
+
 export function validateFlowDefinition(flow: FlowDefinition, tools: Pick<ToolLookup, "get">): string[] {
   const parsed = flowDefinitionSchema.safeParse(flow);
   if (!parsed.success) return parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
@@ -169,6 +182,19 @@ export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "g
   for (const step of parsed.data.steps) {
     if (usesGuessedHeader(step.input)) {
       errors.push(`${step.id}: headerRow "auto" is a guess made on one file. Inspect the file and use the row number you found, so the flow reads every month the same way.`);
+    }
+  }
+  for (const step of parsed.data.steps) {
+    for (const [key, value] of stringFields(step.input)) {
+      if (key === "snapshotId" && !value.includes("{{")) {
+        errors.push(`${step.id}: snapshotId "${value}" is written into the flow. A snapshot is created fresh every time the flow runs, so a fixed one would read last month. Use the id the loading step returns, for example {{steps.<loadStepId>.snapshotId}}.`);
+      }
+      if (key === "table" && !value.includes("{{") && PERIOD_IN_NAME.test(value)) {
+        errors.push(`${step.id}: table name "${value}" has a year and month in it. A flow repeats every period, so give the table a neutral name such as bank_statement or ledger and take the period from an input.`);
+      }
+      if (key === "sql" && PERIOD_TABLE_IN_SQL.test(value)) {
+        errors.push(`${step.id}: the SQL names a table with a year and month in it (${value.match(PERIOD_TABLE_IN_SQL)?.[0]}). A flow repeats every period, so load the files under neutral table names and use those in the SQL.`);
+      }
     }
   }
   // A frozen flow repeats what the agent worked out on one month's file. If next month's file has a different
