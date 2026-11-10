@@ -46,6 +46,11 @@ type FetchLike = typeof fetch;
 
 type Token = { accessToken: string; expiresAt: number };
 
+/** QuickBooks returns at most 1000 rows per query page. */
+const QUERY_PAGE_SIZE = 1000;
+/** A date-range search reads every page up to this many rows; past it the result says it was cut short. */
+const SEARCH_ROW_CAP = 50_000;
+
 function basicAuth(clientId: string, clientSecret: string): string {
   return `Basic ${btoa(`${clientId}:${clientSecret}`)}`;
 }
@@ -222,8 +227,33 @@ export function createQuickBooksClient(
     }
   };
 
-  const query = async (sql: string, limit: number): Promise<unknown> =>
-    request(`/company/${config.realmId}/query`, { query: `${sql} MAXRESULTS ${limit}` });
+  /**
+   * Run a query and follow QuickBooks' pages (STARTPOSITION/MAXRESULTS, at most 1000 per page) until `limit` rows are
+   * collected or the data runs out. A single page used to be returned and the rest dropped without a word, so a busy
+   * month silently lost transactions. When the limit stops the read while more may exist, `truncated` is true.
+   */
+  const query = async (sql: string, limit: number): Promise<unknown> => {
+    const path = `/company/${config.realmId}/query`;
+    let collected: unknown[] = [];
+    let entity: string | null = null;
+    let first: Record<string, unknown> = {};
+    let truncated = false;
+    for (let start = 1; collected.length < limit; start += QUERY_PAGE_SIZE) {
+      const size = Math.min(QUERY_PAGE_SIZE, limit - collected.length);
+      const page = await request(path, { query: `${sql} STARTPOSITION ${start} MAXRESULTS ${size}` }) as { QueryResponse?: Record<string, unknown> };
+      const response = page.QueryResponse ?? {};
+      if (entity === null) first = page as Record<string, unknown>;
+      const found: string | undefined = Object.keys(response).find((name) => Array.isArray(response[name]));
+      const key: string | null = entity ?? found ?? null;
+      const rows = key && Array.isArray(response[key]) ? response[key] as unknown[] : [];
+      if (entity === null) entity = key;
+      collected = collected.concat(rows);
+      if (rows.length < size) break;
+      if (collected.length >= limit) truncated = true;
+    }
+    if (entity === null) return first;
+    return { ...first, QueryResponse: { ...(first as { QueryResponse?: object }).QueryResponse, [entity]: collected, startPosition: 1, maxResults: collected.length }, ...(truncated ? { truncated: true } : {}) };
+  };
 
   const writeJson = async (path: string, body: unknown): Promise<unknown> => {
     const accessToken = await refresh();
@@ -279,7 +309,7 @@ export function createQuickBooksClient(
       const entity = ["Purchase", "Deposit", "JournalEntry", "Transfer"].includes(input.entity) ? input.entity : "Purchase";
       const start = input.start.replace(/'/g, "");
       const end = input.end.replace(/'/g, "");
-      return query(`select * from ${entity} where TxnDate >= '${start}' and TxnDate <= '${end}'`, input.limit ?? 1000);
+      return query(`select * from ${entity} where TxnDate >= '${start}' and TxnDate <= '${end}'`, input.limit ?? SEARCH_ROW_CAP);
     },
     getBalanceSheet: (input = {}) =>
       request(`/company/${config.realmId}/reports/BalanceSheet`, input.asOf ? { date: input.asOf } : undefined),
