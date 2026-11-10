@@ -143,7 +143,7 @@ function localDraftProblem(error: unknown, baseUrl: string): string {
     return `The local model's draft could not be used, so it was discarded. Small local models often make mistakes on this. Try describing the steps more simply, use a larger model, or paste a flow into "Draft, review, or freeze a flow" below. What was wrong: ${details}`;
   }
   if (/ECONNREFUSED|fetch failed|did not respond|timeout|timed out|could not reach/i.test(reason)) {
-    return `Could not reach the local model at ${baseUrl}. Check that Ollama is running (Settings → Ollama), then try again. (${reason})`;
+    return `Could not reach the local model at ${baseUrl}. Check that Ollama is running (its status is under Ollama in Settings), then try again. (${reason})`;
   }
   return `The local model could not draft a flow. ${reason}`;
 }
