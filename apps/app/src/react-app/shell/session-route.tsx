@@ -1389,9 +1389,11 @@ export function SessionRoute() {
       cloudProviderList,
       liveProviderSync,
       providerList: providerListQuery.data,
+      catalogRefreshing: providerListQuery.isFetching,
     })), [
     // The tick only forces re-evaluation of denials tracked by the gate.
     availabilityRecheckTick,
+    providerListQuery.isFetching,
     checkDesktopRestriction,
     cloudProviderList,
     cloudProviderSyncReady,

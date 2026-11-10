@@ -52,6 +52,12 @@ export type ModelAvailabilityContext = {
    * here because the query key changes with the workspace.
    */
   providerList: ProviderListResponse | null | undefined;
+  /**
+   * The catalog is being fetched right now. What it held a moment ago may be about to change (on a first launch the
+   * local models appear a few seconds after the engine starts), so a "missing" verdict is not trusted until the fetch
+   * ends. Policy blocks are unaffected.
+   */
+  catalogRefreshing?: boolean;
 };
 
 export function computeModelAvailability(
@@ -98,11 +104,12 @@ export function computeModelAvailability(
     context.restrictToCloud &&
     !providerList.connected.some((connectedId) => connectedId.trim() === providerId)
   ) {
-    return { status: "unavailable", reason: "provider_not_connected" };
+    return context.catalogRefreshing ? { status: "pending" } : { status: "unavailable", reason: "provider_not_connected" };
   }
 
   if (!isModelAvailableInConnectedProviders(providerList, model)) {
-    return { status: "unavailable", reason: "model_missing" };
+    // The catalog is mid-fetch: do not tell a person their model is gone on a list that is about to change.
+    return context.catalogRefreshing ? { status: "pending" } : { status: "unavailable", reason: "model_missing" };
   }
 
   return { status: "available" };
