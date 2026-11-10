@@ -739,6 +739,36 @@ export function AdvancedWorkspaceRunModeSection() {
   );
 }
 
+export function AdvancedComposerFilePickerSection() {
+  const { composerNativeFilePickerEnabled, toggleComposerNativeFilePicker } = useFeatureFlagsPreferences();
+  const restricted = useDesktopRestriction("allowControlSettings");
+  return (
+    <LayoutSection id="advanced-composer-file-picker">
+      <LayoutSectionHeader>
+        <LayoutSectionTitle>Adding files</LayoutSectionTitle>
+        <LayoutSectionDescription>How files are added from the message box.</LayoutSectionDescription>
+      </LayoutSectionHeader>
+      <LayoutSectionItem>
+        <LayoutSectionItemHeader>
+          <LayoutSectionItemTitle>Choose files with the system dialog</LayoutSectionItemTitle>
+          <LayoutSectionItemDescription>
+            Pick files in your computer&apos;s own file dialog. The assistant is told where each file is and reads it from your computer, instead of the file being copied into the message.
+          </LayoutSectionItemDescription>
+          <LayoutSectionItemHeaderActions>
+            <Switch
+              data-testid="composer-native-file-picker-flag"
+              aria-label="Choose files with the system dialog"
+              checked={composerNativeFilePickerEnabled}
+              disabled={restricted || !isDesktopRuntime()}
+              onCheckedChange={toggleComposerNativeFilePicker}
+            />
+          </LayoutSectionItemHeaderActions>
+        </LayoutSectionItemHeader>
+      </LayoutSectionItem>
+    </LayoutSection>
+  );
+}
+
 export function AdvancedEngineV2PreviewSection(props: { client: OpenworkServerClient | null }) {
   const engine = useOpencodeEngineControls(props.client);
   if (!isDesktopRuntime()) return null;
