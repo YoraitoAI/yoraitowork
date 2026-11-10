@@ -7,8 +7,6 @@ export type PromptField = {
   label: string;
   placeholder?: string;
   defaultValue?: string;
-  /** Shown under the field. */
-  hint?: string;
   /** A person cannot continue while a required field is empty. */
   required?: boolean;
   /** Use a multi-line box (for example JSON). */
@@ -23,8 +21,8 @@ const fieldClass = "w-full rounded-md border border-border bg-background px-3 te
  */
 export function PromptDialog(props: {
   open: boolean;
+  /** A title only: DESIGN.md P2 allows a title or a description, never both. */
   title: string;
-  description?: string;
   fields: PromptField[];
   submitLabel: string;
   busy?: boolean;
@@ -64,10 +62,7 @@ export function PromptDialog(props: {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-prompt-dialog onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
       <form role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={(event) => void submit(event)} className="w-full max-w-md space-y-4 rounded-xl border border-border bg-background p-5 shadow-xl">
-        <div className="space-y-1">
-          <h2 id={titleId} className="text-base font-semibold">{props.title}</h2>
-          {props.description ? <p className="text-sm text-muted-foreground">{props.description}</p> : null}
-        </div>
+        <h2 id={titleId} className="text-base font-semibold">{props.title}</h2>
         <div className="space-y-3">
           {fields.map((field) => (
             <label key={field.name} className="block space-y-1 text-sm">
@@ -90,7 +85,6 @@ export function PromptDialog(props: {
                   onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
                 />
               )}
-              {field.hint ? <span className="block text-xs text-muted-foreground">{field.hint}</span> : null}
             </label>
           ))}
         </div>
