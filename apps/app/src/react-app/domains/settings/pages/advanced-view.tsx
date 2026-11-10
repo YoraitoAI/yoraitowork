@@ -20,6 +20,7 @@ import {
   AdvancedOrganizationServerSection,
   AdvancedRuntimeConfigSourcesSection,
   AdvancedRuntimeSection,
+  AdvancedComposerFilePickerSection,
   AdvancedWorkspaceRunModeSection,
 } from "./advanced-view-sections";
 
@@ -215,6 +216,7 @@ export function AdvancedView(props: AdvancedViewProps) {
 
         <AdvancedEngineV2PreviewSection client={props.engineClient} />
 
+        <AdvancedComposerFilePickerSection />
         <AdvancedWorkspaceRunModeSection />
 
         <AdvancedDeveloperSection
