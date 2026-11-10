@@ -140,12 +140,12 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
 
 const clientFields: PromptField[] = [
   { name: "name", label: "Company name", placeholder: "Example Co", required: true },
-  { name: "currency", label: "Currency", defaultValue: "USD", hint: "A three-letter code, such as USD or EUR.", required: true },
+  { name: "currency", label: "Currency", defaultValue: "USD", placeholder: "USD", required: true },
 ];
 
 const decisionFields: PromptField[] = [
-  { name: "match", label: "When an item matches", placeholder: '{"vendor":"Acme"}', multiline: true, required: true, hint: "A JSON object of the values to look for." },
-  { name: "result", label: "Use this result", placeholder: '{"category":"Rent"}', multiline: true, hint: "A JSON object. Leave empty for none." },
+  { name: "match", label: "When an item matches", placeholder: '{"vendor":"Acme"}', multiline: true, required: true },
+  { name: "result", label: "Use this result", placeholder: '{"category":"Rent"}', multiline: true },
 ];
 
 function display(value: unknown): string {
@@ -897,7 +897,6 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       <PromptDialog
         open={dialog?.kind === "client"}
         title="New company"
-        description="Add a company or client to work on. Entries, files and flows are kept separately for each one."
         submitLabel="Create company"
         fields={clientFields}
         busy={Boolean(busy)}
@@ -907,7 +906,6 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       <PromptDialog
         open={dialog?.kind === "decision"}
         title="Record a decision"
-        description="Teach this table one rule. When an item matches, the result is used."
         submitLabel="Record decision"
         fields={decisionFields}
         busy={Boolean(busy)}
