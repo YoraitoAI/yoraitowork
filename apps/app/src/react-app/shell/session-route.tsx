@@ -2816,6 +2816,8 @@ export function SessionRoute() {
   }, [applyWorkspaceDefaultToSession, developerMode, endpointForWorkspace, loading, navigateToWorkspaceSession, newTaskAgent, refreshCloudProviderSync, refreshRouteState, reloadWorkspaceSessions, rememberPendingCreatedSession, retryingWorkspaceIds, selectedWorkspaceId, workspaces]);
 
   const handleCreateTaskInWorkspace = useCallback((workspaceId: string) => {
+    // Flows is an overlay on the session route: starting a session from it (button, Ctrl+N, palette) must leave it.
+    setFinanceFlowsOpen(false);
     openNewSessionDraft({ workspaceId }, navigate);
     focusPromptSoon();
   }, [navigate]);
@@ -4155,6 +4157,7 @@ export function SessionRoute() {
           return true;
         },
         onOpenSession: (workspaceId, sessionId) => {
+          setFinanceFlowsOpen(false);
           setLegacySelectedWorkspaceId(workspaceId);
           writeActiveWorkspaceId(workspaceId || null);
           writeLastSessionFor(workspaceId, sessionId);
@@ -4162,6 +4165,7 @@ export function SessionRoute() {
         },
         onPrefetchSession: handlePrefetchSession,
         onCreateTaskInWorkspace: (workspaceId, groupId) => {
+          setFinanceFlowsOpen(false);
           openNewSessionDraft({ workspaceId, groupId }, navigate);
           focusPromptSoon();
         },
@@ -4174,6 +4178,7 @@ export function SessionRoute() {
           attachments,
           handoff?: NewTaskComposerHandoff,
         ) => {
+          setFinanceFlowsOpen(false);
           const destination = handoff?.destination ?? { workspaceId };
           workspaceId = destination.workspaceId;
           const agent = newTaskAgent;

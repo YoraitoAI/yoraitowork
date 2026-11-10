@@ -9,6 +9,7 @@ import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
 import { plainErrorMessage } from "@/finance/journal/form-model";
 import { JournalSection } from "./journal-section";
+import { PromptDialog, type PromptField } from "./prompt-dialog";
 
 type FlowStep = {
   id: string;
@@ -147,6 +148,24 @@ function localDraftProblem(error: unknown, baseUrl: string): string {
   }
   return `The local model could not draft a flow. ${reason}`;
 }
+
+/** A JSON object (not an array, string or number), or null when the text is not one. */
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : null;
+  } catch { return null; }
+}
+
+const clientFields: PromptField[] = [
+  { name: "name", label: "Company name", placeholder: "Example Co", required: true },
+  { name: "currency", label: "Currency", defaultValue: "USD", placeholder: "USD", required: true },
+];
+
+const decisionFields: PromptField[] = [
+  { name: "match", label: "When an item matches", placeholder: '{"vendor":"Acme"}', multiline: true, required: true },
+  { name: "result", label: "Use this result", placeholder: '{"category":"Rent"}', multiline: true },
+];
 
 function display(value: unknown): string {
   if (typeof value === "string") return value;
@@ -383,18 +402,20 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     catch (nextError) { setError(errorText(nextError)); }
   };
 
-  const recordDecision = async (tableId: string) => {
-    const matchText = window.prompt("Decision match as JSON", '{"vendor":"Acme"}');
-    if (!matchText) return;
-    const resultText = window.prompt("Decision result as JSON (optional)", "{}");
-    if (resultText === null) return;
+  // The desktop app has no window.prompt, so typed input is collected in a dialog.
+  const [dialog, setDialog] = useState<{ kind: "client" } | { kind: "decision"; tableId: string } | null>(null);
+
+  const recordDecision = (tableId: string) => setDialog({ kind: "decision", tableId });
+
+  const submitDecision = async (tableId: string, values: Record<string, string>): Promise<string | void> => {
+    const match = parseJsonObject(values.match ?? "");
+    if (!match) return 'The match must be a JSON object, for example {"vendor":"Acme"}.';
+    const result = parseJsonObject(values.result || "{}");
+    if (!result) return 'The result must be a JSON object, for example {"category":"Rent"}.';
+    setDialog(null);
     setBusy(tableId); setError("");
     try {
-      await desktopBridge.financeDecisionRecord(tableId, {
-        match: JSON.parse(matchText) as Record<string, unknown>,
-        result: JSON.parse(resultText) as Record<string, unknown>,
-        label: "stored",
-      }, actor);
+      await desktopBridge.financeDecisionRecord(tableId, { match, result, label: "stored" }, actor);
       setMessage(`Recorded decision in ${tableId}`);
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
@@ -413,13 +434,17 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     finally { setBusy(""); }
   };
 
-  const createClient = async () => {
-    const name = window.prompt("Client or entity name");
-    if (!name?.trim()) return;
-    const currency = window.prompt("Base currency", "USD") ?? "USD";
+  const createClient = () => setDialog({ kind: "client" });
+
+  const submitClient = async (values: Record<string, string>): Promise<string | void> => {
+    const name = (values.name ?? "").trim();
+    const currency = (values.currency ?? "").trim().toUpperCase();
+    if (!name) return "Company name is required.";
+    if (!/^[A-Z]{3}$/.test(currency)) return "Currency must be a three-letter code, such as USD.";
+    setDialog(null);
     setBusy("client"); setError(""); setMessage("");
     try {
-      const created = await desktopBridge.financeClientCreate({ name: name.trim(), baseCurrency: currency.trim().toUpperCase() }) as ClientSummary;
+      const created = await desktopBridge.financeClientCreate({ name, baseCurrency: currency }) as ClientSummary;
       await desktopBridge.financeClientSetActive(created.id);
       await load();
       setMessage(`Created and switched to ${created.name}.`);
@@ -889,6 +914,25 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           {evidence ? <pre className="max-h-80 overflow-auto rounded border border-border bg-muted p-3 text-[11px]">{display(evidence)}</pre> : null}
         </section>
       ) : null}
+
+      <PromptDialog
+        open={dialog?.kind === "client"}
+        title="New company"
+        submitLabel="Create company"
+        fields={clientFields}
+        busy={Boolean(busy)}
+        onSubmit={submitClient}
+        onCancel={() => setDialog(null)}
+      />
+      <PromptDialog
+        open={dialog?.kind === "decision"}
+        title="Record a decision"
+        submitLabel="Record decision"
+        fields={decisionFields}
+        busy={Boolean(busy)}
+        onSubmit={(values) => (dialog?.kind === "decision" ? submitDecision(dialog.tableId, values) : undefined)}
+        onCancel={() => setDialog(null)}
+      />
     </div>
   );
 }
