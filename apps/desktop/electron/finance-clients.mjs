@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 
 const LEGACY = ["flows", "runs", "run-states", "approvals", "journal-approvals", "replay", "drafts", "decisions", "schedules", "connectors.enc", "browser-demonstration.json", "ledger.jsonl"];
@@ -23,7 +22,7 @@ export function createClientRegistry(root) {
     try { clients = JSON.parse(await readFile(registryPath, "utf8")); } catch (error) { if (error?.code !== "ENOENT") throw error; }
     if (!Array.isArray(clients) || clients.length === 0) {
       const id = "default";
-      clients = [{ id, name: os.userInfo().username || "Default client", baseCurrency: "USD", createdAt: new Date().toISOString() }];
+      clients = [{ id, name: "My company", baseCurrency: "USD", createdAt: new Date().toISOString() }];
       await writeFile(registryPath, JSON.stringify(clients, null, 2), { mode: 0o600 }).catch(async () => { await mkdir(root, { recursive: true }); await writeFile(registryPath, JSON.stringify(clients, null, 2), { mode: 0o600 }); });
       if (!process.env.YORAITO_FLOW_DIR?.trim() && !process.env.YORAITO_RUN_DIR?.trim()) await migrateLegacy(root, path.join(clientsRoot, id));
     }
