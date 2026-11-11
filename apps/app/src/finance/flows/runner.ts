@@ -215,10 +215,13 @@ export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "g
   const stepIds = new Set(parsed.data.steps.map((step) => step.id));
   const usedExceptions = new Set<number>();
   const excused = (rule: FlowException["rule"], stepId: string): boolean => {
-    const index = exceptions.findIndex((exception) => exception.rule === rule && exception.stepId === stepId);
-    if (index === -1) return false;
-    usedExceptions.add(index);
-    return true;
+    let found = false;
+    exceptions.forEach((exception, index) => {
+      if (exception.rule !== rule || exception.stepId !== stepId) return;
+      usedExceptions.add(index);
+      found = true;
+    });
+    return found;
   };
   const seenExceptions = new Set<string>();
   exceptions.forEach((exception) => {
