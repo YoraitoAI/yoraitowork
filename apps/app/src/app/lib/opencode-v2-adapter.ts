@@ -69,6 +69,7 @@ type PromptPart = {
   synthetic?: unknown;
   metadata?: unknown;
   filename?: unknown;
+  url?: unknown;
 };
 
 function selectedSkill(part: PromptPart): Record<string, unknown> | null {
@@ -108,6 +109,24 @@ function isPastedText(part: PromptPart): boolean {
   return isRecord(part.metadata) && part.metadata.openworkPastedText === true;
 }
 
+/**
+ * Where a picked file lives on disk. OpenCode v2 takes a text-only prompt, so a file the person picked is sent as its
+ * path and the tools read it from there; dropping it would leave the assistant with no way to know it exists.
+ */
+function pickedFilePath(part: PromptPart): string | null {
+  if (part.type !== "file" || typeof part.url !== "string") return null;
+  try {
+    const url = new URL(part.url);
+    if (url.protocol !== "file:") return null;
+    const pathname = decodeURIComponent(url.pathname);
+    if (!pathname) return null;
+    // file:///C:/dir/name.csv has the path /C:/dir/name.csv; the drive letter is the start of a Windows path.
+    return /^\/[A-Za-z]:\//.test(pathname) ? pathname.slice(1) : pathname;
+  } catch {
+    return null;
+  }
+}
+
 function partText(part: PromptPart): string | null {
   return part.type === "text" && typeof part.text === "string" ? part.text : null;
 }
@@ -124,6 +143,8 @@ export function v2PromptText(parts: readonly PromptPart[]): string {
   }));
   const words = parts.flatMap((part) => {
     if (part.type === "file" && typeof part.filename === "string" && attached.has(part.filename)) return [attachmentMarker(part.filename)];
+    const picked = part.synthetic === true ? null : pickedFilePath(part);
+    if (picked !== null) return [picked];
     const text = partText(part);
     if (text === null || part.synthetic === true) return [];
     return [isPastedText(part) ? wrapPastedText(text) : text];
