@@ -40,7 +40,20 @@ export function useFeatureFlagsPreferences() {
     }));
   }, [setPrefs]);
 
+  const hideCloudDestinationsEnabled = localFlag(prefs.featureFlags?.hideCloudDestinations);
+  const toggleHideCloudDestinations = useCallback(() => {
+    setPrefs((previous) => ({
+      ...previous,
+      featureFlags: {
+        ...previous.featureFlags,
+        hideCloudDestinations: !localFlag(previous.featureFlags?.hideCloudDestinations),
+      },
+    }));
+  }, [setPrefs]);
+
   return {
+    hideCloudDestinationsEnabled,
+    toggleHideCloudDestinations,
     financeFlowsSimpleEnabled,
     toggleFinanceFlowsSimple,
     composerNativeFilePickerEnabled,
