@@ -54,6 +54,8 @@ export type LocalPreferences = {
     composerNativeFilePicker?: boolean;
     /** The plain Flows page. Unset: on in the YoraitoWork build only. */
     financeFlowsSimple?: boolean;
+    /** Hide destinations that need an OpenWork Cloud account. Unset: on in the YoraitoWork build only. */
+    hideCloudDestinations?: boolean;
   };
   /**
    * Set to true after the user completes the welcome/onboarding flow

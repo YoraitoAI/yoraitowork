@@ -812,6 +812,40 @@ function FlowsPageSectionBody() {
   );
 }
 
+export function AdvancedCloudDestinationsSection() {
+  return showYoraitoAdvancedSections() ? <CloudDestinationsSectionBody /> : null;
+}
+
+function CloudDestinationsSectionBody() {
+  const { hideCloudDestinationsEnabled, toggleHideCloudDestinations } = useFeatureFlagsPreferences();
+  const restricted = useDesktopRestriction("allowControlSettings");
+  return (
+    <LayoutSection id="advanced-cloud-destinations">
+      <LayoutSectionHeader>
+        <LayoutSectionTitle>Sidebar</LayoutSectionTitle>
+        <LayoutSectionDescription>Which sections the sidebar shows.</LayoutSectionDescription>
+      </LayoutSectionHeader>
+      <LayoutSectionItem>
+        <LayoutSectionItemHeader>
+          <LayoutSectionItemTitle>Show only what works on this computer</LayoutSectionItemTitle>
+          <LayoutSectionItemDescription>
+            Hides Dashboard and Automations while you are not signed in. Turn it off to show them again.
+          </LayoutSectionItemDescription>
+          <LayoutSectionItemHeaderActions>
+            <Switch
+              data-testid="hide-cloud-destinations-flag"
+              aria-label="Show only what works on this computer"
+              checked={hideCloudDestinationsEnabled}
+              disabled={restricted || !isDesktopRuntime()}
+              onCheckedChange={toggleHideCloudDestinations}
+            />
+          </LayoutSectionItemHeaderActions>
+        </LayoutSectionItemHeader>
+      </LayoutSectionItem>
+    </LayoutSection>
+  );
+}
+
 export function AdvancedEngineV2PreviewSection(props: { client: OpenworkServerClient | null }) {
   const engine = useOpencodeEngineControls(props.client);
   if (!isDesktopRuntime()) return null;
