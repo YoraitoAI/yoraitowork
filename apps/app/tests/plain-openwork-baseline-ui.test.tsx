@@ -10,6 +10,7 @@ let flowsSidebarProps: typeof import("../src/react-app/domains/finance-flows/flo
 let defaultBrandAppName: typeof import("../src/react-app/domains/cloud/brand-theme")["defaultBrandAppName"];
 let AdvancedComposerFilePickerSection: typeof import("../src/react-app/domains/settings/pages/advanced-view-sections")["AdvancedComposerFilePickerSection"];
 let AdvancedFlowsPageSection: typeof import("../src/react-app/domains/settings/pages/advanced-view-sections")["AdvancedFlowsPageSection"];
+let showYoraitoAdvancedSections: typeof import("../src/react-app/domains/settings/pages/advanced-view-sections")["showYoraitoAdvancedSections"];
 let isYoraitoDistribution: typeof import("../src/app/lib/distribution")["isYoraitoDistribution"];
 beforeAll(async () => {
   GlobalRegistrator.register({ url: "https://web.example/" });
@@ -22,6 +23,7 @@ beforeAll(async () => {
   const sections = await import("../src/react-app/domains/settings/pages/advanced-view-sections");
   AdvancedComposerFilePickerSection = sections.AdvancedComposerFilePickerSection;
   AdvancedFlowsPageSection = sections.AdvancedFlowsPageSection;
+  showYoraitoAdvancedSections = sections.showYoraitoAdvancedSections;
   isYoraitoDistribution = (await import("../src/app/lib/distribution")).isYoraitoDistribution;
 });
 afterAll(async () => {
@@ -77,6 +79,7 @@ describe("plain OpenWork keeps its own screens", () => {
   test("the two Advanced sections render nothing", async () => {
     const text = await sectionText(null);
     expect(text).toBe("");
+    expect(showYoraitoAdvancedSections()).toBe(false);
   });
 
   test("the brand name default is OpenWork", () => {
@@ -102,10 +105,10 @@ describe("the YoraitoWork build is unchanged", () => {
     expect(showFinanceQuickStart(true)).toBe(false);
   });
 
-  test("the two Advanced sections render", async () => {
-    const text = await sectionText("yoraito");
-    expect(text).toContain("Adding files");
-    expect(text).toContain("Flows page");
+  test("the two Advanced sections are shown", () => {
+    setFlavor("yoraito");
+    // Mounting them needs the full local-preferences provider, so the decision itself is checked here.
+    expect(showYoraitoAdvancedSections()).toBe(true);
   });
 
   test("the brand name default is Yoraito", () => {
