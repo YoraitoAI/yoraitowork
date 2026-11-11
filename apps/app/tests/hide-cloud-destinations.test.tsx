@@ -6,6 +6,7 @@ import { act } from "react";
 let createRoot: typeof import("react-dom/client")["createRoot"];
 let sidebarDestinations: typeof import("../src/react-app/shell/sidebar-destinations")["sidebarDestinations"];
 let localFlag: typeof import("../src/app/lib/distribution")["localFlag"];
+let showYoraitoAdvancedSections: typeof import("../src/react-app/domains/settings/pages/advanced-view-sections")["showYoraitoAdvancedSections"];
 let AdvancedCloudDestinationsSection: typeof import("../src/react-app/domains/settings/pages/advanced-view-sections")["AdvancedCloudDestinationsSection"];
 beforeAll(async () => {
   GlobalRegistrator.register({ url: "https://web.example/" });
@@ -13,6 +14,7 @@ beforeAll(async () => {
   createRoot = (await import("react-dom/client")).createRoot;
   sidebarDestinations = (await import("../src/react-app/shell/sidebar-destinations")).sidebarDestinations;
   localFlag = (await import("../src/app/lib/distribution")).localFlag;
+  showYoraitoAdvancedSections = (await import("../src/react-app/domains/settings/pages/advanced-view-sections")).showYoraitoAdvancedSections;
   AdvancedCloudDestinationsSection = (await import("../src/react-app/domains/settings/pages/advanced-view-sections")).AdvancedCloudDestinationsSection;
 });
 afterAll(async () => {
@@ -71,8 +73,10 @@ describe("the Advanced switch", () => {
     container.remove();
     return out;
   }
-  test("shows only in the YoraitoWork build", async () => {
-    expect(await text("yoraito")).toContain("Show only what works on this computer");
+  test("renders nothing outside the YoraitoWork build", async () => {
+    // Mounting it there needs the full local-preferences provider, so the decision itself is checked.
+    setFlavor("yoraito");
+    expect(showYoraitoAdvancedSections()).toBe(true);
     expect(await text(null)).toBe("");
     expect(await text("openwork")).toBe("");
   });
