@@ -21,7 +21,7 @@ function flow(overrides: { table?: string; snapshotId?: string; sql?: string }):
     createdAt: "2026-01-01T00:00:00Z",
     inputSlots: [{ name: "bank", label: "Bank statement" }],
     steps: [
-      { id: "load", op: "data.ingest", input: { sources: [{ path: "{{inputs.bank}}", table: overrides.table ?? "bank_statement", headerRow: 0 }] } },
+      { id: "load", op: "data.ingest", input: { sources: [{ path: "{{inputs.bank}}", table: overrides.table ?? "bank_statement", headerRow: 1 }] } },
       { id: "check", op: "data.contract", input: { snapshotId: "{{steps.load.snapshotId}}", table: "bank_statement", columns: [{ name: "Amount" }] } },
       { id: "total", op: "query.duckdb", input: { snapshotId: overrides.snapshotId ?? "{{steps.load.snapshotId}}", sql: overrides.sql ?? "select sum(Amount) as total from bank_statement" } },
     ],
