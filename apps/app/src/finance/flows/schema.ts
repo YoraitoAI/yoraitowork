@@ -33,6 +33,16 @@ export const flowStepSchema = z.object({
   }).optional(),
 });
 
+/** The only guardrails a flow may be explicitly excused from. Approvals, step inputs, contracts, table names on load and headerRow are never overridable. */
+export const flowExceptionRuleSchema = z.enum(["snapshot_literal", "period_in_table_name", "period_in_sql"]);
+
+export const flowExceptionSchema = z.object({
+  rule: flowExceptionRuleSchema,
+  stepId: z.string().min(1),
+  reason: z.string().min(10),
+  approvedBy: z.string().min(1),
+});
+
 export const flowDefinitionSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1),
@@ -47,6 +57,7 @@ export const flowDefinitionSchema = z.object({
     from: z.string().min(1),
   })).optional(),
   frozenHash: z.string().optional(),
+  exceptions: z.array(flowExceptionSchema).optional(),
   capture: z.object({
     sessionId: z.string(), messageIds: z.array(z.string()),
     calls: z.array(z.object({ callId: z.string(), tool: z.string(), inputHash: z.string(), outputHash: z.string().optional() })),
@@ -131,6 +142,7 @@ export const flowRunResultSchema = z.object({
 
 export type FlowInputSlot = z.infer<typeof flowInputSlotSchema>;
 export type FlowStep = z.infer<typeof flowStepSchema>;
+export type FlowException = z.infer<typeof flowExceptionSchema>;
 export type FlowDefinition = z.infer<typeof flowDefinitionSchema>;
 export type FlowInputs = z.infer<typeof flowInputsSchema>;
 export type FlowStepReceipt = z.infer<typeof flowStepReceiptSchema>;
