@@ -10,6 +10,7 @@ import {
 import { useMessageList } from "@/components/chat/message-list-provider"
 import { FinanceQuickStart } from "@/components/chat/finance-quick-start"
 import { cn } from "@/lib/utils"
+import { isYoraitoDistribution } from "@/app/lib/distribution"
 import { useOrgRestrictions } from "@/react-app/domains/cloud/desktop-config-provider"
 import { BoltIcon, CubeIcon, DocumentChartBarIcon, GlobeAltIcon, SparklesIcon } from "@heroicons/react/24/solid"
 
@@ -34,6 +35,11 @@ export function resolveOrganizationPromptCardContent(input: {
   }
 }
 
+/** The finance starter cards belong to the YoraitoWork build only. */
+export function showFinanceQuickStart(noProviders: boolean, yoraito: boolean = isYoraitoDistribution()): boolean {
+  return yoraito && !noProviders
+}
+
 interface TaskSuggestionsProps {
   className?: string
 }
@@ -53,7 +59,7 @@ export function TaskSuggestions({ className }: TaskSuggestionsProps) {
 
   return (
     <div className={cn("@container flex flex-col gap-4 pt-1", className)}>
-      {!noProviders ? <FinanceQuickStart onPrompt={setPrompt} /> : null}
+      {showFinanceQuickStart(noProviders) ? <FinanceQuickStart onPrompt={setPrompt} /> : null}
       <p className="text-muted-foreground font-medium select-none">
         {noProviders
           ? "Connect a model provider to get started:"
