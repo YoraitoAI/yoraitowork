@@ -195,6 +195,20 @@ export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "g
       errors.push(`${step.id}: headerRow "auto" is a guess made on one file. Inspect the file and use the row number you found, so the flow reads every month the same way.`);
     }
   }
+  // A table loaded without a name takes its name from the file, and the file's name changes every period. Later steps
+  // that read the table by name would then work for the month they were written in and fail the month after.
+  for (const step of parsed.data.steps) {
+    if (step.op !== "data.ingest") continue;
+    const sources = step.input.sources;
+    if (!Array.isArray(sources)) continue;
+    sources.forEach((source, index) => {
+      if (source === null || typeof source !== "object" || Array.isArray(source)) return;
+      const named = Object.entries(source).some(([key, value]) => key === "table" && typeof value === "string" && value.trim() !== "");
+      if (!named) {
+        errors.push(`${step.id} (data.ingest): sources.${index} has no table name, so the table would be named after the file, and that changes every period. Add "table" with a neutral name, for example "bank_statement", and use that name in the steps that read it.`);
+      }
+    });
+  }
   for (const step of parsed.data.steps) {
     for (const [key, value] of stringFields(step.input)) {
       if (key === "snapshotId" && !value.includes("{{")) {
