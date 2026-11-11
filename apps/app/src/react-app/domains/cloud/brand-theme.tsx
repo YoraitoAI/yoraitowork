@@ -2,6 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { desktopPolicyKeys, type BrandAccentColor } from "@openwork/types/den/desktop-policies";
 
+import { isYoraitoDistribution } from "../../../app/lib/distribution";
 import { useNotificationStore } from "../../kernel/notification-store";
 import { useOrgRestrictions } from "./desktop-config-provider";
 
@@ -85,8 +86,12 @@ export function useBrandLogoUrl(): string | undefined {
 }
 
 /** Organization-managed display name. It does not change the signed app identity. */
+export function defaultBrandAppName(yoraito: boolean = isYoraitoDistribution()): string {
+  return yoraito ? "Yoraito" : "OpenWork";
+}
+
 export function useBrandAppName(): string {
-  return useOrgRestrictions().brandAppName ?? "Yoraito";
+  return useOrgRestrictions().brandAppName ?? defaultBrandAppName();
 }
 
 const POLICY_NOTIFICATION_DEDUPE = "desktop-policy-active";
