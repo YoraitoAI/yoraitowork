@@ -15,6 +15,7 @@
     "dev:electron": "node ./scripts/electron-dev.mjs",
     "build": "node ./scripts/electron-build.mjs",
     "build:electron": "node ./scripts/electron-build.mjs",
+    "build:electron:yoraito": "node ./scripts/electron-build.mjs --yoraito",
     "rebuild:electron-native": "electron-rebuild --force --which-module better-sqlite3",
     "package:electron": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yml",
     "package:electron:cloud": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.cloud.yml",
@@ -25,8 +26,8 @@
     "typecheck:electron": "pnpm --filter @openwork/computer-use build && pnpm --filter @openwork/remote-sessions build && pnpm --dir ../server exec tsc -p ../desktop/tsconfig.electron.json --noEmit",
     "test:session-runner": "node --test ./test/session-runner.test.mjs ./test/remote-session-transcript.test.mjs",
     "prepare:sidecar": "node ./scripts/prepare-sidecar.mjs",
-    "package:yoraito": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yoraito.yml",
-    "package:yoraito:dir": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.yoraito.yml --dir",
+    "package:yoraito": "pnpm run build:electron:yoraito && pnpm exec electron-builder --config electron-builder.yoraito.yml",
+    "package:yoraito:dir": "pnpm run build:electron:yoraito && pnpm exec electron-builder --config electron-builder.yoraito.yml --dir",
     "package:yoraito:dev": "node ./scripts/package-yoraito-dev.mjs",
     "package:yoraito:release": "node ./scripts/package-yoraito-release.mjs",
     "package:yoraito:windows": "node ./scripts/package-yoraito-windows.mjs"
