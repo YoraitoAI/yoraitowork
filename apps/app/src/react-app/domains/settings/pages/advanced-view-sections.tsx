@@ -769,6 +769,36 @@ export function AdvancedComposerFilePickerSection() {
   );
 }
 
+export function AdvancedFlowsPageSection() {
+  const { financeFlowsSimpleEnabled, toggleFinanceFlowsSimple } = useFeatureFlagsPreferences();
+  const restricted = useDesktopRestriction("allowControlSettings");
+  return (
+    <LayoutSection id="advanced-flows-page">
+      <LayoutSectionHeader>
+        <LayoutSectionTitle>Flows page</LayoutSectionTitle>
+        <LayoutSectionDescription>How the Flows page is laid out.</LayoutSectionDescription>
+      </LayoutSectionHeader>
+      <LayoutSectionItem>
+        <LayoutSectionItemHeader>
+          <LayoutSectionItemTitle>Show the plain Flows page</LayoutSectionItemTitle>
+          <LayoutSectionItemDescription>
+            Shows what needs your attention, the flows you can run and recent runs. Drafting tools, snapshots and technical details sit under Advanced. Turn it off to see everything at once.
+          </LayoutSectionItemDescription>
+          <LayoutSectionItemHeaderActions>
+            <Switch
+              data-testid="finance-flows-simple-flag"
+              aria-label="Show the plain Flows page"
+              checked={financeFlowsSimpleEnabled}
+              disabled={restricted || !isDesktopRuntime()}
+              onCheckedChange={toggleFinanceFlowsSimple}
+            />
+          </LayoutSectionItemHeaderActions>
+        </LayoutSectionItemHeader>
+      </LayoutSectionItem>
+    </LayoutSection>
+  );
+}
+
 export function AdvancedEngineV2PreviewSection(props: { client: OpenworkServerClient | null }) {
   const engine = useOpencodeEngineControls(props.client);
   if (!isDesktopRuntime()) return null;
