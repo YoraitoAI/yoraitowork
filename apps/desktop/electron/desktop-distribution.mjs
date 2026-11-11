@@ -58,6 +58,11 @@ export function resolveDesktopDistribution({
   return PUBLIC_DESKTOP_DISTRIBUTION;
 }
 
+/** The finance tools (finance MCP server and its YORAITO_* environment) belong to the YoraitoWork flavor only. */
+export function financeToolsEnabled(distribution) {
+  return distribution?.flavor === "yoraito";
+}
+
 export function enterpriseActivationComplete(config) {
   if (!config || typeof config !== "object") return false;
   const activation = config.enterpriseActivation;
