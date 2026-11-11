@@ -742,6 +742,7 @@ export function AdvancedWorkspaceRunModeSection() {
 export function AdvancedComposerFilePickerSection() {
   const { composerNativeFilePickerEnabled, toggleComposerNativeFilePicker } = useFeatureFlagsPreferences();
   const restricted = useDesktopRestriction("allowControlSettings");
+  if (!isYoraitoDistribution()) return null;
   return (
     <LayoutSection id="advanced-composer-file-picker">
       <LayoutSectionHeader>
@@ -772,6 +773,7 @@ export function AdvancedComposerFilePickerSection() {
 export function AdvancedFlowsPageSection() {
   const { financeFlowsSimpleEnabled, toggleFinanceFlowsSimple } = useFeatureFlagsPreferences();
   const restricted = useDesktopRestriction("allowControlSettings");
+  if (!isYoraitoDistribution()) return null;
   return (
     <LayoutSection id="advanced-flows-page">
       <LayoutSectionHeader>
