@@ -18,7 +18,7 @@ import type { FlowReplayStore } from "./replay";
 import type { FlowRunStateStore, FlowRunStore } from "./store";
 
 type ToolLookup = {
-  get(name: string): Pick<FinanceTool, "sideEffect"> | undefined;
+  get(name: string): (Pick<FinanceTool, "sideEffect"> & Partial<Pick<FinanceTool, "inputSchema">>) | undefined;
   call(name: string, input: unknown): Promise<unknown>;
 };
 
@@ -115,6 +115,17 @@ function usesGuessedHeader(value: unknown): boolean {
   return Object.entries(value).some(([key, entry]) => (key === "headerRow" && entry === "auto") || usesGuessedHeader(entry));
 }
 
+/** True when a value at this path (or one that contains it) is a template such as {{steps.load.snapshotId}}: it is filled in when the flow runs, so it cannot be checked now. */
+function isFilledInWhenRun(input: unknown, path: ReadonlyArray<PropertyKey>): boolean {
+  let current: unknown = input;
+  for (const key of path) {
+    if (typeof current === "string" && current.includes("{{")) return true;
+    if (current === null || typeof current !== "object") return false;
+    current = (current as Record<PropertyKey, unknown>)[key];
+  }
+  return typeof current === "string" && current.includes("{{");
+}
+
 /** Every [key, string value] pair anywhere inside a step input, so a rule can look at one field wherever it is nested. */
 function stringFields(value: unknown, out: Array<[string, string]> = [], key = ""): Array<[string, string]> {
   if (typeof value === "string") out.push([key, value]);
@@ -195,6 +206,19 @@ export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "g
       if (key === "sql" && PERIOD_TABLE_IN_SQL.test(value)) {
         errors.push(`${step.id}: the SQL names a table with a year and month in it (${value.match(PERIOD_TABLE_IN_SQL)?.[0]}). A flow repeats every period, so load the files under neutral table names and use those in the SQL.`);
       }
+    }
+  }
+  // A step whose input is the wrong shape would stop the run the first time it is used. Say so now, with the
+  // operation's own message, instead of when the next month's files are loaded.
+  for (const step of parsed.data.steps) {
+    const schema = tools.get(step.op)?.inputSchema;
+    if (!schema) continue;
+    const checked = schema.safeParse(step.input);
+    if (checked.success) continue;
+    for (const issue of checked.error.issues) {
+      if (isFilledInWhenRun(step.input, issue.path)) continue;
+      const where = issue.path.length ? issue.path.join(".") : "input";
+      errors.push(`${step.id} (${step.op}): ${where}: ${issue.message}. This step would fail when the flow runs, so fix its input.`);
     }
   }
   // A frozen flow repeats what the agent worked out on one month's file. If next month's file has a different
