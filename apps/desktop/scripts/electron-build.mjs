@@ -16,6 +16,8 @@ const sentryBuildConfigPath = resolve(desktopRoot, ".electron-runtime", "openwor
 
 const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const nodeCmd = process.execPath;
+// Only the YoraitoWork build bundles the finance MCP (it needs bun to build).
+const buildFinanceMcp = process.argv.includes("--yoraito");
 
 function needsShell(command) {
   return process.platform === "win32" && /\.(cmd|bat)$/i.test(command);
@@ -78,12 +80,14 @@ run(pnpmCmd, ["--filter", "@openwork/headless-threads", "build"], repoRoot);
 run(pnpmCmd, ["--filter", "@openwork/app", "build"], repoRoot, {
   OPENWORK_ELECTRON_BUILD: "1",
 });
-run(pnpmCmd, ["--filter", "@openwork/app", "build:finance-mcp"], repoRoot);
-cpSync(
-  resolve(repoRoot, "apps", "app", "dist-finance-mcp"),
-  resolve(desktopRoot, "resources", "finance-mcp"),
-  { recursive: true },
-);
+if (buildFinanceMcp) {
+  run(pnpmCmd, ["--filter", "@openwork/app", "build:finance-mcp"], repoRoot);
+  cpSync(
+    resolve(repoRoot, "apps", "app", "dist-finance-mcp"),
+    resolve(desktopRoot, "resources", "finance-mcp"),
+    { recursive: true },
+  );
+}
 // Relocate repository constants for every compiled server module, including v2.
 const serverDistDir = resolve(repoRoot, "apps", "server", "dist");
 prepareServerConstants(serverDistDir, resolve(repoRoot, "constants.json"));

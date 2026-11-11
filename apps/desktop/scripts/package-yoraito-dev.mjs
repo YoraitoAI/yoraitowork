@@ -29,7 +29,7 @@ function run(command, args, cwd = desktopRoot, env = process.env) {
 
 if (!skipBuild) {
   run(process.execPath, [join(repoRoot, "scripts/check-no-ee.mjs")], repoRoot);
-  run("pnpm", ["run", "build:electron"], desktopRoot);
+  run("pnpm", ["run", "build:electron:yoraito"], desktopRoot);
   run("pnpm", ["exec", "electron-builder", "--config", "electron-builder.yoraito.yml", "--dir"], desktopRoot, {
     ...process.env,
     CSC_IDENTITY_AUTO_DISCOVERY: "false",
