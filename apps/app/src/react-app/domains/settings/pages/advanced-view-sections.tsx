@@ -739,10 +739,18 @@ export function AdvancedWorkspaceRunModeSection() {
   );
 }
 
+/** These two switches belong to the YoraitoWork build; plain OpenWork does not show them. */
+export function showYoraitoAdvancedSections(yoraito: boolean = isYoraitoDistribution()): boolean {
+  return yoraito;
+}
+
 export function AdvancedComposerFilePickerSection() {
+  return showYoraitoAdvancedSections() ? <ComposerFilePickerSectionBody /> : null;
+}
+
+function ComposerFilePickerSectionBody() {
   const { composerNativeFilePickerEnabled, toggleComposerNativeFilePicker } = useFeatureFlagsPreferences();
   const restricted = useDesktopRestriction("allowControlSettings");
-  if (!isYoraitoDistribution()) return null;
   return (
     <LayoutSection id="advanced-composer-file-picker">
       <LayoutSectionHeader>
@@ -771,9 +779,12 @@ export function AdvancedComposerFilePickerSection() {
 }
 
 export function AdvancedFlowsPageSection() {
+  return showYoraitoAdvancedSections() ? <FlowsPageSectionBody /> : null;
+}
+
+function FlowsPageSectionBody() {
   const { financeFlowsSimpleEnabled, toggleFinanceFlowsSimple } = useFeatureFlagsPreferences();
   const restricted = useDesktopRestriction("allowControlSettings");
-  if (!isYoraitoDistribution()) return null;
   return (
     <LayoutSection id="advanced-flows-page">
       <LayoutSectionHeader>
