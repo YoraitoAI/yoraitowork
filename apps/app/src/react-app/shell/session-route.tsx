@@ -129,6 +129,7 @@ import { AppsPage } from "@/react-app/domains/apps/apps-page";
 import { DashboardPage } from "@/react-app/domains/dashboard/dashboard-page";
 import { FinanceFlowsPage } from "@/react-app/domains/finance-flows/finance-flows-page";
 import { localFlag } from "@/app/lib/distribution";
+import { sidebarDestinations } from "./sidebar-destinations";
 import { flowsSidebarProps } from "@/react-app/domains/finance-flows/flows-sidebar-props";
 import { useDashboardDeploymentAvailability } from "@/react-app/domains/dashboard/dashboard-availability";
 import { useAutomationDeploymentEnabled } from "@/react-app/domains/automations/automation-availability";
