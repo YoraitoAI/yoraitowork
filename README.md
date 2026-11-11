@@ -4,6 +4,11 @@
   <img src="./docs/images/model-picker.png" width="560" alt="The OpenWork composer with its model picker open: pinned, recent and per-provider models from Anthropic, OpenAI, Google and a local Ollama model" />
 </p>
 
+> **This is the YoraitoWork fork of OpenWork.** The `ee/` directory (OpenWork Den, the MCP gateway, the organization
+> control plane) was removed from this fork (see [`docs/yoraito/UPSTREAM.md`](docs/yoraito/UPSTREAM.md)), so the gateway, Den and
+> `ee/` licence text below describe upstream OpenWork and do not apply here. Everything the fork removes, restricts or changes
+> for everyone is listed in [`docs/yoraito/SUBTRACTIONS.md`](docs/yoraito/SUBTRACTIONS.md).
+
 OpenWork is the free, open-source alternative to Claude Cowork and Codex: a desktop app for macOS, Windows, and Linux where AI agents do real work on your own files. It is built on [OpenCode](https://opencode.ai), works with any model — 50+ providers, your own API keys, or local models via Ollama — and lets teams share skills and MCP servers.
 
 [**Download OpenWork**](https://openworklabs.com/download) · [GitHub releases](https://github.com/different-ai/openwork/releases) · [Docs](https://openworklabs.com/docs)
