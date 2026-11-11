@@ -4,6 +4,12 @@ productName: YoraitoWork
 extraMetadata:
   openworkDistribution: yoraito
 publish: null
+# Merged after the base extraResources (electron-builder concatenates arrays when extending).
+extraResources:
+  - from: resources/finance-mcp
+    to: finance-mcp
+  - from: resources/finance-mcp/duckdb-runtime
+    to: finance-mcp/duckdb-runtime
 mac:
   icon: resources/icons/yoraito.icns
 linux:
