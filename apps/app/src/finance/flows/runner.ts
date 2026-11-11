@@ -3,6 +3,7 @@ import type { FinanceTool } from "../tools/registry";
 import {
   flowDefinitionSchema,
   type FlowDefinition,
+  type FlowException,
   type FlowInputs,
   type FlowApproval,
   type FlowRunManifest,
@@ -209,19 +210,44 @@ export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "g
       }
     });
   }
+  // An explicit, recorded exception excuses one of three rules on one step, and nothing else.
+  const exceptions = parsed.data.exceptions ?? [];
+  const stepIds = new Set(parsed.data.steps.map((step) => step.id));
+  const usedExceptions = new Set<number>();
+  const excused = (rule: FlowException["rule"], stepId: string): boolean => {
+    const index = exceptions.findIndex((exception) => exception.rule === rule && exception.stepId === stepId);
+    if (index === -1) return false;
+    usedExceptions.add(index);
+    return true;
+  };
+  const seenExceptions = new Set<string>();
+  exceptions.forEach((exception) => {
+    const key = `${exception.rule} ${exception.stepId}`;
+    if (seenExceptions.has(key)) {
+      errors.push(`exceptions: "${exception.rule}" on step ${exception.stepId} is listed more than once. Keep one entry for it.`);
+    }
+    seenExceptions.add(key);
+    if (!stepIds.has(exception.stepId)) {
+      errors.push(`exceptions: "${exception.rule}" names step "${exception.stepId}", which is not a step of this flow. Use the id of the step the exception is for, or remove the entry.`);
+    }
+  });
   for (const step of parsed.data.steps) {
     for (const [key, value] of stringFields(step.input)) {
-      if (key === "snapshotId" && !value.includes("{{")) {
+      if (key === "snapshotId" && !value.includes("{{") && !excused("snapshot_literal", step.id)) {
         errors.push(`${step.id}: snapshotId "${value}" is written into the flow. A snapshot is created fresh every time the flow runs, so a fixed one would read last month. Use the id the loading step returns, for example {{steps.<loadStepId>.snapshotId}}.`);
       }
-      if (key === "table" && !value.includes("{{") && PERIOD_IN_NAME.test(value)) {
+      if (key === "table" && !value.includes("{{") && PERIOD_IN_NAME.test(value) && !excused("period_in_table_name", step.id)) {
         errors.push(`${step.id}: table name "${value}" has a year and month in it. A flow repeats every period, so give the table a neutral name such as bank_statement or ledger and take the period from an input.`);
       }
-      if (key === "sql" && PERIOD_TABLE_IN_SQL.test(value)) {
+      if (key === "sql" && PERIOD_TABLE_IN_SQL.test(value) && !excused("period_in_sql", step.id)) {
         errors.push(`${step.id}: the SQL names a table with a year and month in it (${value.match(PERIOD_TABLE_IN_SQL)?.[0]}). A flow repeats every period, so load the files under neutral table names and use those in the SQL.`);
       }
     }
   }
+  exceptions.forEach((exception, index) => {
+    if (usedExceptions.has(index) || !stepIds.has(exception.stepId)) return;
+    errors.push(`exceptions: "${exception.rule}" on step ${exception.stepId} excuses nothing, because that step does not break this rule. Remove the entry.`);
+  });
   // A step whose input is the wrong shape would stop the run the first time it is used. Say so now, with the
   // operation's own message, instead of when the next month's files are loaded.
   for (const step of parsed.data.steps) {
@@ -409,7 +435,7 @@ export async function runFlow(
   if (options.resume) {
     await options.ledger?.append({ actor, runId: state.runId, type: "run.resumed", data: { approvalId: options.resume.approval.id } });
   } else {
-    await options.ledger?.append({ actor, runId: state.runId, type: "run.started", data: { flowId: flow.id, flowVersion: flow.version, flowHash: state.flowHash, inputHash: state.inputHash } });
+    await options.ledger?.append({ actor, runId: state.runId, type: "run.started", data: { flowId: flow.id, flowVersion: flow.version, flowHash: state.flowHash, inputHash: state.inputHash, exceptions: flow.exceptions ?? [] } });
   }
   const order = state.order ?? topologicalOrder(flow.steps as FlowStep[]).order;
   for (let index = startIndex; index < order.length; index += 1) {
