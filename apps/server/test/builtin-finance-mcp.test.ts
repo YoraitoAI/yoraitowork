@@ -35,10 +35,25 @@ describe("built-in finance MCP", () => {
     const path = serverFile();
     const mcp = mergeBuiltinFinanceMcp(
       { [FINANCE_MCP_NAME]: { type: "local", command: ["custom"] } },
-      { YORAITO_FINANCE_MCP_SERVER: path, YORAITO_FINANCE_MCP_RUNTIME: "bun" },
+      { OPENWORK_DESKTOP_DISTRIBUTION: "yoraito", YORAITO_FINANCE_MCP_SERVER: path, YORAITO_FINANCE_MCP_RUNTIME: "bun" },
     ) as Record<string, { command: string[]; type?: string }>;
     expect(mcp[FINANCE_MCP_NAME]?.command).toEqual(["custom"]);
     expect(mcp[FINANCE_MCP_NAME]?.type).toBe("local");
+  });
+
+  test("the Yoraito build adds the entry when the server file exists", () => {
+    const path = serverFile();
+    const mcp = mergeBuiltinFinanceMcp({}, { OPENWORK_DESKTOP_DISTRIBUTION: "yoraito", YORAITO_FINANCE_MCP_SERVER: path, YORAITO_FINANCE_MCP_RUNTIME: "bun" });
+    expect(Object.keys(mcp)).toEqual([FINANCE_MCP_NAME]);
+    expect(mcp[FINANCE_MCP_NAME]).toMatchObject({ type: "local", enabled: true, command: ["bun", path] });
+  });
+
+  test("plain OpenWork never gets the entry, even with the server path set", () => {
+    const path = serverFile();
+    const env = { YORAITO_FINANCE_MCP_SERVER: path, YORAITO_FINANCE_MCP_RUNTIME: "bun" };
+    expect(mergeBuiltinFinanceMcp({}, env)).toEqual({});
+    expect(mergeBuiltinFinanceMcp({}, { ...env, OPENWORK_DESKTOP_DISTRIBUTION: "public" })).toEqual({});
+    expect(mergeBuiltinFinanceMcp({ other: { type: "local" } }, { ...env, OPENWORK_DESKTOP_DISTRIBUTION: "cloud" })).toEqual({ other: { type: "local" } });
   });
 });
 
