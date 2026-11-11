@@ -128,6 +128,7 @@ import { useLiveReplyModelFeature } from "@/react-app/domains/session/chat/use-l
 import { AppsPage } from "@/react-app/domains/apps/apps-page";
 import { DashboardPage } from "@/react-app/domains/dashboard/dashboard-page";
 import { FinanceFlowsPage } from "@/react-app/domains/finance-flows/finance-flows-page";
+import { localFlag } from "@/app/lib/distribution";
 import { useDashboardDeploymentAvailability } from "@/react-app/domains/dashboard/dashboard-availability";
 import { useAutomationDeploymentEnabled } from "@/react-app/domains/automations/automation-availability";
 import { automationsStateChangedEvent } from "@/react-app/domains/automations/automation-events";
@@ -4045,6 +4046,7 @@ export function SessionRoute() {
       onOpenRemoteTask={remoteHelperViewEnabled ? openRemoteTask : undefined}
       primarySlot={activityRouteActive ? <ActivityPage onTrySkill={trySkillInNewSession} /> : financeFlowsOpen ? (
         <FinanceFlowsPage
+          simple={localFlag(local.prefs.featureFlags?.financeFlowsSimple)}
           onClose={() => setFinanceFlowsOpen(false)}
           captureSessions={captureSessions}
           onCaptureSession={captureFinanceSession}
