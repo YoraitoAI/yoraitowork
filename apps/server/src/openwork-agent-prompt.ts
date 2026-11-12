@@ -71,6 +71,35 @@ If the flag is absent/false, openwork_context is unavailable, or the question to
 ${OPENWORK_CONNECT_ROUTING_INSTRUCTION}`;
 
 /**
+ * How to write a finance flow. A flow is saved once and repeats every period, so
+ * it has to be written for next period, not for the files in front of the model.
+ * These are the rules the flow validator enforces (apps/app/src/finance/flows/
+ * runner.ts) and finance_flow_draft describes; saying them up front means a flow
+ * is right the first time instead of being refused and rewritten. The validator
+ * stays as the safety net.
+ */
+export const FINANCE_FLOW_INSTRUCTION = `## Saving finance flows
+
+A flow is saved once and repeats every period. Write it for next period, not for the files you were just given.
+
+- Check a flow with finance_flow_draft before finance_flow_freeze. Never run a flow to test it.
+- Give every loaded table a neutral name with "table" on its data.ingest source, for example bank_statement. Never name a table after a file, a year or a month, and use that same name in every step that reads it.
+- Take file paths, report paths and periods from inputs ({{inputs.name}}), never from a literal.
+- Pass a loading step's snapshot on with {{steps.<stepId>.snapshotId}}. Never write a snapshot id.
+- Read an earlier step's value with {{steps.<stepId>.field}} or {{steps.<stepId>.rows.0.column}}.
+- Name the heading row instead of "auto".
+- Add a data.contract step for each loaded table, put an approval on every write step, and make the flow output exactly steps.<stepId>.
+- If finance_flow_draft or finance_flow_freeze refuses a flow, fix the reason it gives and draft again. If you cannot, show the user the exact error.`;
+
+/**
+ * Adds the finance flow rules to a prompt when the finance tools are present. A
+ * chat without them never sees rules about tools it does not have.
+ */
+export function withFinanceFlowInstruction(prompt: string, financeToolsPresent: boolean): string {
+  return financeToolsPresent ? `${prompt}\n\n${FINANCE_FLOW_INSTRUCTION}` : prompt;
+}
+
+/**
  * Appends the organization's Prompts (written by its admins in Den, already
  * ordered: everyone's first, then each of the member's teams by name) to an
  * OpenWork prompt. Without any, the prompt is returned unchanged.
