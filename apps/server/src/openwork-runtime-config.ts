@@ -47,10 +47,10 @@ import {
   type RuntimeOpencodeConfig,
 } from "./runtime-opencode-config-store.js";
 import { CONNECT_MCP_SERVER_NAME_PREFIX } from "./connect-mcp-server-catalog.js";
-import { mergeBuiltinFinanceMcp } from "./builtin-finance-mcp.js";
+import { builtinFinanceMcp, mergeBuiltinFinanceMcp } from "./builtin-finance-mcp.js";
 import { smallModelProfileTools } from "./yoraito-small-model-profile.js";
 import { withoutCloudMcp, yoraitoCloudToolsOff, yoraitoWebToolsAsk } from "./yoraito-local-only.js";
-import { appendOrganizationPrompts, OPENWORK_AGENT_PROMPT } from "./openwork-agent-prompt.js";
+import { appendOrganizationPrompts, OPENWORK_AGENT_PROMPT, withFinanceFlowInstruction } from "./openwork-agent-prompt.js";
 
 export async function buildOpenworkRuntimeConfigObject(
   config?: ServerConfig,
@@ -106,7 +106,7 @@ export function buildOpenworkRuntimeConfigObjectFromSnapshot(
         description: "OpenWork default agent",
         mode: "primary",
         temperature: 0.2,
-        prompt: appendOrganizationPrompts(OPENWORK_AGENT_PROMPT, managedPrompt),
+        prompt: appendOrganizationPrompts(withFinanceFlowInstruction(OPENWORK_AGENT_PROMPT, builtinFinanceMcp() !== null), managedPrompt),
         ...(smallModelTools ? { tools: smallModelTools } : {}),
         permission: {
           ...permissions,
