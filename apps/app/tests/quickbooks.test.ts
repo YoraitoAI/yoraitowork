@@ -41,6 +41,16 @@ describe("QuickBooks read connector", () => {
     expect(await client.getProfitLoss({ start: "2026-09-01", end: "2026-09-30" })).toHaveProperty("Header");
   });
 
+  test("reads the trial balance and cash flow, passing the basis when one is named", async () => {
+    const server = await fake();
+    const client = createQuickBooksClient(config(server));
+    expect(await client.getTrialBalance({ start: "2026-02-01", end: "2026-02-28", accountingMethod: "Accrual" })).toHaveProperty("Header.ReportName", "TrialBalance");
+    expect(server.state.lastReportQuery).toContain("accounting_method=Accrual");
+    expect(server.state.lastReportQuery).toContain("start_date=2026-02-01");
+    expect(await client.getCashFlow({ start: "2026-02-01", end: "2026-02-28" })).toHaveProperty("Header.ReportName", "CashFlow");
+    expect(server.state.lastReportQuery).not.toContain("accounting_method");
+  });
+
   test("searches transactions by entity and date range", async () => {
     const server = await fake();
     const client = createQuickBooksClient(config(server));

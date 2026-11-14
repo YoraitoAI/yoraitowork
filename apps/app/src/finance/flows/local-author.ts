@@ -22,6 +22,7 @@ const OPERATIONS = `Available operations:
 - check.equals {label, actual, expected, tolerance?}
 - artifact.write {path, content, encoding?: "utf8"|"base64"}
 - report.pack {path, title, items, cells, lineage?, evidence?}
+- report.statements {path, title, entity, period, basis?, preparedBy?, statements:[{title, columns:[text], rows:[{label, values:[number], style?:"normal"|"heading"|"subtotal"|"total", indent?}]} or {title?, quickbooks: <data of a finance.quickbooks report step>}]} -> formatted PDF pack
 Use only these operations. A flow is data; do not invent client-specific operation names.`;
 
 const SYSTEM = `You draft Yoraito finance flows. Return ONLY one JSON object, no markdown.

@@ -70,18 +70,24 @@ describe("finance tool registry", () => {
       "finance.journal.propose_as_user",
       "finance.journal.verify_approval",
       "finance.operation.run",
+      "finance.quickbooks.accounts",
       "finance.quickbooks.balance_sheet",
+      "finance.quickbooks.cash_flow",
       "finance.quickbooks.company",
       "finance.quickbooks.expenses",
       "finance.quickbooks.invoices",
       "finance.quickbooks.journal_post",
       "finance.quickbooks.journal_void",
       "finance.quickbooks.profit_loss",
+      "finance.quickbooks.recategorize_apply",
+      "finance.quickbooks.recategorize_propose",
       "finance.quickbooks.transactions",
+      "finance.quickbooks.trial_balance",
       "human.step",
       "query.duckdb",
       "query.sql",
       "report.pack",
+      "report.statements",
       "shell.run",
       "table.dedupe",
       "table.filter",
@@ -93,8 +99,8 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(86);
-    expect(financeTools.mcpTools()).toHaveLength(53);
+    expect(financeTools.list()).toHaveLength(92);
+    expect(financeTools.mcpTools()).toHaveLength(58);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");
