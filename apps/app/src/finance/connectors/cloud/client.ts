@@ -353,7 +353,7 @@ export function createCloudClient(connection: CloudConnection, fetchImpl: FetchL
         created = await json(graphBase(`${drivePath}/root:/${target.path}:/content?@microsoft.graph.conflictBehavior=fail`), {
           method: "PUT",
           headers: { "Content-Type": "application/octet-stream" },
-          body: input.bytes,
+          body: input.bytes as unknown as BodyInit,
         }) as Record<string, unknown>;
       } catch (error) {
         if (error instanceof CloudError && error.status === 409) {
