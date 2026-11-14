@@ -26,3 +26,15 @@ test("isolates client storage and preserves legacy data in the default client", 
     await assert.rejects(() => registry.setActive("missing"), /Unknown client/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("a new profile's first company has a neutral name, not the computer account's name", async () => {
+  const root = mkdtempSync(join(tmpdir(), "yoraito-clients-name-"));
+  try {
+    const registry = createClientRegistry(root);
+    const { clients } = await registry.list();
+    assert.equal(clients.length, 1);
+    assert.equal(clients[0].id, "default");
+    assert.equal(clients[0].name, "My company");
+    assert.notEqual(clients[0].name, (await import("node:os")).userInfo().username);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
+import { isYoraitoBuild } from "./yoraito-local-only.js";
+
 export const FINANCE_MCP_NAME = "yoraito-finance";
 
 export type BuiltinFinanceMcp = {
@@ -109,11 +111,15 @@ export function builtinFinanceMcp(env: Env = process.env): BuiltinFinanceMcp | n
   };
 }
 
+/**
+ * Plain OpenWork never gets the finance MCP: it is added only for the YoraitoWork build
+ * (OPENWORK_DESKTOP_DISTRIBUTION=yoraito), whatever else is set in the environment.
+ */
 export function mergeBuiltinFinanceMcp(
   mcp: Record<string, Record<string, unknown>> = {},
   env: Env = process.env,
 ): Record<string, Record<string, unknown>> {
-  const builtin = builtinFinanceMcp(env);
+  const builtin = isYoraitoBuild(env) ? builtinFinanceMcp(env) : null;
   return {
     ...(builtin ? { [builtin.name]: builtin.config } : {}),
     ...mcp,

@@ -739,7 +739,16 @@ export function AdvancedWorkspaceRunModeSection() {
   );
 }
 
+/** These two switches belong to the YoraitoWork build; plain OpenWork does not show them. */
+export function showYoraitoAdvancedSections(yoraito: boolean = isYoraitoDistribution()): boolean {
+  return yoraito;
+}
+
 export function AdvancedComposerFilePickerSection() {
+  return showYoraitoAdvancedSections() ? <ComposerFilePickerSectionBody /> : null;
+}
+
+function ComposerFilePickerSectionBody() {
   const { composerNativeFilePickerEnabled, toggleComposerNativeFilePicker } = useFeatureFlagsPreferences();
   const restricted = useDesktopRestriction("allowControlSettings");
   return (
@@ -770,6 +779,10 @@ export function AdvancedComposerFilePickerSection() {
 }
 
 export function AdvancedFlowsPageSection() {
+  return showYoraitoAdvancedSections() ? <FlowsPageSectionBody /> : null;
+}
+
+function FlowsPageSectionBody() {
   const { financeFlowsSimpleEnabled, toggleFinanceFlowsSimple } = useFeatureFlagsPreferences();
   const restricted = useDesktopRestriction("allowControlSettings");
   return (
@@ -791,6 +804,40 @@ export function AdvancedFlowsPageSection() {
               checked={financeFlowsSimpleEnabled}
               disabled={restricted || !isDesktopRuntime()}
               onCheckedChange={toggleFinanceFlowsSimple}
+            />
+          </LayoutSectionItemHeaderActions>
+        </LayoutSectionItemHeader>
+      </LayoutSectionItem>
+    </LayoutSection>
+  );
+}
+
+export function AdvancedCloudDestinationsSection() {
+  return showYoraitoAdvancedSections() ? <CloudDestinationsSectionBody /> : null;
+}
+
+function CloudDestinationsSectionBody() {
+  const { hideCloudDestinationsEnabled, toggleHideCloudDestinations } = useFeatureFlagsPreferences();
+  const restricted = useDesktopRestriction("allowControlSettings");
+  return (
+    <LayoutSection id="advanced-cloud-destinations">
+      <LayoutSectionHeader>
+        <LayoutSectionTitle>Sidebar</LayoutSectionTitle>
+        <LayoutSectionDescription>Which sections the sidebar shows.</LayoutSectionDescription>
+      </LayoutSectionHeader>
+      <LayoutSectionItem>
+        <LayoutSectionItemHeader>
+          <LayoutSectionItemTitle>Show only what works on this computer</LayoutSectionItemTitle>
+          <LayoutSectionItemDescription>
+            Hides Dashboard and Automations while you are not signed in. Turn it off to show them again.
+          </LayoutSectionItemDescription>
+          <LayoutSectionItemHeaderActions>
+            <Switch
+              data-testid="hide-cloud-destinations-flag"
+              aria-label="Show only what works on this computer"
+              checked={hideCloudDestinationsEnabled}
+              disabled={restricted || !isDesktopRuntime()}
+              onCheckedChange={toggleHideCloudDestinations}
             />
           </LayoutSectionItemHeaderActions>
         </LayoutSectionItemHeader>

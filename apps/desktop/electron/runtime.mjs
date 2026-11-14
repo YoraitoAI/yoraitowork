@@ -20,6 +20,7 @@ import {
   resolveWorkspaceOpencodeConfigPath,
   setEnv,
 } from "@openwork/paths";
+import { financeToolsEnabled } from "./desktop-distribution.mjs";
 import {
   dedupeCertificates,
   resolveSystemCaBundle,
@@ -1437,6 +1438,7 @@ export function createRuntimeManager({
   anonymousInference = undefined,
   workspaceMkdir = mkdir,
   workspacePlatform = process.platform,
+  distribution = undefined,
 }) {
   const inheritedProcessEnv = { ...process.env };
   let injectedUserEnvKeys = new Set();
@@ -1926,6 +1928,8 @@ export function createRuntimeManager({
   }
 
   function configureBuiltinFinanceMcpEnv() {
+    // Plain OpenWork flavors get no finance MCP and no YORAITO_* environment.
+    if (!financeToolsEnabled(distribution)) return;
     if (process.env.YORAITO_FINANCE_MCP_SERVER?.trim()) return;
     const packaged = app.isPackaged && process.resourcesPath
       ? path.join(process.resourcesPath, "finance-mcp", "server.mjs")

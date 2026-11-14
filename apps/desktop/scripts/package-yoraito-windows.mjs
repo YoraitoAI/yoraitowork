@@ -72,7 +72,7 @@ function stageWindowsDuckdb() {
 }
 
 run(process.execPath, [resolve(repoRoot, "scripts/check-no-ee.mjs")], { cwd: repoRoot });
-run(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["--filter", "@openwork/desktop", "build:electron"], {
+run(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["--filter", "@openwork/desktop", "build:electron:yoraito"], {
   cwd: repoRoot,
   env: { ...process.env, TARGET: target },
 });
