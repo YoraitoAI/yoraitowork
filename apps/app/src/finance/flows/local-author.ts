@@ -20,6 +20,7 @@ const OPERATIONS = `Available operations:
 - workbook.write {path, sheets:[{name, header?: boolean, rows}]}
 - workbook.template {templatePath, path, cells:[{sheet, cell, value?, formula?, source?}]}
 - check.equals {label, actual, expected, tolerance?}
+- check.trial_balance {report: <data of a finance.quickbooks.trial_balance step>, label?, tolerance?} -> fails unless debits equal credits
 - artifact.write {path, content, encoding?: "utf8"|"base64"}
 - report.pack {path, title, items, cells, lineage?, evidence?}
 - report.statements {path, title, entity, period, basis?, preparedBy?, statements:[{title, columns:[text], rows:[{label, values:[number], style?:"normal"|"heading"|"subtotal"|"total", indent?}]} or {title?, quickbooks: <data of a finance.quickbooks report step>}]} -> formatted PDF pack
