@@ -18,6 +18,24 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
     lastVoidBody: null,
     failToken: false,
     failApi: 0,
+    accounts: [
+      { Id: "60", Name: "Uncategorized Expense", FullyQualifiedName: "Uncategorized Expense", AccountType: "Expense", AccountSubType: "OtherMiscellaneousServiceCost", Classification: "Expense", Active: true },
+      { Id: "61", Name: "Software", FullyQualifiedName: "Operating:Software", AccountType: "Expense", AccountSubType: "OfficeGeneralAdministrativeExpenses", Classification: "Expense", Active: true },
+      { Id: "62", Name: "Travel", FullyQualifiedName: "Operating:Travel", AccountType: "Expense", AccountSubType: "TravelMeals", Classification: "Expense", Active: true },
+    ],
+    purchaseUpdates: 0,
+    lastPurchaseBody: null,
+    ignoreUpdate: false,
+    purchase: {
+      Id: "p-1",
+      SyncToken: "3",
+      TxnDate: "2026-02-10",
+      TotalAmt: 150,
+      Line: [
+        { Id: "1", Amount: 100, Description: "Figma", DetailType: "AccountBasedExpenseLineDetail", AccountBasedExpenseLineDetail: { AccountRef: { value: "60", name: "Uncategorized Expense" } } },
+        { Id: "2", Amount: 50, Description: "Stationery", DetailType: "AccountBasedExpenseLineDetail", AccountBasedExpenseLineDetail: { AccountRef: { value: "60", name: "Uncategorized Expense" } } },
+      ],
+    },
   };
 
   const server = createServer(async (req, res) => {
@@ -54,6 +72,9 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
     }
     if (url.pathname.endsWith("/query")) {
       state.lastQuery = String(url.searchParams.get("query") ?? "");
+      if (state.lastQuery.includes("from Account")) {
+        return send(res, 200, { QueryResponse: { Account: state.accounts } });
+      }
       if (state.lastQuery.includes("Invoice")) {
         return send(res, 200, { QueryResponse: { Invoice: [{ Id: "1", TotalAmt: 125000 }] } });
       }
@@ -64,6 +85,26 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
     }
     if (url.pathname.endsWith("/reports/ProfitAndLoss")) {
       return send(res, 200, { Header: { ReportName: "ProfitAndLoss" }, Rows: { Row: [] } });
+    }
+    if (url.pathname.endsWith("/purchase/p-1") && req.method === "GET") {
+      return send(res, 200, { Purchase: state.purchase });
+    }
+    if (url.pathname.endsWith("/purchase") && req.method === "POST") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      state.lastPurchaseBody = JSON.parse(body || "{}");
+      state.purchaseUpdates += 1;
+      // `ignoreUpdate` simulates QuickBooks accepting a write but not applying it, to test the read-back.
+      if (!state.ignoreUpdate) state.purchase = { ...state.lastPurchaseBody, SyncToken: String(Number(state.purchase.SyncToken) + 1) };
+      return send(res, 200, { Purchase: state.purchase });
+    }
+    if (url.pathname.endsWith("/reports/TrialBalance")) {
+      state.lastReportQuery = url.search;
+      return send(res, 200, { Header: { ReportName: "TrialBalance" }, Rows: { Row: [] } });
+    }
+    if (url.pathname.endsWith("/reports/CashFlow")) {
+      state.lastReportQuery = url.search;
+      return send(res, 200, { Header: { ReportName: "CashFlow" }, Rows: { Row: [] } });
     }
     send(res, 404, { error: "not found" });
   });

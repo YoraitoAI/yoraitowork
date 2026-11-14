@@ -127,13 +127,43 @@ export type QuickBooksJournal = {
   raw: unknown;
 };
 
+export type QuickBooksAccount = {
+  id: string;
+  name: string;
+  fullyQualifiedName: string;
+  accountType: string;
+  accountSubType: string;
+  classification: string;
+  active: boolean;
+};
+
+/** Transactions whose lines carry an account that can be changed after the fact (bank-feed categorisation). */
+export type QuickBooksRecategorizableEntity = "Purchase" | "Deposit";
+
+export type QuickBooksTransactionRecord = {
+  Id: string;
+  SyncToken: string;
+  TotalAmt?: number;
+  TxnDate?: string;
+  Line?: Array<Record<string, unknown> & { Id?: string; Amount?: number; Description?: string }>;
+} & Record<string, unknown>;
+
+/** Reports follow the company's default basis unless a close names one explicitly. */
+export type QuickBooksAccountingMethod = "Accrual" | "Cash";
+
 export type QuickBooksClient = {
   getCompany(): Promise<unknown>;
   listInvoices(input?: { since?: string; limit?: number }): Promise<unknown>;
   listExpenses(input?: { since?: string; limit?: number }): Promise<unknown>;
   searchTransactions(input: { entity: "Purchase" | "Deposit" | "JournalEntry" | "Transfer"; start: string; end: string; limit?: number }): Promise<unknown>;
-  getBalanceSheet(input?: { asOf?: string }): Promise<unknown>;
-  getProfitLoss(input: { start: string; end: string }): Promise<unknown>;
+  getBalanceSheet(input?: { asOf?: string; accountingMethod?: QuickBooksAccountingMethod }): Promise<unknown>;
+  getProfitLoss(input: { start: string; end: string; accountingMethod?: QuickBooksAccountingMethod }): Promise<unknown>;
+  getTrialBalance(input: { start: string; end: string; accountingMethod?: QuickBooksAccountingMethod }): Promise<unknown>;
+  getCashFlow(input: { start: string; end: string }): Promise<unknown>;
+  listAccounts(input?: { includeInactive?: boolean }): Promise<QuickBooksAccount[]>;
+  getTransaction(input: { entity: QuickBooksRecategorizableEntity; id: string }): Promise<QuickBooksTransactionRecord>;
+  /** Full update: `body` is the whole transaction as read (Id and SyncToken included), with the intended edits. */
+  updateTransaction(input: { entity: QuickBooksRecategorizableEntity; body: QuickBooksTransactionRecord }): Promise<QuickBooksTransactionRecord>;
   createJournalEntry(input: QuickBooksJournalInput): Promise<QuickBooksJournal>;
   getJournalEntry(id: string): Promise<QuickBooksJournal>;
   voidJournalEntry(input: { id: string; syncToken: string }): Promise<QuickBooksJournal>;
@@ -312,12 +342,57 @@ export function createQuickBooksClient(
       return query(`select * from ${entity} where TxnDate >= '${start}' and TxnDate <= '${end}'`, input.limit ?? SEARCH_ROW_CAP);
     },
     getBalanceSheet: (input = {}) =>
-      request(`/company/${config.realmId}/reports/BalanceSheet`, input.asOf ? { date: input.asOf } : undefined),
+      request(`/company/${config.realmId}/reports/BalanceSheet`, {
+        ...(input.asOf ? { date: input.asOf } : {}),
+        ...(input.accountingMethod ? { accounting_method: input.accountingMethod } : {}),
+      }),
     getProfitLoss: (input) =>
       request(`/company/${config.realmId}/reports/ProfitAndLoss`, {
         start_date: input.start,
         end_date: input.end,
+        ...(input.accountingMethod ? { accounting_method: input.accountingMethod } : {}),
       }),
+    getTrialBalance: (input) =>
+      request(`/company/${config.realmId}/reports/TrialBalance`, {
+        start_date: input.start,
+        end_date: input.end,
+        ...(input.accountingMethod ? { accounting_method: input.accountingMethod } : {}),
+      }),
+    getCashFlow: (input) =>
+      request(`/company/${config.realmId}/reports/CashFlow`, {
+        start_date: input.start,
+        end_date: input.end,
+      }),
+    async listAccounts(input = {}) {
+      const result = await query(`select * from Account${input.includeInactive ? "" : " where Active = true"}`, SEARCH_ROW_CAP) as {
+        QueryResponse?: { Account?: Array<Record<string, unknown>> };
+        truncated?: boolean;
+      };
+      if (result.truncated) throw new QuickBooksError("bad_response", "The chart of accounts is larger than this connector reads in one call.");
+      return (result.QueryResponse?.Account ?? []).map((account) => ({
+        id: String(account.Id),
+        name: String(account.Name ?? ""),
+        fullyQualifiedName: String(account.FullyQualifiedName ?? account.Name ?? ""),
+        accountType: String(account.AccountType ?? ""),
+        accountSubType: String(account.AccountSubType ?? ""),
+        classification: String(account.Classification ?? ""),
+        active: account.Active !== false,
+      }));
+    },
+    async getTransaction(input) {
+      const key = input.entity;
+      const response = await request(`/company/${config.realmId}/${key.toLowerCase()}/${encodeURIComponent(input.id)}`) as Record<string, QuickBooksTransactionRecord | undefined>;
+      const record = response[key];
+      if (!record?.Id) throw new QuickBooksError("bad_response", `QuickBooks returned no ${key} for id ${input.id}.`);
+      return record;
+    },
+    async updateTransaction(input) {
+      const key = input.entity;
+      const response = await writeJson(`/company/${config.realmId}/${key.toLowerCase()}`, input.body) as Record<string, QuickBooksTransactionRecord | undefined>;
+      const record = response[key];
+      if (!record?.Id) throw new QuickBooksError("bad_response", `QuickBooks returned no ${key} after the update.`);
+      return record;
+    },
     async createJournalEntry(input) {
       const body = {
         TxnDate: input.date,
