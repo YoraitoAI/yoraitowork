@@ -23,7 +23,7 @@ describe("finance MCP stdio process", () => {
       clients.push(client);
       await client.connect(transport);
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(53);
+      expect(tools).toHaveLength(58);
     },
     20_000,
   );
@@ -38,7 +38,7 @@ describe("finance MCP stdio process", () => {
     clients.push(client);
     await client.connect(transport);
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(53);
+    expect(tools).toHaveLength(58);
     expect(tools.map((tool) => tool.name)).toContain("finance_analysis_ratios");
   }, 20_000);
 });
