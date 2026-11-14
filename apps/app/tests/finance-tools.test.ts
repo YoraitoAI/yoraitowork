@@ -38,6 +38,7 @@ describe("finance tool registry", () => {
       "finance.connector.health",
       "finance.drive.read",
       "finance.drive.search",
+      "finance.drive.upload",
       "finance.email.attachment",
       "finance.email.read",
       "finance.email.search",
@@ -100,8 +101,8 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(93);
-    expect(financeTools.mcpTools()).toHaveLength(58);
+    expect(financeTools.list()).toHaveLength(94);
+    expect(financeTools.mcpTools()).toHaveLength(59);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");
