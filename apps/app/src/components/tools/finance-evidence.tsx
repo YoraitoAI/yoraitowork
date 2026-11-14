@@ -32,6 +32,7 @@ const LABELS: Record<string, string> = {
   "finance.email.attachment": "Email attachment",
   "finance.drive.search": "Drive search",
   "finance.drive.read": "Drive read",
+  "finance.drive.upload": "OneDrive archive",
   "finance.flow.run": "Flow run",
   "finance.flow.run_stored": "Saved flow run",
   "finance.flow.resume": "Flow resumed",

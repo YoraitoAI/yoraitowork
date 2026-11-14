@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openXlsxWorkbook } from "@openwork/workbook";
 import { documentExtractTool } from "../src/finance/operations/document";
 import { formatAmount, parseReportValue, quickBooksReportToStatement, reportStatementsTool } from "../src/finance/operations/statements";
 
@@ -141,6 +142,101 @@ describe("report.statements", () => {
     try {
       await expect(build(dir, [{ title: "TB", columns: ["Debit"], rows: [{ label: "Cash", values: [1, 2] }] }]))
         .rejects.toThrow('Statement "TB", row "Cash" has 2 values but the statement has 1 columns');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("report.statements as Excel", () => {
+  const frame = { title: "February close pack", entity: "Elite Research", period: "February 2026", basis: "Accrual", preparedBy: "Priya", preparedOn: "2026-03-05" };
+  const trialBalance = {
+    title: "Trial balance", columns: ["Debit", "Credit"],
+    rows: [
+      { label: "Assets", values: [], style: "heading" },
+      { label: "Cash at bank", values: [4200.1, null], indent: 1 },
+      { label: "Revenue", values: [null, 4200.1] },
+      { label: "Total", values: [4200.1, 4200.1], style: "total" },
+    ],
+  };
+
+  async function write(dir: string, statements: unknown[], extra: Record<string, unknown> = {}, name = "pack.xlsx") {
+    const path = join(dir, name);
+    const result = await reportStatementsTool.run({ path, ...frame, statements, ...extra } as never) as { format: string; sheets?: Array<{ name: string; rows: number }>; bytes: number; sha256: string };
+    const workbook = await openXlsxWorkbook(new Uint8Array(readFileSync(path)));
+    const sheet = async (title: string) => {
+      const info = workbook.sheets.find((entry) => entry.name === title)!;
+      return workbook.readSheet(info);
+    };
+    return { path, result, workbook, sheet };
+  }
+
+  test("Excel is the default; numbers are real numbers with an accounting format", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-xl-"));
+    try {
+      const { result, workbook, sheet } = await write(dir, [{ title: "Profit and loss", quickbooks: profitLoss }, trialBalance]);
+      expect(result.format).toBe("xlsx");
+      expect(workbook.sheets.map((entry) => entry.name)).toEqual(["Cover", "Profit and loss", "Trial balance"]);
+      const pl = await sheet("Profit and loss");
+      const quantum = pl.cells.find((cell) => cell.rawValue === "12000.5")!;
+      expect(quantum).toBeDefined();
+      expect(quantum.numberFormat).toBe("#,##0.00_);(#,##0.00)");
+      expect(pl.cells.find((cell) => cell.rawValue === "-1500")).toBeDefined();
+      const labels = pl.cells.filter((cell) => cell.type === "inline_string").map((cell) => cell.displayedValue ?? cell.rawValue);
+      expect(labels).toEqual(expect.arrayContaining(["Quantum", "Total Income", "Net Income", "2026-02-01 to 2026-02-28 | Accrual basis | USD"]));
+      const cover = await sheet("Cover");
+      const coverText = cover.cells.map((cell) => cell.displayedValue ?? cell.rawValue);
+      expect(coverText).toEqual(expect.arrayContaining(["February close pack", "Elite Research", "Accrual", "Priya", "2026-03-05", "Trial balance"]));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a rule runs across empty cells of a total row, and the header row is frozen", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-xl-"));
+    try {
+      const { path, sheet } = await write(dir, [{ title: "Trial balance", columns: ["Debit", "Credit"], rows: [{ label: "Total", values: [5, null], style: "total" }] }]);
+      const tb = await sheet("Trial balance");
+      expect(tb.cells.filter((cell) => cell.row === 6).map((cell) => cell.column)).toEqual([1, 2]); // the reader skips empty cells
+      const { readZipTextEntry, listZipEntries, zipEntryMap } = await import("@openwork/workbook");
+      const bytes = new Uint8Array(readFileSync(path));
+      const sheetXml = await readZipTextEntry(bytes, zipEntryMap(await listZipEntries(bytes)), "xl/worksheets/sheet2.xml") ?? "";
+      // The empty credit cell (C6) is still written, with the total's style, so the rule has no gap.
+      const blank = sheetXml.match(/<c r="C6" s="(\d+)"\/>/);
+      const debit = sheetXml.match(/<c r="B6" s="(\d+)"><v>5<\/v><\/c>/);
+      expect(blank).not.toBeNull();
+      expect(debit).not.toBeNull();
+      expect(blank![1]).not.toBe("0"); // styled, not the plain default
+      expect(sheetXml).toContain('state="frozen"');
+      expect(sheetXml).toContain('ySplit="5"');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("text a PDF font cannot print is fine in Excel", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-xl-"));
+    try {
+      const { sheet } = await write(dir, [{ title: "Revenue", columns: ["Amount"], rows: [{ label: "Sales ₹", values: [1] }] }]);
+      const revenue = await sheet("Revenue");
+      expect(revenue.cells.some((cell) => (cell.displayedValue ?? cell.rawValue) === "Sales ₹")).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a sheet name Excel cannot use is rejected with the reason, never rewritten", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-xl-"));
+    try {
+      const row = { label: "x", values: [1] };
+      await expect(write(dir, [{ title: "Revenue / Expenses", columns: ["A"], rows: [row] }])).rejects.toThrow('The title "Revenue / Expenses" contains "/"');
+      await expect(write(dir, [{ title: "A very long statement title that goes past thirty-one characters", columns: ["A"], rows: [row] }])).rejects.toThrow("at most 31");
+      await expect(write(dir, [{ title: "P&L", columns: ["A"], rows: [row] }, { title: "p&l", columns: ["A"], rows: [row] }])).rejects.toThrow('Two statements would both be the sheet "p&l"');
+      await expect(write(dir, [{ title: "Cover", columns: ["A"], rows: [row] }])).rejects.toThrow("reserved");
+      const ok = await write(dir, [{ title: "Revenue / Expenses", sheetName: "Revenue and Expenses", columns: ["A"], rows: [row] }]);
+      expect(ok.workbook.sheets.map((entry) => entry.name)).toContain("Revenue and Expenses");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("the file extension and the format must agree, and one is required", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-xl-"));
+    try {
+      const row = { label: "x", values: [1] };
+      const statements = [{ title: "S", columns: ["A"], rows: [row] }];
+      await expect(write(dir, statements, { format: "pdf" }, "pack.xlsx")).rejects.toThrow("The path ends in .xlsx but the format is pdf");
+      await expect(write(dir, statements, {}, "pack")).rejects.toThrow("must end in .xlsx or .pdf");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

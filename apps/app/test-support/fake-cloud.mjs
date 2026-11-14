@@ -7,7 +7,7 @@ function send(res, status, body, contentType = "application/json") {
 }
 
 export function startFakeCloud({ port = 0 } = {}) {
-  const state = { tokenRequests: 0, googleCalls: 0, microsoftCalls: 0, lastAuth: "" };
+  const state = { tokenRequests: 0, googleCalls: 0, microsoftCalls: 0, lastAuth: "", uploadRequests: 0, lastUploadConflict: "", denyUpload: false, corruptUpload: false, uploads: new Map() };
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (url.pathname === "/token") {
@@ -57,6 +57,32 @@ export function startFakeCloud({ port = 0 } = {}) {
       }
       if (url.pathname.endsWith("/me/messages/m1/attachments")) return send(res, 200, { value: [{ id: "a1", name: "invoice.pdf", contentType: "application/pdf", size: 5 }] });
       if (url.pathname.endsWith("/me/messages/m1/attachments/a1/$value")) return send(res, 200, "hello", "application/octet-stream");
+      const uploadMatch = req.method === "PUT" ? decodeURIComponent(url.pathname).match(/\/me\/drive\/root:\/(.+):\/content$/) : null;
+      if (uploadMatch) {
+        state.uploadRequests += 1;
+        state.lastUploadConflict = url.searchParams.get("@microsoft.graph.conflictBehavior");
+        if (state.denyUpload) return send(res, 403, { error: "accessDenied" });
+        const path = uploadMatch[1];
+        if (state.uploads.has(path)) return send(res, 409, { error: "nameAlreadyExists" });
+        const chunks = [];
+        req.on("data", (chunk) => chunks.push(chunk));
+        req.on("end", () => {
+          const id = `up-${state.uploads.size + 1}`;
+          // `corruptUpload` simulates a provider that stores different bytes than it was sent.
+          const stored = state.corruptUpload ? Buffer.from("not what was sent") : Buffer.concat(chunks);
+          state.uploads.set(path, { id, bytes: stored, sent: Buffer.concat(chunks) });
+          send(res, 201, { id, name: path.split("/").pop(), size: stored.length, webUrl: `https://onedrive.example/${id}` });
+        });
+        return;
+      }
+      const uploaded = [...state.uploads.values()].find((entry) => url.pathname.endsWith(`/me/drive/items/${entry.id}`) || url.pathname.endsWith(`/me/drive/items/${entry.id}/content`));
+      if (uploaded) {
+        if (url.pathname.endsWith("/content")) {
+          res.writeHead(200, { "Content-Type": "application/octet-stream" });
+          return res.end(uploaded.bytes);
+        }
+        return send(res, 200, { id: uploaded.id, name: "uploaded", file: { mimeType: "application/octet-stream" }, size: uploaded.bytes.length, webUrl: `https://onedrive.example/${uploaded.id}` });
+      }
       if (url.pathname.endsWith("/me/drive/root/search(q='ledger')")) {
         return send(res, 200, { value: [{ id: "f1", name: "ledger.xlsx", file: { mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, size: 11, lastModifiedDateTime: "2026-09-30T00:00:00Z", webUrl: "https://onedrive.example/f1" }] });
       }

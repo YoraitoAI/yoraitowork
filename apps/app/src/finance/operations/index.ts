@@ -6,6 +6,7 @@ export { browserActionsTool, browserOperations, browserRunTool } from "./browser
 export { workbookTemplateOperations, workbookTemplateTool } from "./workbook-template";
 export { reportOperations, reportPackTool } from "./report";
 export { reportStatementsTool, statementOperations } from "./statements";
+export { checkOperations, checkTrialBalanceTool } from "./checks";
 export { shellOperations, shellRunTool } from "./shell";
 export { computerOperations, computerProgramTool } from "./computer";
 export { humanOperations, humanStepTool } from "./human";
