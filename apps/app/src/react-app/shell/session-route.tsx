@@ -129,6 +129,8 @@ import { AppsPage } from "@/react-app/domains/apps/apps-page";
 import { DashboardPage } from "@/react-app/domains/dashboard/dashboard-page";
 import { FinanceFlowsPage } from "@/react-app/domains/finance-flows/finance-flows-page";
 import { localFlag } from "@/app/lib/distribution";
+import { sidebarDestinations } from "./sidebar-destinations";
+import { flowsSidebarProps } from "@/react-app/domains/finance-flows/flows-sidebar-props";
 import { useDashboardDeploymentAvailability } from "@/react-app/domains/dashboard/dashboard-availability";
 import { useAutomationDeploymentEnabled } from "@/react-app/domains/automations/automation-availability";
 import { automationsStateChangedEvent } from "@/react-app/domains/automations/automation-events";
@@ -423,7 +425,7 @@ function focusedWorkbenchPaneOwner() {
 export function SessionRoute() {
   const navigate = useNavigate();
   const location = useLocation();
-  const appsRouteActive = /^(?:\/apps|\/dashboard\/apps)(?:\/|$)/.test(location.pathname);
+  const appsRouteRequested = /^(?:\/apps|\/dashboard\/apps)(?:\/|$)/.test(location.pathname);
   const automationsRouteRequested = /^\/automations(?:\/|$)/.test(location.pathname);
   const dashboardRouteRequested = /^\/dashboard(?:\/|$)/.test(location.pathname);
   const calendarRouteRequested = /^\/calendar(?:\/|$)/.test(location.pathname);
@@ -439,18 +441,30 @@ export function SessionRoute() {
   // out: each page explains that it needs OpenWork Cloud and calls nothing.
   const denAuthChecking = denAuth.status === "checking";
   const signedOutDesktopSurfaces = isDesktopRuntime() && !denAuthChecking && !denAuth.isSignedIn;
-  const dashboardSurfaceAvailable = mcpAppsDashboardEnabled || signedOutDesktopSurfaces;
+  const local = useLocal();
+  const hideCloudDestinations = localFlag(local.prefs.featureFlags?.hideCloudDestinations);
+  const automationDeploymentEnabled = useAutomationDeploymentEnabled();
+  // Desktop and Web share one Automations surface; the runtime only decides
+  // the placement of what each creates. Den's deployment flag stays the gate.
+  const automationsEnabled = automationDeploymentEnabled;
+  const destinations = sidebarDestinations({
+    signedOutDesktopSurfaces,
+    automationsEnabled,
+    mcpAppsDashboardEnabled,
+    hideCloudDestinations,
+    signedIn: denAuth.isSignedIn || denAuthChecking,
+  });
+  const dashboardSurfaceAvailable = destinations.dashboard;
+  // Signed-in and plain OpenWork keep the Apps route as it was; only the hidden
+  // local-only case closes it, so it follows Dashboard there.
+  const appsRouteHidden = hideCloudDestinations && !denAuth.isSignedIn && !denAuthChecking;
+  const appsRouteActive = appsRouteRequested && !appsRouteHidden;
   const dashboardRouteActive = dashboardSurfaceAvailable && dashboardRouteRequested;
   const dashboardWorkspaceRoute = dashboardRouteRequested
     && (dashboardAvailabilityLoading || dashboardSurfaceAvailable);
   const { config: shellConfig } = useShellConfig();
   const activityRouteActive = shellConfig.notifications && activityRouteRequested;
-  const local = useLocal();
-  const automationDeploymentEnabled = useAutomationDeploymentEnabled();
-  // Desktop and Web share one Automations surface; the runtime only decides
-  // the placement of what each creates. Den's deployment flag stays the gate.
-  const automationsEnabled = automationDeploymentEnabled;
-  const automationsSurfaceAvailable = automationsEnabled || signedOutDesktopSurfaces;
+  const automationsSurfaceAvailable = destinations.automations;
   const automationsRouteActive = automationsSurfaceAvailable && automationsRouteRequested;
   // The Calendar is an Automations view behind the automationCalendar feature.
   const calendarFeature = useOrgFeatureState("automationCalendar");
@@ -472,6 +486,10 @@ export function SessionRoute() {
   useEffect(() => {
     if (activityRouteRequested && !shellConfig.notifications) navigate("/", { replace: true });
   }, [activityRouteRequested, navigate, shellConfig.notifications]);
+  useEffect(() => {
+    if (!appsRouteRequested || denAuthChecking || !appsRouteHidden) return;
+    navigate("/", { replace: true });
+  }, [appsRouteHidden, appsRouteRequested, denAuthChecking, navigate]);
   useEffect(() => {
     if (!automationsRouteRequested || denAuthChecking || automationsSurfaceAvailable) return;
     navigate("/", { replace: true });
@@ -4118,8 +4136,7 @@ export function SessionRoute() {
         sidebarHydratedFromCache: Object.values(sessionsByWorkspaceId).some((list) => list.length > 0),
         startupPhase: effectiveLoading ? "nativeInit" : "ready",
         automationsActive: automationsRouteActive,
-        flowsActive: financeFlowsOpen,
-        onOpenFlows: () => setFinanceFlowsOpen(true),
+        ...flowsSidebarProps(financeFlowsOpen, () => setFinanceFlowsOpen(true)),
         automationsNeedAttention,
         onOpenAutomations: automationsSurfaceAvailable
           ? () => {
@@ -4352,9 +4369,9 @@ export function SessionRoute() {
       onOpenSettings={(route) => handleOpenSettings(route ?? "/settings/general")}
       onOpenExtensions={(section) => handleOpenExtensions(section)}
       onToggleSidebar={toggleSidebar}
-      onOpenAutomations={() => navigate(automationsRoute())}
+      onOpenAutomations={automationsSurfaceAvailable ? () => navigate(automationsRoute()) : undefined}
       onOpenCalendar={calendarSurfaceAvailable ? () => navigate(calendarRoute()) : undefined}
-      onOpenDashboard={() => navigate(dashboardRoute())}
+      onOpenDashboard={dashboardSurfaceAvailable ? () => navigate(dashboardRoute()) : undefined}
       onCreateWorkspace={handleOpenCreateWorkspace}
       modelOptions={commandPaletteModelOptions(paletteModelCatalog, modelPicker.actionOptions)}
       selectedModel={paletteSelectedModel}

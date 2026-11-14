@@ -18,6 +18,7 @@ export type OverviewFlow = {
   pack?: string;
   frozenHash?: string;
   inputSlots?: Array<{ name: string; label: string; description?: string; required?: boolean }>;
+  exceptions?: Array<{ rule: string; stepId: string; reason: string; approvedBy: string }>;
 };
 
 export function runStatusWord(run: Pick<OverviewRun, "status">): "Failed" | "Finished" {
@@ -143,6 +144,7 @@ export function FlowsList(props: {
                 <TechnicalDetails>
                   <div>{flow.id} version {flow.version}{flow.pack ? ` in ${flow.pack}` : ""}</div>
                   {flow.frozenHash ? <div>Saved as {flow.frozenHash.slice(0, 16)}…</div> : null}
+                  {flow.exceptions?.map((exception) => <div key={`${exception.rule}-${exception.stepId}`}>Exceptions: {exception.rule} on {exception.stepId}: {exception.reason} (approved by {exception.approvedBy})</div>)}
                 </TechnicalDetails>
               </div>
             );
