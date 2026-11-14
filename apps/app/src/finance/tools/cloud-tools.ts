@@ -104,4 +104,34 @@ const driveRead = defineFinanceTool({
   },
 });
 
-export const cloudTools = [emailSearch, emailRead, emailAttachment, driveSearch, driveRead];
+const driveUpload = defineFinanceTool({
+  name: "finance.drive.upload",
+  title: "Archive a file to OneDrive",
+  description:
+    "Save a local file (for example a finished close pack) as a new file in a named OneDrive folder, creating the folder if needed. Microsoft connections only. Never overwrites: a name that already exists is an error. Reads the file back and checks its hash matches before returning a receipt. Files over 4 MB are refused. This is a write; add an approval to the flow step if a person should confirm first.",
+  category: "artifact",
+  sideEffect: "write",
+  inputSchema: z.object({
+    connection: connectionSchema,
+    path: z.string().min(1),
+    folder: z.string().min(1),
+    /** Defaults to the local file's name. */
+    name: z.string().min(1).optional(),
+  }),
+  outputSchema: z.object({
+    id: z.string(),
+    name: z.string(),
+    folder: z.string(),
+    webUrl: z.string().optional(),
+    size: z.number().int(),
+    contentHash: z.string(),
+  }),
+  async run(input) {
+    const { readFile } = await import("node:fs/promises");
+    const { basename } = await import("node:path");
+    const bytes = new Uint8Array(await readFile(input.path));
+    return createCloudClient(input.connection).uploadDriveFile({ folder: input.folder, name: input.name ?? basename(input.path), bytes });
+  },
+});
+
+export const cloudTools = [emailSearch, emailRead, emailAttachment, driveSearch, driveRead, driveUpload];

@@ -9,7 +9,7 @@ export type CloudConnection = {
   timeoutMs?: number;
 };
 
-export type CloudFailure = "auth" | "forbidden" | "not_found" | "rate_limited" | "bad_response" | "unreachable" | "server_error";
+export type CloudFailure = "auth" | "forbidden" | "not_found" | "rate_limited" | "bad_response" | "unreachable" | "server_error" | "unsupported" | "conflict";
 
 export class CloudError extends Error {
   constructor(readonly code: CloudFailure, message: string, readonly status: number | null = null) {
@@ -107,7 +107,42 @@ export type CloudClient = {
   downloadAttachment(messageId: string, attachmentId: string): Promise<{ name: string; mimeType?: string; size: number; base64: string; sha256: string }>;
   searchDrive(query: string, limit?: number): Promise<CloudDriveFile[]>;
   readDriveFile(id: string): Promise<CloudDriveFile>;
+  /** Save a new file to OneDrive (Microsoft only). Never overwrites; reads the file back and checks it matches. */
+  uploadDriveFile(input: { folder: string; name: string; bytes: Uint8Array }): Promise<CloudUploadReceipt>;
 };
+
+export type CloudUploadReceipt = {
+  id: string;
+  name: string;
+  folder: string;
+  webUrl?: string;
+  size: number;
+  contentHash: string;
+};
+
+/** Largest file sent in one request. Microsoft's simple upload is meant for small files; bigger ones need an upload session, which is not built. */
+export const SIMPLE_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+
+const ONEDRIVE_BAD_CHARS = /["*:<>?/\\|\u0000-\u001f]/;
+
+/** Check one folder segment or file name for OneDrive and name the exact problem. Nothing is cleaned up for the caller. */
+function checkOneDriveName(value: string, what: string): void {
+  if (value.trim() === "") throw new CloudError("bad_response", `The ${what} is empty.`);
+  if (value === "." || value === "..") throw new CloudError("bad_response", `The ${what} "${value}" is not allowed.`);
+  if (value !== value.trim() || value.endsWith(".")) throw new CloudError("bad_response", `The ${what} "${value}" cannot start or end with a space, or end with a dot.`);
+  const bad = value.match(ONEDRIVE_BAD_CHARS);
+  if (bad) throw new CloudError("bad_response", `The ${what} "${value}" contains "${bad[0]}", which OneDrive does not allow.`);
+  if (value.length > 255) throw new CloudError("bad_response", `The ${what} is longer than 255 characters.`);
+}
+
+/** "Close/2026-02" + "pack.xlsx" -> the encoded Graph path, after checking every part. */
+export function oneDriveItemPath(folder: string, name: string): { folder: string; path: string } {
+  if (folder.trim() === "") throw new CloudError("bad_response", "The folder is empty. Name a folder; the OneDrive root is not used.");
+  const segments = folder.split("/");
+  for (const segment of segments) checkOneDriveName(segment, "folder name");
+  checkOneDriveName(name, "file name");
+  return { folder: segments.join("/"), path: [...segments, name].map(encodeURIComponent).join("/") };
+}
 
 function base64UrlToBase64(value: string): string {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -231,6 +266,9 @@ export function createCloudClient(connection: CloudConnection, fetchImpl: FetchL
         const bytes = base64ToBytes(value.data);
         return { name: attachmentId, size: value.size ?? bytes.byteLength, base64, sha256: await sha256(bytesToBase64(bytes)) };
       },
+      async uploadDriveFile() {
+        throw new CloudError("unsupported", "Uploading is supported for OneDrive (Microsoft) only.");
+      },
       async searchDrive(query, limit = 10) {
         const value = await json(drive(`/drive/v3/files?q=${encodeURIComponent(`name contains '${query.replace(/'/g, "\\'")}'`)}&pageSize=${Math.min(Math.max(limit, 1), 50)}&fields=files(id,name,mimeType,size,modifiedTime,webViewLink,md5Checksum)`)) as { files?: Array<Record<string, unknown>> };
         return (value.files ?? []).map((file) => ({
@@ -303,6 +341,36 @@ export function createCloudClient(connection: CloudConnection, fetchImpl: FetchL
         id: String(entry.id), name: String(entry.name), mimeType: (entry.file as { mimeType?: string } | undefined)?.mimeType,
         size: entry.size ? Number(entry.size) : undefined, modifiedTime: entry.lastModifiedDateTime as string | undefined, webUrl: entry.webUrl as string | undefined,
       }));
+    },
+    async uploadDriveFile(input) {
+      if (input.bytes.byteLength === 0) throw new CloudError("bad_response", "The file is empty.");
+      if (input.bytes.byteLength > SIMPLE_UPLOAD_MAX_BYTES) {
+        throw new CloudError("bad_response", `The file is ${input.bytes.byteLength} bytes; the largest this connector uploads is ${SIMPLE_UPLOAD_MAX_BYTES}.`);
+      }
+      const target = oneDriveItemPath(input.folder, input.name);
+      let created: Record<string, unknown>;
+      try {
+        created = await json(graphBase(`${drivePath}/root:/${target.path}:/content?@microsoft.graph.conflictBehavior=fail`), {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: input.bytes,
+        }) as Record<string, unknown>;
+      } catch (error) {
+        if (error instanceof CloudError && error.status === 409) {
+          throw new CloudError("conflict", `"${input.name}" already exists in "${target.folder}" on OneDrive. Nothing was overwritten; use a different name.`, 409);
+        }
+        if (error instanceof CloudError && error.code === "forbidden") {
+          throw new CloudError("forbidden", "OneDrive refused the upload. The Microsoft connection needs the Files.ReadWrite scope (set YORAITO_MICROSOFT_SCOPE and reconnect).", 403);
+        }
+        throw error;
+      }
+      if (!created.id) throw new CloudError("bad_response", "OneDrive returned no id for the uploaded file.");
+      const back = await this.readDriveFile(String(created.id));
+      const sent = await sha256(bytesToBase64(input.bytes));
+      if (back.contentHash !== sent) {
+        throw new CloudError("bad_response", `OneDrive saved "${input.name}" (id ${String(created.id)}) but reading it back gave different content (sent ${sent}, read back ${back.contentHash}). Check the file in OneDrive.`);
+      }
+      return { id: String(created.id), name: String(created.name ?? input.name), folder: target.folder, webUrl: (created.webUrl as string | undefined) ?? back.webUrl, size: back.size ?? input.bytes.byteLength, contentHash: sent };
     },
     async readDriveFile(id) {
       const metadata = await json(graphBase(`${drivePath}/items/${encodeURIComponent(id)}?$select=id,name,file,size,lastModifiedDateTime,webUrl,fileSystemInfo`)) as Record<string, unknown>;

@@ -21,6 +21,8 @@ const statementSchema = z.object({
   columns: z.array(z.string()).min(1).max(8),
   rows: z.array(rowSchema).min(1),
   notes: z.string().optional(),
+  /** Excel only: the sheet's name when the title will not do (31 characters, none of [ ] : * ? / \). */
+  sheetName: z.string().min(1).optional(),
 });
 
 /** The `data` of a finance.quickbooks.* report tool, passed through untouched. */
@@ -28,6 +30,7 @@ const quickBooksStatementSchema = z.object({
   title: z.string().min(1).optional(),
   quickbooks: z.unknown(),
   notes: z.string().optional(),
+  sheetName: z.string().min(1).optional(),
 });
 
 export type StatementRow = z.infer<typeof rowSchema>;
@@ -162,13 +165,14 @@ type Laid = { label: string[]; row: StatementRow; span: boolean; height: number 
 
 export const reportStatementsTool = defineFinanceTool({
   name: "report.statements",
-  title: "Build a formatted financial statement pack (PDF)",
+  title: "Build a formatted financial statement pack (Excel or PDF)",
   description:
-    "Build a formatted PDF financial pack: cover page, contents, and one section per statement (trial balance, P&L, balance sheet, cash flow, or any table) with right-aligned amounts, negatives in brackets, subtotal and total rules, repeated column headers and page numbers. Each statement is either explicit rows or a QuickBooks report passed through as `quickbooks` (the data of a finance.quickbooks.* report tool). Text the PDF font cannot print is rejected, never dropped.",
+    "Build a formatted financial pack as an Excel workbook (the default; real numbers with an accounting format, one sheet per statement, a cover sheet) or a PDF (cover, contents, page numbers). Statements are trial balance, P&L, balance sheet, cash flow or any table, with right-aligned amounts, negatives in brackets and subtotal and total rules. Each statement is either explicit rows or a QuickBooks report passed through as `quickbooks` (the data of a finance.quickbooks.* report tool). The format follows the file extension (.xlsx or .pdf) unless `format` is given; a mismatch is an error. PDF rejects text its font cannot print; Excel has no such limit. Excel sheet names that are too long, duplicated or contain forbidden characters are rejected, never rewritten.",
   category: "artifact",
   sideEffect: "artifact",
   inputSchema: z.object({
     path: z.string().min(1),
+    format: z.enum(["xlsx", "pdf"]).optional(),
     title: z.string().min(1),
     entity: z.string().min(1),
     /** e.g. "February 2026" */
@@ -184,13 +188,27 @@ export const reportStatementsTool = defineFinanceTool({
     path: z.string(),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     bytes: z.number().int().nonnegative(),
-    pages: z.number().int().positive(),
-    statements: z.array(z.object({ title: z.string(), rows: z.number().int(), firstPage: z.number().int() })),
+    format: z.enum(["xlsx", "pdf"]),
+    /** PDF only. */
+    pages: z.number().int().positive().optional(),
+    /** PDF only. */
+    statements: z.array(z.object({ title: z.string(), rows: z.number().int(), firstPage: z.number().int() })).optional(),
+    /** Excel only: every sheet written, the cover first. */
+    sheets: z.array(z.object({ name: z.string(), rows: z.number().int() })).optional(),
   }),
   async run(input) {
-    const statements: Statement[] = input.statements.map((entry) =>
-      "quickbooks" in entry ? quickBooksReportToStatement(entry.quickbooks, entry.title, entry.notes) : entry,
+    const statements: Array<Statement & { sheetName?: string }> = input.statements.map((entry) =>
+      "quickbooks" in entry
+        ? { ...quickBooksReportToStatement(entry.quickbooks, entry.title, entry.notes), ...(entry.sheetName ? { sheetName: entry.sheetName } : {}) }
+        : entry,
     );
+    const lowerPath = input.path.toLowerCase();
+    const extension = lowerPath.endsWith(".xlsx") ? "xlsx" : lowerPath.endsWith(".pdf") ? "pdf" : null;
+    const format = input.format ?? extension ?? "xlsx";
+    if (extension && extension !== format) {
+      throw new Error(`The path ends in .${extension} but the format is ${format}. Make them agree.`);
+    }
+    if (!extension) throw new Error("The path must end in .xlsx or .pdf.");
     for (const statement of statements) {
       for (const row of statement.rows) {
         if (row.values.length > statement.columns.length) {
@@ -201,6 +219,19 @@ export const reportStatementsTool = defineFinanceTool({
 
     const { mkdir, writeFile } = await import("node:fs/promises");
     const { dirname } = await import("node:path");
+    const preparedOnText = input.preparedOn ?? new Date().toISOString().slice(0, 10);
+
+    if (format === "xlsx") {
+      const { buildStatementsWorkbook } = await import("./statements-xlsx");
+      const built = await buildStatementsWorkbook(
+        { title: input.title, entity: input.entity, period: input.period, basis: input.basis, preparedBy: input.preparedBy, preparedOn: preparedOnText, notes: input.notes },
+        statements,
+      );
+      await mkdir(dirname(input.path), { recursive: true });
+      await writeFile(input.path, built.bytes);
+      return { path: input.path, format: "xlsx" as const, sha256: await sha256(Array.from(built.bytes)), bytes: built.bytes.byteLength, sheets: built.sheets };
+    }
+
     const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
     const pdf = await PDFDocument.create();
     const regular = await pdf.embedFont(StandardFonts.Helvetica);
@@ -233,7 +264,7 @@ export const reportStatementsTool = defineFinanceTool({
       }
     }
 
-    const preparedOn = input.preparedOn ?? new Date().toISOString().slice(0, 10);
+    const preparedOn = preparedOnText;
     const ink = rgb(0.08, 0.1, 0.16);
     const grey = rgb(0.4, 0.43, 0.5);
     const rule = rgb(0.55, 0.58, 0.65);
@@ -383,6 +414,7 @@ export const reportStatementsTool = defineFinanceTool({
     await writeFile(input.path, encoded);
     return {
       path: input.path,
+      format: "pdf" as const,
       sha256: await sha256(Array.from(encoded)),
       bytes: encoded.byteLength,
       pages: totalPages,
