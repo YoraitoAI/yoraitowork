@@ -23,7 +23,7 @@ const OPERATIONS = `Available operations:
 - check.trial_balance {report: <data of a finance.quickbooks.trial_balance step>, label?, tolerance?} -> fails unless debits equal credits
 - artifact.write {path, content, encoding?: "utf8"|"base64"}
 - report.pack {path, title, items, cells, lineage?, evidence?}
-- report.statements {path, title, entity, period, basis?, preparedBy?, statements:[{title, columns:[text], rows:[{label, values:[number], style?:"normal"|"heading"|"subtotal"|"total", indent?}]} or {title?, quickbooks: <data of a finance.quickbooks report step>}]} -> formatted PDF pack
+- report.statements {path (.xlsx or .pdf), format?: "xlsx"|"pdf", title, entity, period, basis?, preparedBy?, statements:[{title, columns:[text], rows:[{label, values:[number], style?:"normal"|"heading"|"subtotal"|"total", indent?}]} or {title?, quickbooks: <data of a finance.quickbooks report step>, sheetName?}]} -> formatted Excel pack (default) or PDF
 Use only these operations. A flow is data; do not invent client-specific operation names.`;
 
 const SYSTEM = `You draft Yoraito finance flows. Return ONLY one JSON object, no markdown.
