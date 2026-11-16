@@ -76,10 +76,10 @@ Tests:
 
 ## Implementation status
 
-- **Phase 1:** done for the simple Flows page. It now uses the settings-width content column (`max-w-3xl`) and the same vertical rhythm; the legacy layout keeps its wider surface.
-- **Phase 2:** done where the existing `ArtifactPanel` can read the file. A run output that is inside the workspace opens as an artifact tab and reveals the SidePanel. Finance outputs outside the workspace cannot be read by the workspace artifact endpoint, so they keep the native `Reveal` fallback. No second artifact type was added.
+- **Phase 1:** done. The simple page uses `FlowsPageShell` with the settings-width column and section rhythm; nested page cards and journal cards are flat rows with hairline dividers. The legacy surface stays behind `financeFlowsSimple`, with shell/order tests for both.
+- **Phase 2:** done. Every file output opens in the existing `ArtifactPanel` through a read-only local artifact bridge, including workbook, PDF, screenshots and JSON evidence. URL outputs open in a browser tab. A missing file falls back to `Reveal`. No second artifact tab type was added.
 - **Phase 3:** done. A selected run opens a session-scoped `flow-run` tab. It shows status, inputs, steps, approvals, outputs, lineage, ledger verification and the raw evidence pack. It opens from the Flows page and from a finished run.
-- **Phase 4:** Flows suite (`259 pass`), finance suite (`431 pass, 1 skip`), and app typecheck pass. The old layout remains behind `financeFlowsSimple`.
+- **Phase 4:** Flows suite (`266 pass`), finance suite (`431 pass, 1 skip`), app and Electron typecheck, renderer build, unsigned macOS directory package, and packaged smoke tests pass. The packaged Flows page reports `data-flows-shell="simple"` with `max-w-3xl`; the app chat shell still boots with the finance MCP sidecar and no non-loopback connections.
 
 ## Definition of done
 

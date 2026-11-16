@@ -17,12 +17,13 @@ afterAll(async () => {
 });
 
 describe("flow run panel", () => {
-  test("shows run evidence and opens a workspace output as an artifact tab", async () => {
+  test("shows run evidence and opens a finance output as an artifact tab", async () => {
     const sessionId = "ses_run_panel";
     usePanelTabStore.getState().clearSession(sessionId);
     useUiStateStore.getState().setSidePanelState(sessionId, null);
     (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
       invokeDesktop: async (command: string) => {
+        if (command === "financeArtifactStat") return { exists: true, isFile: true, size: 1024, updatedAt: Date.now() };
         if (command === "financeFlowEvidence") {
           return {
             run: {
@@ -58,6 +59,9 @@ describe("flow run panel", () => {
       expect(container.textContent).toContain("Write the workbook");
       expect(container.textContent).toContain("report.xlsx");
       expect(container.textContent).toContain("verified");
+      expect(container.textContent).toContain("run_panel");
+      expect(container.textContent).toContain("Status ok");
+      expect(container.textContent).not.toContain("Your flows");
 
       const open = [...container.querySelectorAll("button")].find((button) => button.textContent === "Open");
       expect(open).toBeTruthy();
@@ -67,8 +71,47 @@ describe("flow run panel", () => {
       });
 
       const tab = usePanelTabStore.getState().sessions[sessionId]?.tabs.find((entry) => entry.type === "artifact");
-      expect(tab).toMatchObject({ type: "artifact", label: "report.xlsx", preview: "sheet" });
+      expect(tab).toMatchObject({ type: "artifact", label: "report.xlsx", preview: "sheet", target: { source: "local" } });
       expect(useUiStateStore.getState().sidePanelState[sessionId]).toBe("panel");
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove();
+      usePanelTabStore.getState().clearSession(sessionId);
+      useUiStateStore.getState().setSidePanelState(sessionId, null);
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+
+  test("a missing local artifact falls back to Reveal", async () => {
+    const sessionId = "ses_run_missing";
+    const calls: string[] = [];
+    usePanelTabStore.getState().clearSession(sessionId);
+    useUiStateStore.getState().setSidePanelState(sessionId, null);
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string, path?: string) => {
+        calls.push(`${command}:${path ?? ""}`);
+        if (command === "financeFlowEvidence") return { run: { runId: "run_missing", flowId: "close-report", flowVersion: 1, runHash: "a".repeat(64), status: "ok", outputs: { workbook: { path: "/tmp/missing.xlsx" } } }, approvals: [], ledger: [], verified: true };
+        if (command === "financeArtifactStat") return { exists: false, isFile: false, size: 0, updatedAt: null };
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(<FlowRunPanel tab={{ id: "flow-run:run_missing", type: "flow-run", label: "Close report run", runId: "run_missing", flowName: "close-report", status: "ok" }} onClose={() => undefined} sessionId={sessionId} workspaceRoot="/tmp/workspace" />);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      const open = [...container.querySelectorAll("button")].find((button) => button.textContent === "Open");
+      expect(open).toBeTruthy();
+      await act(async () => {
+        open?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(calls.some((call) => call.startsWith("financeFlowRevealArtifact:/tmp/missing.xlsx"))).toBe(true);
+      expect(usePanelTabStore.getState().sessions[sessionId]?.tabs ?? []).toHaveLength(0);
+      expect(useUiStateStore.getState().sidePanelState[sessionId] ?? null).toBeNull();
     } finally {
       await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
       container.remove();

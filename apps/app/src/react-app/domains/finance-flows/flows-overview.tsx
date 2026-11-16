@@ -4,6 +4,20 @@ import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
+export function FlowsPageShell({ simple, children }: { simple: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={simple
+        ? "mx-auto flex w-full max-w-3xl flex-col gap-y-8 px-6 py-8"
+        : "mx-auto flex w-full max-w-6xl flex-col gap-y-6 px-6 py-8 sm:px-8"}
+      data-finance-flows-page
+      data-flows-shell={simple ? "simple" : "legacy"}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * The plain Flows page: what needs a person's attention, the flows they can run, and what ran lately.
  * Ids, hashes, step names and lineage are not shown here; they live under "Technical details" and "Advanced".

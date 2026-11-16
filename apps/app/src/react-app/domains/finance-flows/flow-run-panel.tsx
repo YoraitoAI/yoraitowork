@@ -5,7 +5,7 @@ import { CheckCircle2, RefreshCw, X, XCircle } from "lucide-react";
 import { desktopBridge } from "@/app/lib/desktop";
 import { Button } from "@/components/ui/button";
 import type { FlowRunPanelTab } from "@/react-app/domains/session/panel/panel-tab-store";
-import { openArtifactInPanel, workspaceArtifactTarget } from "./artifact-handoff";
+import { openArtifactInPanel, financeArtifactTarget } from "./artifact-handoff";
 
 type RunStep = {
   stepId: string;
@@ -169,13 +169,13 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
               {outputs.length === 0 ? <p className="text-xs text-muted-foreground">No recorded outputs.</p> : (
                 <div className="space-y-2">
                   {outputs.flatMap(([name, output]) => outputPaths(output).map((path, index) => {
-                    const target = workspaceArtifactTarget(path, workspaceRoot);
+                    const target = financeArtifactTarget(path, workspaceRoot);
                     return (
                       <div key={`${name}-${index}`} className="rounded-md border border-border px-3 py-2 text-xs">
                         <div className="font-medium">{name}{index > 0 ? ` ${index + 1}` : ""}</div>
                         <div className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">{path}</div>
                         <div className="mt-1 flex gap-1">
-                          {target ? <Button size="sm" variant="ghost" className="h-7" onClick={() => openArtifactInPanel(sessionId, target)}>Open</Button> : null}
+                          {target ? <Button size="sm" variant="ghost" className="h-7" onClick={() => void openArtifactInPanel(sessionId, target)}>Open</Button> : null}
                           <Button size="sm" variant="ghost" className="h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Show in folder</Button>
                         </div>
                       </div>

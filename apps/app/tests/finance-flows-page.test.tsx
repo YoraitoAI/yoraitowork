@@ -134,7 +134,8 @@ describe("finance flows page", () => {
     (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
       invokeDesktop: async (command: string, ...args: unknown[]) => {
         calls.push(`${command}:${args.join(",")}`);
-        if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowRuns", "financeFlowApprovals", "financeConnectorList"].includes(command)) return [];
+        if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowApprovals", "financeConnectorList"].includes(command)) return [];
+        if (command === "financeFlowRuns") return [{ runId: "run_layout", flowId: "close-report", flowVersion: 1, finishedAt: "2026-11-01T00:00:00.000Z", runHash: "c".repeat(64), status: "ok" }];
         if (command === "financeFlowList") return [];
         if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
         if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
@@ -210,6 +211,55 @@ describe("finance flows page", () => {
       container.remove();
       delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
     }
+  });
+});
+
+describe("finance flows page: layout", () => {
+  const mount = async (simple: boolean) => {
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string) => {
+        if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowApprovals", "financeConnectorList"].includes(command)) return [];
+        if (command === "financeFlowRuns") return [{ runId: "run_layout", flowId: "close-report", flowVersion: 1, finishedAt: "2026-11-01T00:00:00.000Z", runHash: "c".repeat(64), status: "ok" }];
+        if (command === "financeFlowList") return [];
+        if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
+        if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
+        if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<FinanceFlowsPage simple={simple} />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    return { container, done: () => act(async () => { root.unmount(); container.remove(); delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__; }) };
+  };
+
+  test("uses the settings shell and keeps the simple sections in order", async () => {
+    const { container, done } = await mount(true);
+    try {
+      const shell = container.querySelector("[data-flows-shell]");
+      expect(shell?.getAttribute("data-flows-shell")).toBe("simple");
+      expect(shell?.className).toContain("max-w-3xl");
+      const list = container.querySelector("[data-flows-list]");
+      const recent = container.querySelector("[data-flows-recent]");
+      const journal = container.querySelector("[data-journal-section]");
+      expect(list).toBeTruthy();
+      expect(recent).toBeTruthy();
+      expect(journal).toBeTruthy();
+      expect(list!.compareDocumentPosition(recent!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(recent!.compareDocumentPosition(journal!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(container.textContent).not.toContain("Local actor");
+    } finally { await done(); }
+  });
+
+  test("keeps the legacy layout behind the flag", async () => {
+    const { container, done } = await mount(false);
+    try {
+      const shell = container.querySelector("[data-flows-shell]");
+      expect(shell?.getAttribute("data-flows-shell")).toBe("legacy");
+      expect(shell?.className).toContain("max-w-6xl");
+      expect(container.textContent).toContain("Local actor");
+    } finally { await done(); }
   });
 });
 

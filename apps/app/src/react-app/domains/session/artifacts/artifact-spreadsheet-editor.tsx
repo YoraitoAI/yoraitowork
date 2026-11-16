@@ -13,6 +13,7 @@ type ArtifactSpreadsheetEditorProps = {
   name: string;
   content: Data;
   saving?: boolean;
+  readOnly?: boolean;
   onSave: (payload: Data) => void | Promise<void>;
 };
 
@@ -106,11 +107,15 @@ export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps)
   return (
     <div className={cn("flex h-full min-h-0 flex-col", props.className)}>
       <div className="flex shrink-0 items-center gap-2 px-3 py-2 border-b border-border">
-        <Button variant="ghost" size="xs" onClick={addRow}><Plus className="size-3" /> Row</Button>
-        <Button variant="ghost" size="xs" onClick={addColumn}><Plus className="size-3" /> Column</Button>
-        <div className="min-w-0 flex-1" />
-        <Button variant="ghost" size="xs" onClick={discard} disabled={!isDirty || saving}>Discard</Button>
-        <Button variant="default" size="xs" onClick={() => save()} disabled={!isDirty || saving}>{saving ? "Saving" : "Save"}</Button>
+        {props.readOnly ? <span className="text-xs text-muted-foreground">Read-only</span> : (
+          <>
+            <Button variant="ghost" size="xs" onClick={addRow}><Plus className="size-3" /> Row</Button>
+            <Button variant="ghost" size="xs" onClick={addColumn}><Plus className="size-3" /> Column</Button>
+            <div className="min-w-0 flex-1" />
+            <Button variant="ghost" size="xs" onClick={discard} disabled={!isDirty || saving}>Discard</Button>
+            <Button variant="default" size="xs" onClick={() => save()} disabled={!isDirty || saving}>{saving ? "Saving" : "Save"}</Button>
+          </>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-xs">
@@ -122,6 +127,7 @@ export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps)
                     <input
                       className="h-8 w-full min-w-[120px] bg-transparent px-2 text-foreground outline-none focus:bg-muted/50"
                       value={cell}
+                      readOnly={props.readOnly}
                       onChange={(event) => updateCell(rowIndex, columnIndex, event.target.value)}
                     />
                   </td>

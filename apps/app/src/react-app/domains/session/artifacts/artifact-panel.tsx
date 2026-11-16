@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Ellipsis, ExternalLink, FolderOpen, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 
 import type { OpenworkServerClient, OpenworkWorkspaceCatalogEntry } from "@/app/lib/openwork-server";
-import { openDesktopPath, revealDesktopItemInDir } from "@/app/lib/desktop";
+import { desktopBridge, openDesktopPath, revealDesktopItemInDir } from "@/app/lib/desktop";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -95,6 +95,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
   const reportFailure = (title: string, error: unknown) => setFailure({ owner, title, details: error instanceof Error ? error.message : String(error) });
   const platform = usePlatform();
   const queryClient = useQueryClient();
+  const isLocalArtifact = target.source === "local";
   const [editing, setEditing] = useState(false);
   const [treeOpen, setTreeOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -103,8 +104,8 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
   const isMermaidArtifact = target.kind === "file" && /\.mmd$/i.test(target.value);
   // Plain text opens directly in CodeMirror. Markdown and HTML default to
   // their rendered previews and retain the existing Edit toggle.
-  const isDirectTextEdit = isTextContent(target) && target.preview === "text";
-  const isDirectCodeEdit = target.kind === "file" && target.preview === "code";
+  const isDirectTextEdit = !isLocalArtifact && isTextContent(target) && target.preview === "text";
+  const isDirectCodeEdit = !isLocalArtifact && target.kind === "file" && target.preview === "code";
   const canUseDesktopWorkspaceActions = platform.capabilities.revealInFileManager;
   const canUseDesktopFileActions = target.kind === "file" && canUseDesktopWorkspaceActions;
   const workspaceName = workspaceRoot.split(/[/\\]/).filter(Boolean).pop() ?? "Workspace";
@@ -122,13 +123,20 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
   };
 
   const { data, error, isError, isLoading } = useQuery<ArtifactQueryState>({
-    queryKey: ["artifact-panel", workspaceId, target.id, target.updatedAt ?? null] as const,
+    queryKey: ["artifact-panel", target.source ?? "workspace", workspaceId, target.id, target.updatedAt ?? null] as const,
     queryFn: async () => {
       if (target.kind === "url") {
         throw new Error("URLs open in browser tabs.");
       }
       else if (target.exists === false) {
-        throw new Error("File not found in this workspace.");
+        throw new Error(isLocalArtifact ? "File not found. It may have moved or been deleted." : "File not found in this workspace.");
+      }
+
+      if (isLocalArtifact) {
+        const result = await desktopBridge.financeArtifactRead(target.value);
+        return result.kind === "text"
+          ? { kind: "text", data: result.data, updatedAt: result.updatedAt }
+          : { kind: "binary", data: result.data.slice().buffer, contentType: result.contentType, updatedAt: result.updatedAt };
       }
 
       if (isTextContent(target)) {
@@ -169,7 +177,8 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
     setDraft("");
     lastSyncedRef.current = null;
     failedDraftRef.current = null;
-  }, [target.id, workspaceId]);
+    if (isLocalArtifact) setTreeOpen(false);
+  }, [target.id, workspaceId, isLocalArtifact]);
 
   useEffect(() => {
     if (data?.kind === "text" && data.data !== lastSyncedRef.current) {
@@ -185,6 +194,10 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
         throw new Error("Cannot save non-file artifact.");
       }
 
+      if (isLocalArtifact) {
+        throw new Error("This file is outside the workspace and is read-only here.");
+      }
+
       if (input.kind === "text") {
         return client.writeWorkspaceFile(workspaceId, { path: target.value, content: input.data, baseUpdatedAt: input.baseUpdatedAt, sessionId });
       }
@@ -195,7 +208,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
       if (context?.owner !== owner) return;
       setFailure((current) => current?.owner === owner ? null : current);
       queryClient.setQueryData<ArtifactQueryState>(
-        ["artifact-panel", workspaceId, target.id, target.updatedAt ?? null] as const,
+        ["artifact-panel", target.source ?? "workspace", workspaceId, target.id, target.updatedAt ?? null] as const,
         input.kind === "text"
           ? { kind: "text", data: input.data, updatedAt: result.updatedAt ?? null }
           : { kind: "binary", data: input.data, contentType: data?.kind === "binary" ? data.contentType : null, updatedAt: result.updatedAt ?? null },
@@ -218,7 +231,11 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
 
   const downloadFile = async (path: string, name: string) => {
     const result = await client.downloadWorkspaceFile(workspaceId, path, { sessionId });
-    const url = URL.createObjectURL(new Blob([result.data], { type: result.contentType ?? "application/octet-stream" }));
+    downloadBlob(new Blob([result.data], { type: result.contentType ?? "application/octet-stream" }), name);
+  };
+
+  const downloadBlob = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
 
     anchor.href = url;
@@ -228,9 +245,11 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const localPath = (path: string) => isLocalArtifact ? path : absoluteWorkspacePath(workspaceRoot, path);
+
   const openFileExternally = async (path: string) => {
     try {
-      await openDesktopPath(absoluteWorkspacePath(workspaceRoot, path));
+      await openDesktopPath(localPath(path));
     } catch (cause) {
       reportFailure("Could not open this file. Try opening it again.", cause);
     }
@@ -238,7 +257,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
 
   const revealFile = async (path: string) => {
     try {
-      await revealDesktopItemInDir(absoluteWorkspacePath(workspaceRoot, path));
+      await revealDesktopItemInDir(localPath(path));
     } catch (cause) {
       reportFailure("Could not show this file in your file manager.", cause);
     }
@@ -246,6 +265,13 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
 
   const download = async () => {
     if (target.kind === "url") {
+      return;
+    }
+
+    if (isLocalArtifact) {
+      if (!data) return;
+      const type = data.kind === "text" ? "text/plain; charset=utf-8" : data.contentType ?? "application/octet-stream";
+      downloadBlob(data.kind === "text" ? new Blob([data.data], { type }) : new Blob([data.data], { type }), target.name);
       return;
     }
 
@@ -267,8 +293,8 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
     await revealFile(target.value);
   };
 
-  const isTextEditing = data?.kind === "text" && (editing || isDirectTextEdit);
-  const isEditingSurface = data?.kind === "text" && (editing || isDirectTextEdit || isDirectCodeEdit);
+  const isTextEditing = data?.kind === "text" && !isLocalArtifact && (editing || isDirectTextEdit);
+  const isEditingSurface = data?.kind === "text" && !isLocalArtifact && (editing || isDirectTextEdit || isDirectCodeEdit);
   const isDirty = data?.kind === "text" && draft !== data.data;
 
   useEffect(() => {
@@ -291,7 +317,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
   }, [draft, data, editing, isDirectTextEdit, isDirectCodeEdit, isSaving, target.kind, mutate]);
 
   const saveSpreadsheetContent = async (payload: Data) => {
-    if (target.kind !== "file") {
+    if (target.kind !== "file" || isLocalArtifact) {
       return;
     }
 
@@ -307,7 +333,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
         actions={<Button variant="ghost" size="xs" onClick={() => setFailure(null)}>Dismiss</Button>} /></div> : null}
       <div className="shrink-0 border-b border-border bg-background mac:bg-background/80 mac:backdrop-blur-2xl mac:backdrop-saturate-150">
         <div className="flex h-10 items-center gap-2 pe-2 ps-2">
-          <Tooltip>
+          {!isLocalArtifact ? <Tooltip>
             <TooltipTrigger
               render={(
                 <Button variant="ghost" size="icon-sm" onClick={() => setTreeOpen((value) => !value)} aria-label={treeOpen ? "Hide workspace files" : "Show workspace files"}>
@@ -316,17 +342,17 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
               )}
             />
             <TooltipContent>{treeOpen ? "Hide workspace files" : "Show workspace files"}</TooltipContent>
-          </Tooltip>
+          </Tooltip> : null}
           <div className="min-w-0 flex-1 flex items-center gap-1.5">
             <h3 className="min-w-0 truncate text-sm font-medium text-foreground">
               {target.name}
             </h3>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {target.exists === false ? "missing" : isEditingSurface ? (isSaving || isDirty ? "Saving\u2026" : "Saved") : ""}
+              {target.exists === false ? "missing" : isLocalArtifact ? "read-only" : isEditingSurface ? (isSaving || isDirty ? "Saving\u2026" : "Saved") : ""}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {isTextContent(target) && data?.kind === "text" && !isDirectTextEdit && !isDirectCodeEdit ? (
+            {!isLocalArtifact && isTextContent(target) && data?.kind === "text" && !isDirectTextEdit && !isDirectCodeEdit ? (
               <Tooltip>
                 <TooltipTrigger
                   render={(
@@ -378,7 +404,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
         </div>
       </div>
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {treeOpen ? (
+        {treeOpen && !isLocalArtifact ? (
           <Suspense fallback={<div className="w-40 shrink-0 border-r border-border bg-muted/20" />}>
             <WorkspaceFileTree
               client={client}
@@ -422,6 +448,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
             name={target.name}
             content={data ?? { kind: "binary", data: new ArrayBuffer(0) }}
             saving={isSaving}
+            readOnly={isLocalArtifact}
             onSave={saveSpreadsheetContent}
           />
         ) : target.preview === "html" && data?.kind === "text" ? (
