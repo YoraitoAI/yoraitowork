@@ -4065,6 +4065,8 @@ export function SessionRoute() {
       primarySlot={activityRouteActive ? <ActivityPage onTrySkill={trySkillInNewSession} /> : financeFlowsOpen ? (
         <FinanceFlowsPage
           simple={localFlag(local.prefs.featureFlags?.financeFlowsSimple)}
+          sessionId={selectedSessionId}
+          workspaceRoot={selectedWorkspaceRoot}
           onClose={() => setFinanceFlowsOpen(false)}
           captureSessions={captureSessions}
           onCaptureSession={captureFinanceSession}
