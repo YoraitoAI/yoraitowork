@@ -1,3 +1,5 @@
+import { recordRotatedToken } from "../token-handoff";
+
 export type QuickBooksConnection = {
   realmId: string;
   sandbox?: boolean;
@@ -45,6 +47,28 @@ export class QuickBooksError extends Error {
 type FetchLike = typeof fetch;
 
 type Token = { accessToken: string; expiresAt: number };
+
+/**
+ * What one QuickBooks company's sign-in looks like right now. Shared by every client made in this process: each tool
+ * call makes a new client, and a refresh token that was replaced during an earlier call must be the one used next.
+ * It is started from the configured token, and started again if the configuration is given a different one.
+ */
+type Session = { seededWith: string; refreshToken: string; token: Token | null };
+const sessions = new Map<string, Session>();
+
+function sessionFor(config: QuickBooksConfig, apiBase: string): Session {
+  const key = `${apiBase}|${config.realmId}|${config.clientId}`;
+  const existing = sessions.get(key);
+  if (existing && existing.seededWith === config.refreshToken) return existing;
+  const fresh: Session = { seededWith: config.refreshToken, refreshToken: config.refreshToken, token: null };
+  sessions.set(key, fresh);
+  return fresh;
+}
+
+/** Forget every shared sign-in. For tests. */
+export function resetQuickBooksSessions(): void {
+  sessions.clear();
+}
 
 /** QuickBooks returns at most 1000 rows per query page. */
 const QUERY_PAGE_SIZE = 1000;
@@ -178,7 +202,6 @@ export function createQuickBooksClient(
     : "https://quickbooks.api.intuit.com/v3");
   const oauthBase = config.oauthBaseUrl ?? "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
   const timeoutMs = config.timeoutMs ?? 20_000;
-  let token: Token | null = null;
 
   const withTimeout = async (input: string, init: RequestInit): Promise<Response> => {
     const controller = new AbortController();
@@ -195,11 +218,13 @@ export function createQuickBooksClient(
     }
   };
 
+  const session = sessionFor(config, apiBase);
+
   const refresh = async (): Promise<string> => {
-    if (token && token.expiresAt > Date.now() + 60_000) return token.accessToken;
+    if (session.token && session.token.expiresAt > Date.now() + 60_000) return session.token.accessToken;
     const body = new URLSearchParams({
       grant_type: "refresh_token",
-      refresh_token: config.refreshToken,
+      refresh_token: session.refreshToken,
     });
     const response = await withTimeout(oauthBase, {
       method: "POST",
@@ -211,24 +236,35 @@ export function createQuickBooksClient(
       body,
     });
     if (!response.ok) {
+      // Intuit answers 400 invalid_grant when the refresh token is no longer the current one, and 401 when the app's keys are wrong.
+      const reconnect = response.status === 400 || response.status === 401
+        ? " QuickBooks no longer accepts the saved sign-in: it has expired or been replaced by a newer one. Reconnect QuickBooks in Settings."
+        : "";
       throw new QuickBooksError(
-        failureForStatus(response.status),
-        `QuickBooks token refresh failed with HTTP ${response.status}.`,
+        reconnect ? "auth" : failureForStatus(response.status),
+        `QuickBooks token refresh failed with HTTP ${response.status}.${reconnect}`,
         response.status,
       );
     }
     const parsed = (await response.json()) as {
       access_token?: string;
       expires_in?: number;
+      refresh_token?: string;
     };
     if (!parsed.access_token) {
       throw new QuickBooksError("bad_response", "QuickBooks token response had no access token.");
     }
-    token = {
+    session.token = {
       accessToken: parsed.access_token,
       expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000,
     };
-    return token.accessToken;
+    // Intuit replaces the refresh token about every 24 hours and the old one stops working at once. Keep the new
+    // one for every later call in this process, and hand it back to be saved, or the next start-up signs in with a dead one.
+    if (parsed.refresh_token && parsed.refresh_token !== session.refreshToken) {
+      session.refreshToken = parsed.refresh_token;
+      recordRotatedToken("quickbooks", { refreshToken: parsed.refresh_token });
+    }
+    return session.token.accessToken;
   };
 
   const request = async (path: string, query?: Record<string, string>): Promise<unknown> => {

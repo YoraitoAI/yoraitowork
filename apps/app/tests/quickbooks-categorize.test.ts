@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { resetQuickBooksSessions } from "../src/finance/connectors/quickbooks/client";
 import { createFinanceToolRegistry } from "../src/finance/tools";
 import { ApprovalStore } from "../src/finance/approvals";
 // @ts-expect-error — plain ESM test helper.
@@ -10,6 +11,7 @@ type Proposed = { ok: boolean; errors?: string[]; proposal?: { id: string }; pla
 
 let server: Fake;
 beforeEach(async () => {
+  resetQuickBooksSessions();
   server = await startFakeQuickBooks({ port: 0 });
   process.env.YORAITO_QB_CLIENT_ID = "client";
   process.env.YORAITO_QB_CLIENT_SECRET = "secret";

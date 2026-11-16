@@ -4,6 +4,7 @@ import { Check, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "@/app/lib/desktop";
+import { RecategorizationDetail } from "./recategorization-detail";
 import { addLine, checkJournalForm, plainErrorMessage, emptyJournalForm, journalTotals, removeLine, setDate, setLine, type JournalFormState } from "@/finance/journal/form-model";
 
 type Proposal = {
@@ -13,7 +14,7 @@ type Proposal = {
   proposedBy: string;
   approvedBy?: string;
   payloadHash: string;
-  payload?: { journal?: unknown };
+  payload?: { journal?: unknown; plan?: unknown };
 };
 
 const inputClass = "h-8 w-full min-w-0 rounded border border-border bg-background px-2 text-sm";
@@ -126,7 +127,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
         {proposals.length === 0 ? <p className="text-sm text-muted-foreground">No journal entries yet.</p> : proposals.map((proposal) => (
           <div key={proposal.id} className="flex flex-wrap items-center justify-between gap-3 rounded border border-border p-3" data-journal-proposal={proposal.id} data-status={proposal.status}>
             <div className="min-w-0">
-              <div className="truncate text-sm font-medium">{proposal.summary}</div>
+              <div className="truncate text-sm font-medium" title={proposal.summary}>{proposal.summary}</div>
               <div className="font-mono text-[11px] text-muted-foreground">{proposal.status} · proposed by {proposal.proposedBy}{proposal.approvedBy ? ` · approved by ${proposal.approvedBy}` : ""} · {proposal.payloadHash.slice(0, 12)}…</div>
             </div>
             {proposal.status === "pending" ? (
@@ -134,6 +135,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
             ) : proposal.status === "approved" && proposal.payload?.journal ? (
               <Button size="sm" disabled={!canPrepare || busy === proposal.id} onClick={() => void run(proposal.id, async () => { await desktopBridge.financeJournalCommit(proposal.id, proposal.payload!.journal); return "Committed locally. Nothing was posted to an accounting system."; })}>Commit</Button>
             ) : null}
+            <RecategorizationDetail payload={proposal.payload} status={proposal.status} />
           </div>
         ))}
       </div>
