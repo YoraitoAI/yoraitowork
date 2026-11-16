@@ -18,6 +18,12 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
     lastVoidBody: null,
     failToken: false,
     failApi: 0,
+    /** Lifetime of each access token. Under a minute, every call refreshes (the client refreshes within 60 s of expiry). */
+    accessTokenSeconds: 3600,
+    rotateRefreshTokens: false,
+    currentRefreshToken: "refresh",
+    rotations: 0,
+    lastRefreshToken: "",
     accounts: [
       { Id: "60", Name: "Uncategorized Expense", FullyQualifiedName: "Uncategorized Expense", AccountType: "Expense", AccountSubType: "OtherMiscellaneousServiceCost", Classification: "Expense", Active: true },
       { Id: "61", Name: "Software", FullyQualifiedName: "Operating:Software", AccountType: "Expense", AccountSubType: "OfficeGeneralAdministrativeExpenses", Classification: "Expense", Active: true },
@@ -43,7 +49,16 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
     if (url.pathname === "/oauth2/v1/tokens/bearer") {
       state.tokenRequests += 1;
       if (state.failToken) return send(res, 401, { error: "invalid_grant" });
-      return send(res, 200, { access_token: "fake-access-token", expires_in: 3600, token_type: "bearer" });
+      let form = "";
+      for await (const chunk of req) form += chunk;
+      state.lastRefreshToken = new URLSearchParams(form).get("refresh_token") ?? "";
+      const issued = { access_token: "fake-access-token", expires_in: state.accessTokenSeconds, token_type: "bearer" };
+      if (!state.rotateRefreshTokens) return send(res, 200, issued);
+      // Like Intuit: only the newest refresh token works, and every refresh replaces it.
+      if (state.lastRefreshToken !== state.currentRefreshToken) return send(res, 400, { error: "invalid_grant" });
+      state.rotations += 1;
+      state.currentRefreshToken = `refresh-${state.rotations}`;
+      return send(res, 200, { ...issued, refresh_token: state.currentRefreshToken });
     }
     state.apiRequests += 1;
     state.lastAuthorization = String(req.headers.authorization ?? "");

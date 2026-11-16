@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { app, shell } from "electron";
-import { financeConnectorEnv } from "./finance-connectors.mjs";
+import { financeConnectorEnv, financeConnectorSave, financeConnectorValues } from "./finance-connectors.mjs";
+import { applyTokenHandoff, createTokenHandoff } from "./finance-token-handoff.mjs";
 import { financeClientEnv } from "./finance-client-context.mjs";
 import { financeActorEnv, financeLocalActor as readLocalActor, signActorDecision } from "./finance-actor.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -52,13 +53,16 @@ async function call(tool, args = {}, clientId, extraEnv = {}) {
     NODE_PATH: [duckdbRuntime, process.env.NODE_PATH].filter(Boolean).join(path.delimiter),
     YORAITO_DUCKDB_MODULE_PATH: duckdbModule,
   };
+  // A provider that replaces its refresh token when used (QuickBooks) hands the new one back through here.
+  const handoff = createTokenHandoff(path.dirname(env.YORAITO_CONNECTOR_FILE ?? path.join(app.getPath("userData"), "finance", "connectors.enc")));
   const transport = new StdioClientTransport({
     command: command.command,
     args: command.args,
-    env: { ...command.env, ...env, YORAITO_FINANCE_MCP_STDIO: "1", ...(await financeConnectorEnv(env.YORAITO_CONNECTOR_FILE)), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench", ...extraEnv },
+    env: { ...command.env, ...env, YORAITO_FINANCE_MCP_STDIO: "1", ...(await financeConnectorEnv(env.YORAITO_CONNECTOR_FILE)), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench", ...handoff.env, ...extraEnv },
     stderr: "pipe",
   });
   const client = new Client({ name: "yoraito-workbench", version: "1.0.0" });
+  let failure;
   try {
     await client.connect(transport);
     const result = await client.callTool({ name: tool, arguments: args });
@@ -66,8 +70,19 @@ async function call(tool, args = {}, clientId, extraEnv = {}) {
     if (result.isError) throw new Error(content.map((entry) => entry.type === "text" ? entry.text : "").join("\n") || `${tool} failed`);
     const text = content.find((entry) => entry.type === "text")?.text ?? "null";
     return JSON.parse(text);
+  } catch (error) {
+    failure = error;
+    throw error;
   } finally {
     await client.close().catch(() => undefined);
+    // Saved even when the call failed: the provider has already thrown the old token away. A failure to save is shown
+    // unless the call had already failed, in which case the call's own error stays the one reported.
+    try {
+      await applyTokenHandoff(await handoff.collect(), { save: financeConnectorSave, values: financeConnectorValues });
+    } catch (saveError) {
+      if (failure === undefined) throw saveError;
+      console.error("[yoraito] Could not save a replaced connector token:", saveError);
+    }
   }
 }
 
