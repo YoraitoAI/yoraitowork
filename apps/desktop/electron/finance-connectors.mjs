@@ -21,6 +21,8 @@ const FIELDS = {
   microsoft: ["tenantId", "clientId", "clientSecret", "refreshToken", "scope"],
 };
 const SECRETS = { quickbooks: ["clientSecret", "refreshToken"], gusto: ["clientSecret", "refreshToken"], plaid: ["secret", "accessToken"], avalara: ["licenseKey"], google: ["clientSecret", "refreshToken"], microsoft: ["clientSecret", "refreshToken"] };
+/** The engine reads QuickBooks under YORAITO_QB_*, as does the connect flow; every other connector uses its own name. */
+const envPrefix = (id) => (id === "quickbooks" ? "QB" : id.toUpperCase());
 const ENV = {
   quickbooks: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", realmId: "REALM_ID", sandbox: "SANDBOX" },
   gusto: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", companyId: "COMPANY_ID", apiBaseUrl: "API_BASE_URL", tokenUrl: "TOKEN_URL" },
@@ -51,7 +53,7 @@ function envFor(store) {
   for (const id of CONNECTOR_IDS) for (const [key, suffix] of Object.entries(ENV[id])) {
     const value = store[id]?.[key];
     if (value === undefined || value === "" || value === false) continue;
-    env[`YORAITO_${id.toUpperCase()}_${suffix}`] = String(value);
+    env[`YORAITO_${envPrefix(id)}_${suffix}`] = String(value);
   }
   return env;
 }

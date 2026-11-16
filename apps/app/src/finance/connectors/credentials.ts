@@ -147,7 +147,7 @@ export function connectorEnv(store: ConnectorStore, base: Record<string, string 
     for (const [field, suffix] of Object.entries(envMap[id])) {
       const value = saved[field];
       if (value === undefined || value === "" || typeof value === "boolean" && !value) continue;
-      env[`YORAITO_${id.toUpperCase()}_${suffix}`] = String(value);
+      env[`YORAITO_${id === "quickbooks" ? "QB" : id.toUpperCase()}_${suffix}`] = String(value);
     }
   }
   return { ...base, ...env } as Record<string, string>;

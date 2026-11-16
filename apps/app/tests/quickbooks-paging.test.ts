@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createQuickBooksClient } from "../src/finance/connectors/quickbooks/client";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createQuickBooksClient, resetQuickBooksSessions } from "../src/finance/connectors/quickbooks/client";
+
+beforeEach(() => resetQuickBooksSessions());
 
 // A local fake QuickBooks that behaves like the real query API: it honours MAXRESULTS and STARTPOSITION and never
 // returns more than 1000 rows in a page. `total` is changed per test.
