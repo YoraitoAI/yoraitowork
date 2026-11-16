@@ -262,7 +262,7 @@ export function createQuickBooksClient(
     // one for every later call in this process, and hand it back to be saved, or the next start-up signs in with a dead one.
     if (parsed.refresh_token && parsed.refresh_token !== session.refreshToken) {
       session.refreshToken = parsed.refresh_token;
-      recordRotatedToken("quickbooks", { refreshToken: parsed.refresh_token });
+      await recordRotatedToken("quickbooks", { refreshToken: parsed.refresh_token });
     }
     return session.token.accessToken;
   };

@@ -74,11 +74,11 @@ describe("handing a replaced token back to the desktop", () => {
     process.env[HANDOFF_FILE_ENV] = file;
     process.env[HANDOFF_KEY_ENV] = key;
     await createQuickBooksClient(config()).getCompany();
-    expect(decryptHandoff(readFileSync(file), key)).toEqual({ quickbooks: { refreshToken: "refresh-1" } });
+    expect(await decryptHandoff(readFileSync(file), key)).toEqual({ quickbooks: { refreshToken: "refresh-1" } });
     await createQuickBooksClient(config()).getCompany();
-    expect(decryptHandoff(readFileSync(file), key)).toEqual({ quickbooks: { refreshToken: "refresh-2" } });
+    expect(await decryptHandoff(readFileSync(file), key)).toEqual({ quickbooks: { refreshToken: "refresh-2" } });
     expect(readFileSync(file).toString("latin1")).not.toContain("refresh-");
-    expect(() => decryptHandoff(readFileSync(file), "cd".repeat(32))).toThrow();
+    await expect(decryptHandoff(readFileSync(file), "cd".repeat(32))).rejects.toThrow();
   });
 
   test("does nothing without a hand-off, so chat and tests are unchanged", async () => {
