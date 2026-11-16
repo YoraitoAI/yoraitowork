@@ -21,6 +21,7 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
     /** Lifetime of each access token. Under a minute, every call refreshes (the client refreshes within 60 s of expiry). */
     accessTokenSeconds: 3600,
     rotateRefreshTokens: false,
+    trialBalanceOutBy: 0,
     currentRefreshToken: "refresh",
     rotations: 0,
     lastRefreshToken: "",
@@ -99,7 +100,18 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
       return send(res, 200, { Header: { ReportName: "BalanceSheet" }, Rows: { Row: [] } });
     }
     if (url.pathname.endsWith("/reports/ProfitAndLoss")) {
-      return send(res, 200, { Header: { ReportName: "ProfitAndLoss" }, Rows: { Row: [] } });
+      const start = url.searchParams.get("start_date") ?? "";
+      const end = url.searchParams.get("end_date") ?? "";
+      const row = (name, value) => ({ type: "Data", ColData: [{ value: name }, { value }] });
+      return send(res, 200, {
+        Header: { ReportName: "ProfitAndLoss", StartPeriod: start, EndPeriod: end, ReportBasis: "Accrual", Currency: "USD" },
+        Columns: { Column: [{ ColTitle: "", ColType: "Account" }, { ColTitle: "Total", ColType: "Money" }] },
+        Rows: { Row: [
+          { type: "Section", group: "Income", Header: { ColData: [{ value: "Income" }, { value: "" }] }, Rows: { Row: [row("Quantum", "5,800.00")] }, Summary: { ColData: [{ value: "Total Income" }, { value: "5,800.00" }] } },
+          { type: "Section", group: "Expenses", Header: { ColData: [{ value: "Expenses" }, { value: "" }] }, Rows: { Row: [row("Rent", "800.00")] }, Summary: { ColData: [{ value: "Total Expenses" }, { value: "800.00" }] } },
+          { type: "Section", group: "NetIncome", Summary: { ColData: [{ value: "Net Income" }, { value: "5,000.00" }] } },
+        ] },
+      });
     }
     if (url.pathname.endsWith("/purchase/p-1") && req.method === "GET") {
       return send(res, 200, { Purchase: state.purchase });
@@ -115,7 +127,17 @@ export function startFakeQuickBooks({ port = 0 } = {}) {
     }
     if (url.pathname.endsWith("/reports/TrialBalance")) {
       state.lastReportQuery = url.search;
-      return send(res, 200, { Header: { ReportName: "TrialBalance" }, Rows: { Row: [] } });
+      const line = (name, debit, credit) => ({ type: "Data", ColData: [{ value: name }, { value: debit }, { value: credit }] });
+      // `trialBalanceOutBy` makes the credits short by that much, to test the gate that stops an unbalanced ledger.
+      const credit = (5800 - state.trialBalanceOutBy).toFixed(2);
+      return send(res, 200, {
+        Header: { ReportName: "TrialBalance", StartPeriod: url.searchParams.get("start_date") ?? "", EndPeriod: url.searchParams.get("end_date") ?? "", ReportBasis: "Accrual", Currency: "USD" },
+        Columns: { Column: [{ ColTitle: "", ColType: "Account" }, { ColTitle: "Debit", ColType: "Money" }, { ColTitle: "Credit", ColType: "Money" }] },
+        Rows: { Row: [
+          line("Cash at bank", "5,000.00", ""), line("Rent", "800.00", ""), line("Revenue", "", credit),
+          { type: "Section", group: "GrandTotal", Summary: { ColData: [{ value: "TOTAL" }, { value: "5,800.00" }, { value: credit }] } },
+        ] },
+      });
     }
     if (url.pathname.endsWith("/reports/CashFlow")) {
       state.lastReportQuery = url.search;
