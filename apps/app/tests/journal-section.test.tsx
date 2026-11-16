@@ -147,3 +147,45 @@ describe("home screen journal card", () => {
     expect(readDesktopDistributionInfo().flavor).toBe("yoraito");
   });
 });
+
+describe("a QuickBooks recategorisation in the entries list", () => {
+  const plan = {
+    entity: "Purchase", id: "p-1", syncToken: "3", txnDate: "2026-02-10", totalAmt: 1150,
+    changes: [
+      { lineId: "1", amount: 1000, description: "Figma", fromAccountId: "60", fromAccountName: "Uncategorized Expense", toAccountId: "61", toAccountName: "Operating:Software" },
+      { lineId: "2", amount: 150, fromAccountId: "60", fromAccountName: "Uncategorized Expense", toAccountId: "62", toAccountName: "Operating:Travel" },
+    ],
+  };
+  const proposal = (status: string) => ({ id: "apr_rc", summary: "Recategorise 2 lines on Purchase p-1", status, proposedBy: "agent", payloadHash: "a".repeat(64), action: "quickbooks.recategorize", payload: { plan } });
+
+  test("shows every line with its amount and both accounts, so the approver sees all of it", async () => {
+    install({ financeJournalList: () => [proposal("pending")] }, calls);
+    const view = await mount(["reviewer"]);
+    const row = view.container.querySelector('[data-journal-proposal="apr_rc"]') as HTMLElement;
+    expect(row.querySelector("[data-recategorization]")?.textContent).toContain("Purchase p-1 · 2026-02-10 · total 1,150.00");
+    const first = row.querySelector('[data-recategorization-line="1"]')!.textContent!;
+    expect(first).toContain("Figma");
+    expect(first).toContain("1,000.00");
+    expect(first).toContain("Uncategorized Expense → Operating:Software");
+    expect(row.querySelector('[data-recategorization-line="2"]')!.textContent).toContain("Operating:Travel");
+    expect(button(row, "Approve")).toBeDefined();
+    await view.unmount();
+  });
+
+  test("once approved it says where the change is made, and offers no Commit", async () => {
+    install({ financeJournalList: () => [proposal("approved")] }, calls);
+    const view = await mount(["preparer"]);
+    const row = view.container.querySelector('[data-journal-proposal="apr_rc"]') as HTMLElement;
+    expect(row.textContent).toContain("QuickBooks is changed when the flow's apply step runs");
+    expect(button(row, "Commit")).toBeUndefined();
+    await view.unmount();
+  });
+
+  test("a malformed plan shows nothing extra rather than a guess", async () => {
+    const broken = { ...proposal("pending"), payload: { plan: { entity: "Purchase", id: "p-1", totalAmt: 1, changes: [{ lineId: "1", amount: 1 }] } } };
+    install({ financeJournalList: () => [broken] }, calls);
+    const view = await mount(["reviewer"]);
+    expect(view.container.querySelector("[data-recategorization]")).toBeNull();
+    await view.unmount();
+  });
+});
