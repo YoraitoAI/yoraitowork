@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { QuickBooksError, createQuickBooksClient } from "../src/finance/connectors/quickbooks/client";
+import { QuickBooksError, createQuickBooksClient, resetQuickBooksSessions } from "../src/finance/connectors/quickbooks/client";
 import { financeTools } from "../src/finance/tools";
 // @ts-expect-error — plain ESM test helper.
 import { startFakeQuickBooks } from "../test-support/fake-quickbooks.mjs";
 
 const servers: { close: () => Promise<void> }[] = [];
+beforeEach(() => resetQuickBooksSessions());
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()));
 });

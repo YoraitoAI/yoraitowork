@@ -44,7 +44,7 @@ describe("connector credentials", () => {
     expect(status.secrets.clientSecret).toBe(true);
     expect(status.values.clientSecret).toBeUndefined();
     expect(status.values.refreshToken).toBeUndefined();
-    expect(connectorEnv(store)).toMatchObject({ YORAITO_QUICKBOOKS_CLIENT_ID: "id", YORAITO_QUICKBOOKS_CLIENT_SECRET: "secret", YORAITO_QUICKBOOKS_SANDBOX: "true" });
+    expect(connectorEnv(store)).toMatchObject({ YORAITO_QB_CLIENT_ID: "id", YORAITO_QB_CLIENT_SECRET: "secret", YORAITO_QB_SANDBOX: "true" });
     expect(() => validateConnectorConfig("gusto", { companyId: "c" })).toThrow("Client ID");
   });
 });
