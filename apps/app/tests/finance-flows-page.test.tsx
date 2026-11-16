@@ -4,6 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { FinanceFlowsPage } from "../src/react-app/domains/finance-flows/finance-flows-page";
+import { usePanelTabStore } from "../src/react-app/domains/session/panel/panel-tab-store";
+import { useUiStateStore } from "../src/react-app/shell/ui-state-store";
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "https://web.example/" });
@@ -206,6 +208,42 @@ describe("finance flows page", () => {
     } finally {
       await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
       container.remove();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+});
+
+describe("finance flows page: session side panel", () => {
+  test("opens a selected run in the existing right panel instead of the page", async () => {
+    usePanelTabStore.getState().clearSession("ses_flows");
+    useUiStateStore.getState().setSidePanelState("ses_flows", null);
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string) => {
+        if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowList", "financeConnectorList", "financeFlowApprovals"].includes(command)) return [];
+        if (command === "financeFlowRuns") return [{ runId: "run_panel", flowId: "close-report", flowVersion: 2, finishedAt: "2026-11-01T00:00:00.000Z", runHash: "c".repeat(64), status: "failed", error: "A step failed." }];
+        if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
+        if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
+        if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => { root.render(<FinanceFlowsPage simple sessionId="ses_flows" workspaceRoot="/tmp/workspace" />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      const row = container.querySelector("[data-flow-run='run_panel']") as HTMLButtonElement | null;
+      expect(row).toBeTruthy();
+      await act(async () => { row?.dispatchEvent(new MouseEvent("click", { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 10)); });
+      const tab = usePanelTabStore.getState().sessions.ses_flows?.tabs.find((entry) => entry.type === "flow-run");
+      expect(tab).toMatchObject({ type: "flow-run", runId: "run_panel", flowName: "close-report", status: "failed" });
+      expect(useUiStateStore.getState().sidePanelState.ses_flows).toBe("panel");
+      expect(container.querySelector("[data-flow-run-detail]")).toBeNull();
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove();
+      usePanelTabStore.getState().clearSession("ses_flows");
+      useUiStateStore.getState().setSidePanelState("ses_flows", null);
       delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
     }
   });

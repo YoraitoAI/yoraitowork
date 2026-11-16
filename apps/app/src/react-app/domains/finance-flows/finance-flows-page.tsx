@@ -4,6 +4,10 @@ import { Check, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { desktopBridge, pickFile as pickNativeFile } from "@/app/lib/desktop";
+import { getSidePanelSessionKey } from "@/react-app/domains/session/panel/side-panel-session";
+import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store";
+import { useUiStateStore } from "@/react-app/shell/ui-state-store";
+import { openArtifactInPanel, workspaceArtifactTarget } from "./artifact-handoff";
 import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/authoring";
 import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
@@ -173,9 +177,33 @@ function display(value: unknown): string {
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }
 }
 
-export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCaptureSession, simple = false }: {
+function ArtifactPathRow({ label, path, detail, sessionId, workspaceRoot }: {
+  label: string;
+  path: string;
+  detail?: string;
+  sessionId?: string | null;
+  workspaceRoot?: string;
+}) {
+  const target = workspaceArtifactTarget(path, workspaceRoot);
+  return (
+    <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-xs">
+      <span className="min-w-0">
+        <span className="block font-medium">{label}</span>
+        <span className="block break-all font-mono text-[11px] text-muted-foreground">{path}{detail ? ` · ${detail}` : ""}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        {target ? <Button size="sm" variant="ghost" className="h-7" onClick={() => openArtifactInPanel(sessionId, target)}>Open</Button> : null}
+        <Button size="sm" variant="ghost" className="h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button>
+      </span>
+    </div>
+  );
+}
+
+export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCaptureSession, simple = false, sessionId, workspaceRoot }: {
   /** The plain page: what needs attention, the flows to run and recent runs; technical sections sit under Advanced. */
   simple?: boolean;
+  sessionId?: string | null;
+  workspaceRoot?: string;
   onClose?: () => void;
   onAuthor?: (prompt: string) => void;
   captureSessions?: Array<{ id: string; title: string }>;
@@ -394,7 +422,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       if (missing.length) throw new Error(`Missing input: ${missing.map((slot) => slot.label).join(", ")}`);
       const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary; paused?: { message?: string } };
       setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
-      if (result.manifest) setSelectedRun(result.manifest);
+      if (result.manifest && sessionId) await openRun(result.manifest);
+      else if (result.manifest) setSelectedRun(result.manifest);
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
@@ -408,7 +437,21 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   };
 
   const openRun = async (run: RunSummary) => {
-    setSelectedRun(run); setEvidence(null); setError("");
+    setError("");
+    if (sessionId) {
+      const key = getSidePanelSessionKey(sessionId);
+      usePanelTabStore.getState().openTab(key, {
+        id: `flow-run:${run.runId}`,
+        type: "flow-run",
+        label: `${flowName(run.flowId)} run`,
+        runId: run.runId,
+        flowName: flowName(run.flowId),
+        status: run.status,
+      });
+      useUiStateStore.getState().setSidePanelState(key, "panel");
+      return;
+    }
+    setSelectedRun(run); setEvidence(null);
     try { setEvidence(await desktopBridge.financeFlowEvidence(run.runId)); }
     catch (nextError) { setError(errorText(nextError)); }
   };
@@ -905,13 +948,24 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             })()}
             <div className="space-y-2" data-flow-artifacts>
               <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
-              {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : Object.entries(selectedRun.outputs ?? {}).flatMap(([name, output]) => {
-                if (Array.isArray(output)) {
-                  return output.filter((entry): entry is string => typeof entry === "string").map((path, index) => <div key={`${name}-${index}`} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name} {index + 1}</span><span className="ml-2 font-mono text-muted-foreground">{path}</span><Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button></div>);
-                }
-                const record = output as { path?: string; sha256?: string; screenshots?: string[] };
-                return [<div key={name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name}</span>{record?.path ? <span className="ml-2 font-mono text-muted-foreground">{record.path}</span> : null}{record?.sha256 ? <span className="ml-2 font-mono text-[11px] text-muted-foreground">{record.sha256.slice(0, 16)}…</span> : null}{record?.path ? <Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(record.path!)}>Reveal</Button> : null}</div>, ...(record?.screenshots ?? []).map((path, index) => <div key={`${name}-shot-${index}`} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{name} screenshot {index + 1}</span><span className="ml-2 font-mono text-muted-foreground">{path}</span><Button size="sm" variant="ghost" className="ml-2 h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button></div>)];
-              })}
+              {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : (
+                <div className="divide-y divide-border border-y border-border">
+                  {Object.entries(selectedRun.outputs ?? {}).flatMap(([name, output]) => {
+                    if (Array.isArray(output)) {
+                      return output.filter((entry): entry is string => typeof entry === "string").map((path, index) => (
+                        <ArtifactPathRow key={`${name}-${index}`} label={`${name} ${index + 1}`} path={path} sessionId={sessionId} workspaceRoot={workspaceRoot} />
+                      ));
+                    }
+                    const record = output as { path?: string; sha256?: string; screenshots?: string[] };
+                    return [
+                      ...(record?.path ? [<ArtifactPathRow key={name} label={name} path={record.path} detail={record.sha256 ? record.sha256.slice(0, 16) : undefined} sessionId={sessionId} workspaceRoot={workspaceRoot} />] : []),
+                      ...(record?.screenshots ?? []).map((path, index) => (
+                        <ArtifactPathRow key={`${name}-shot-${index}`} label={`${name} screenshot ${index + 1}`} path={path} sessionId={sessionId} workspaceRoot={workspaceRoot} />
+                      )),
+                    ];
+                  })}
+                </div>
+              )}
             </div>
             <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => void openRun(selectedRun)}>Refresh evidence</Button>{evidence ? <span className="text-xs text-muted-foreground">Evidence loaded</span> : null}</div>
             {evidence ? <pre className="max-h-80 overflow-auto rounded border border-border bg-muted p-3 text-[11px]">{display(evidence)}</pre> : null}
@@ -921,7 +975,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   );
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 px-6 py-8 sm:px-8" data-finance-flows-page>
+    <div className={simple ? "mx-auto w-full max-w-3xl space-y-8 px-6 py-8" : "mx-auto w-full max-w-6xl space-y-6 px-6 py-8 sm:px-8"} data-finance-flows-page>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">Flows</h1>

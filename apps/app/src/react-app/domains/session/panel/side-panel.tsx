@@ -9,6 +9,7 @@ import {
   Loader2,
   MessagesSquare,
   Maximize2,
+  Workflow,
   PictureInPicture2,
   ShieldOff,
   Plus,
@@ -34,6 +35,7 @@ import { ArtifactIcon } from "../artifacts/artifact-icon";
 import { AppArtifact } from "../../apps/app-artifact";
 import { ArtifactPanel } from "../artifacts/artifact-panel";
 import { RemoteThreadPanel } from "../remote-threads/remote-thread-panel";
+import { FlowRunPanel } from "../../finance-flows/flow-run-panel";
 import {
   type BrowserPanelTab,
   usePanelTabStore,
@@ -205,7 +207,9 @@ function SidePanelTab({ tab, active, onSelect, onClose }: SidePanelTabProps) {
             ) : (
               <Globe />
             )
-          ) : (tab.type === "app" || tab.type === "mcp-app") ? <Blocks /> : tab.type === "remote-thread" ? <MessagesSquare /> : (
+          ) : (tab.type === "app" || tab.type === "mcp-app") ? <Blocks /> : tab.type === "remote-thread" ? <MessagesSquare /> : tab.type === "flow-run" ? (
+            <Workflow />
+          ) : (
             <ArtifactIcon type={tab.preview} />
           )}
           <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
@@ -859,6 +863,8 @@ export function SidePanel({
           <div className="min-h-0 flex-1 overflow-hidden"><RemoteThreadPanel key={activeTab.id} tab={activeTab} /></div>
         ) : activeTab?.type === "app" ? (
           <div className="min-h-0 flex-1 overflow-hidden"><AppArtifact key={activeTab.id} appId={activeTab.appId} revisionId={activeTab.revisionId} receiptId={activeTab.receiptId} onClose={onClose} /></div>
+        ) : activeTab?.type === "flow-run" ? (
+          <div className="min-h-0 flex-1 overflow-hidden"><FlowRunPanel key={activeTab.id} tab={activeTab} onClose={onClose} sessionId={sessionId} workspaceRoot={workspaceRoot} /></div>
         ) : activeTab?.type === "artifact" ? (
           <div className="min-h-0 flex-1 overflow-hidden">
             <ArtifactPanel
