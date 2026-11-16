@@ -26,6 +26,7 @@ export type OpenTarget = {
   exists?: boolean;
   size?: number;
   updatedAt?: number;
+  source?: "workspace" | "local";
 };
 
 /** Explicit links preserve the full address, unlike URLs extracted from prose. */
@@ -55,7 +56,8 @@ export function sameOpenTargets(left: OpenTarget[], right: OpenTarget[]): boolea
       && target.reason === other.reason
       && target.exists === other.exists
       && target.size === other.size
-      && target.updatedAt === other.updatedAt;
+      && target.updatedAt === other.updatedAt
+      && target.source === other.source;
   });
 }
 
@@ -136,7 +138,15 @@ export function openTargetFromWorkspaceFile(
   metadata: { size?: number; updatedAt?: number } = {},
 ): OpenTarget | null {
   const target = targetFromFile(path, 100, "workspace tree");
-  return target ? { ...target, exists: true, ...metadata } : null;
+  return target ? { ...target, source: "workspace", exists: true, ...metadata } : null;
+}
+
+export function openTargetFromLocalFile(
+  path: string,
+  metadata: { size?: number; updatedAt?: number } = {},
+): OpenTarget | null {
+  const target = targetFromFile(path, 100, "finance output");
+  return target ? { ...target, source: "local", exists: true, ...metadata } : null;
 }
 
 function shouldScanAssistantFileMentions(text: string) {

@@ -221,3 +221,56 @@ export function financeFlowRevealArtifact(path) {
   shell.showItemInFolder(target);
   return { ok: true, path: target };
 }
+
+const ARTIFACT_TEXT_EXTENSIONS = new Set([".csv", ".htm", ".html", ".json", ".log", ".md", ".mdx", ".mmd", ".sql", ".tsv", ".txt", ".xml", ".yaml", ".yml"]);
+const ARTIFACT_CONTENT_TYPES = {
+  ".csv": "text/csv; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".mdx": "text/markdown; charset=utf-8",
+  ".mmd": "text/plain; charset=utf-8",
+  ".pdf": "application/pdf",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".txt": "text/plain; charset=utf-8",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".zip": "application/zip",
+};
+
+export async function financeArtifactStat(pathInput) {
+  const target = String(pathInput ?? "").trim();
+  if (!target) throw new Error("An artifact path is required.");
+  const { stat } = await import("node:fs/promises");
+  try {
+    const info = await stat(target);
+    return { exists: true, isFile: info.isFile(), size: info.size, updatedAt: info.mtimeMs };
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "ENOENT") {
+      return { exists: false, isFile: false, size: 0, updatedAt: null };
+    }
+    throw error;
+  }
+}
+
+// The Flows page only opens paths recorded as run outputs. This is a preview bridge, not a general file API.
+export async function financeArtifactRead(pathInput) {
+  const target = String(pathInput ?? "").trim();
+  if (!target) throw new Error("An artifact path is required.");
+  const { stat, readFile } = await import("node:fs/promises");
+  const info = await stat(target);
+  if (!info.isFile()) throw new Error("This artifact is not a file.");
+  if (info.size > 50 * 1024 * 1024) throw new Error("This artifact is larger than 50 MB. Open it externally instead.");
+  const extension = path.extname(target).toLowerCase();
+  const contentType = ARTIFACT_CONTENT_TYPES[extension] ?? "application/octet-stream";
+  const bytes = await readFile(target);
+  if (ARTIFACT_TEXT_EXTENSIONS.has(extension)) {
+    return { kind: "text", data: bytes.toString("utf8"), contentType, updatedAt: info.mtimeMs };
+  }
+  return { kind: "binary", data: new Uint8Array(bytes), contentType, updatedAt: info.mtimeMs };
+}

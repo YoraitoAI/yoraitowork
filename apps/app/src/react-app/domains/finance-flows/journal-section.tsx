@@ -78,7 +78,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
   );
 
   return (
-    <section className="space-y-4 rounded-lg border border-border p-4" data-journal-section>
+    <section className="space-y-4 border-y border-border py-4" data-journal-section>
       <div>
         <h2 className="text-sm font-medium">Journal entry</h2>
         <p className="text-xs text-muted-foreground">Fill in the entry, save it for review, then approve it before it is committed.</p>
@@ -125,7 +125,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
       <div className="space-y-2" data-journal-proposals>
         <h3 className="text-xs font-medium text-muted-foreground">Entries</h3>
         {proposals.length === 0 ? <p className="text-sm text-muted-foreground">No journal entries yet.</p> : proposals.map((proposal) => (
-          <div key={proposal.id} className="flex flex-wrap items-center justify-between gap-3 rounded border border-border p-3" data-journal-proposal={proposal.id} data-status={proposal.status}>
+          <div key={proposal.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3" data-journal-proposal={proposal.id} data-status={proposal.status}>
             <div className="min-w-0">
               <div className="truncate text-sm font-medium" title={proposal.summary}>{proposal.summary}</div>
               <div className="font-mono text-[11px] text-muted-foreground">{proposal.status} · proposed by {proposal.proposedBy}{proposal.approvedBy ? ` · approved by ${proposal.approvedBy}` : ""} · {proposal.payloadHash.slice(0, 12)}…</div>

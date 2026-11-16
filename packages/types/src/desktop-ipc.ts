@@ -449,6 +449,10 @@ export type DesktopCommandMap = {
   financeDataSnapshotInspect: { args: [snapshotId: string]; result: unknown };
   financeFlowRunStored: { args: [id: string, inputs?: Record<string, unknown>]; result: unknown };
   financeFlowRevealArtifact: { args: [path: string]; result: unknown };
+  financeArtifactRead: { args: [path: string]; result:
+    | { kind: "text"; data: string; contentType: string; updatedAt: number }
+    | { kind: "binary"; data: Uint8Array; contentType: string; updatedAt: number } };
+  financeArtifactStat: { args: [path: string]; result: { exists: boolean; isFile: boolean; size: number; updatedAt: number | null } };
   financeFlowRuns: { args: [flowId?: string]; result: unknown[] };
   financeFlowApprovals: { args: [runId?: string]; result: unknown[] };
   financeFlowApprove: { args: [approvalId: string, approver: string]; result: unknown };

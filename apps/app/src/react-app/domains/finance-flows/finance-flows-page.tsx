@@ -7,12 +7,12 @@ import { desktopBridge, pickFile as pickNativeFile } from "@/app/lib/desktop";
 import { getSidePanelSessionKey } from "@/react-app/domains/session/panel/side-panel-session";
 import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store";
 import { useUiStateStore } from "@/react-app/shell/ui-state-store";
-import { openArtifactInPanel, workspaceArtifactTarget } from "./artifact-handoff";
+import { openArtifactInPanel, financeArtifactTarget } from "./artifact-handoff";
 import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/authoring";
 import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
 import { plainErrorMessage } from "@/finance/journal/form-model";
-import { FlowsAttention, FlowsList, FlowsRecentRuns } from "./flows-overview";
+import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns } from "./flows-overview";
 import { JournalSection } from "./journal-section";
 import { PromptDialog, type PromptField } from "./prompt-dialog";
 
@@ -184,7 +184,7 @@ function ArtifactPathRow({ label, path, detail, sessionId, workspaceRoot }: {
   sessionId?: string | null;
   workspaceRoot?: string;
 }) {
-  const target = workspaceArtifactTarget(path, workspaceRoot);
+  const target = financeArtifactTarget(path, workspaceRoot);
   return (
     <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-xs">
       <span className="min-w-0">
@@ -192,7 +192,7 @@ function ArtifactPathRow({ label, path, detail, sessionId, workspaceRoot }: {
         <span className="block break-all font-mono text-[11px] text-muted-foreground">{path}{detail ? ` · ${detail}` : ""}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1">
-        {target ? <Button size="sm" variant="ghost" className="h-7" onClick={() => openArtifactInPanel(sessionId, target)}>Open</Button> : null}
+        {target ? <Button size="sm" variant="ghost" className="h-7" onClick={() => void openArtifactInPanel(sessionId, target)}>Open</Button> : null}
         <Button size="sm" variant="ghost" className="h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button>
       </span>
     </div>
@@ -598,7 +598,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
 
   const advancedTop = (
     <>
-        <details className="rounded-lg border border-border p-4" data-local-access>
+        <details className="border-y border-border py-4" data-local-access>
           <summary className="cursor-pointer text-sm font-medium">Local access and roles</summary>
           <p className="mt-2 text-xs text-muted-foreground">The local operating-system account is the authenticated actor. Approvals require the reviewer or admin role and are signed with an OS-protected key.</p>
           <div className="mt-3 flex flex-wrap gap-4">
@@ -608,7 +608,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         </details>
 
         {onCaptureSession ? (
-          <section className="rounded-lg border border-border p-4" data-flow-capture>
+          <section className="border-y border-border py-4" data-flow-capture>
             <h2 className="text-sm font-medium">Capture a completed session</h2>
             <p className="mt-1 text-xs text-muted-foreground">Turn supported completed tool calls from a conversation into a flow draft. Unsupported tools block capture instead of being silently skipped.</p>
             <div className="mt-3 grid gap-2 md:grid-cols-[1fr_1fr_auto]">
@@ -625,14 +625,14 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             </div>
             {captureReview ? <div className="mt-3 space-y-2" data-capture-review>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>{captureReview.calls?.length ?? 0} captured steps · {captureReview.unsupported?.length ?? 0} unsupported</span>{(captureReview.suggestions?.length ?? 0) > 0 ? <Button size="sm" variant="outline" onClick={() => { setCaptureInputSlots(JSON.stringify(captureReview.suggestions!.map((suggestion) => ({ name: suggestion.slot, label: suggestion.label, required: true })), null, 2)); setCaptureBindings(JSON.stringify(captureReview.suggestions!.map((suggestion) => ({ slot: suggestion.slot, stepId: `step_${suggestion.stepIndex + 1}`, path: suggestion.path })), null, 2)); }}>Use suggested inputs</Button> : null}</div>
-              {(captureReview.suggestions ?? []).map((suggestion) => <div key={suggestion.slot} className="rounded border border-border px-2 py-1 text-[11px]"><span className="font-mono">{suggestion.slot}</span> ← <span className="font-mono">{suggestion.path}</span> · {suggestion.kind} · <span className="text-muted-foreground">{suggestion.sample}</span></div>)}
-              {(captureReview.calls ?? []).map((call, index) => <div key={`${call.tool}-${index}`} className="rounded border border-border px-2 py-1 font-mono text-[11px]"><span className="font-semibold">{index + 1}. {call.operation ?? call.tool}</span><pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{JSON.stringify(call.input, null, 2)}</pre></div>)}
+              {(captureReview.suggestions ?? []).map((suggestion) => <div key={suggestion.slot} className="border-b border-border py-1 text-[11px]"><span className="font-mono">{suggestion.slot}</span> ← <span className="font-mono">{suggestion.path}</span> · {suggestion.kind} · <span className="text-muted-foreground">{suggestion.sample}</span></div>)}
+              {(captureReview.calls ?? []).map((call, index) => <div key={`${call.tool}-${index}`} className="border-b border-border py-1 font-mono text-[11px]"><span className="font-semibold">{index + 1}. {call.operation ?? call.tool}</span><pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{JSON.stringify(call.input, null, 2)}</pre></div>)}
               {(captureReview.unsupported ?? []).map((call) => <div key={call.tool} className="text-xs text-destructive">{call.tool}: {call.reason}</div>)}
             </div> : null}
           </section>
         ) : null}
 
-        <section className="rounded-lg border border-border p-4" data-flow-local-author>
+        <section className="border-y border-border py-4" data-flow-local-author>
           <h2 className="text-sm font-medium">Draft with a local model</h2>
           <p className="mt-1 text-xs text-muted-foreground">Use an OpenAI-compatible local endpoint without sending finance data to a cloud model. The draft is validated before it appears above.</p>
           <textarea className="mt-3 min-h-20 w-full rounded border border-border bg-background px-2 py-1 text-sm" value={localPrompt} onChange={(event) => setLocalPrompt(event.target.value)} placeholder="Read the orders file, map the columns, deduplicate order IDs, and write a revenue workbook" />
@@ -644,7 +644,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         </section>
 
         {onAuthor ? (
-          <section className="rounded-lg border border-border p-4" data-flow-author>
+          <section className="border-y border-border py-4" data-flow-author>
             <h2 className="text-sm font-medium">Draft with the agent</h2>
             <p className="mt-1 text-xs text-muted-foreground">Describe the process in plain English. The agent will ask for files and draft the flow in chat.</p>
             <div className="mt-3 flex gap-2">
@@ -654,7 +654,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           </section>
         ) : null}
 
-        <details className="rounded-lg border border-border p-4" data-browser-demonstration>
+        <details className="border-y border-border py-4" data-browser-demonstration>
           <summary className="cursor-pointer text-sm font-medium">Record or convert a browser task</summary>
           <p className="mt-2 text-xs text-muted-foreground">Choose a browser tab, perform the task once, select the values to extract, then create a replayable flow. Entered values and navigation addresses are never stored in the demonstration.</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -675,7 +675,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
               {browserDemo.notice ? <p className="text-xs text-warning">{browserDemo.notice}</p> : null}
               <ol className="space-y-2">
                 {browserDemo.steps.map((step) => (
-                  <li key={step.id} className="rounded border border-border px-3 py-2 text-xs">
+                  <li key={step.id} className="border-b border-border py-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span><span className="font-mono text-muted-foreground">{step.id}</span> <span className="font-medium">{step.kind}</span> {step.target?.role ? <span className="ml-1 font-mono text-muted-foreground">{step.target.role}</span> : null} {step.target?.name ? <span className="ml-1">{step.target.name}</span> : null}</span>
                       {browserDemo.phase === "draft" && (step.kind === "fill" || step.kind === "select") ? <input aria-label={`Parameter for step ${step.id}`} className="h-7 w-40 rounded border border-border bg-background px-2 font-mono text-[11px]" defaultValue={step.parameter ?? ""} placeholder="parameter" onBlur={(event) => { if (event.target.value.trim()) void editBrowserStep(step, { parameter: event.target.value.trim() }); }} /> : null}
@@ -696,7 +696,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           ) : null}
         </details>
 
-        <details className="rounded-lg border border-border p-4" data-flow-draft>
+        <details className="border-y border-border py-4" data-flow-draft>
           <summary className="cursor-pointer text-sm font-medium">Draft, review, or freeze a flow</summary>
           <p className="mt-2 text-xs text-muted-foreground">Paste the flow JSON the agent drafted in chat. Validate the steps, checks, and approval gates before freezing.</p>
           <textarea className="mt-3 min-h-40 w-full rounded-md border border-border bg-background p-3 font-mono text-xs" value={draftText} onChange={(event) => setDraftText(event.target.value)} placeholder='{"schemaVersion":1,"id":"...","name":"...","version":1,"createdAt":"...","inputSlots":[],"steps":[]}' />
@@ -709,11 +709,11 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             <div className="mt-4 space-y-3" data-flow-draft-preview>
               <div className="text-xs text-muted-foreground">{draftFlow.name} · v{draftFlow.version} · {draftFlow.inputSlots?.length ?? 0} inputs · {draftFlow.steps?.length ?? 0} steps</div>
               <div className="grid gap-2 md:grid-cols-2">
-                {(draftFlow.inputSlots ?? []).map((slot) => <div key={slot.name} className="rounded border border-border px-3 py-2 text-xs"><span className="font-medium">{slot.label}</span><span className="ml-2 font-mono text-muted-foreground">{slot.name}</span></div>)}
+                {(draftFlow.inputSlots ?? []).map((slot) => <div key={slot.name} className="border-b border-border py-2 text-xs"><span className="font-medium">{slot.label}</span><span className="ml-2 font-mono text-muted-foreground">{slot.name}</span></div>)}
               </div>
               <ol className="space-y-2">
                 {(draftFlow.steps ?? []).map((step) => (
-                  <li key={step.id} className="rounded border border-border px-3 py-2">
+                  <li key={step.id} className="border-b border-border py-2">
                     <div className="flex items-center justify-between gap-3 text-sm"><span>{step.description ?? step.op}</span><span className="font-mono text-[11px] text-muted-foreground">{step.id}</span></div>
                     <div className="mt-1 font-mono text-[11px] text-muted-foreground">{step.op}{step.needs?.length ? ` · after ${step.needs.join(", ")}` : ""}{step.approval ? ` · approval: ${step.approval.summary}` : ""}</div>
                     <details className="mt-1"><summary className="cursor-pointer text-[11px] text-muted-foreground">Parameters</summary><pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 text-[11px]">{JSON.stringify(step.input, null, 2)}</pre></details>
@@ -738,7 +738,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           ) : null}
         </details>
 
-        <details className="rounded-lg border border-border p-4" data-finance-connectors>
+        <details className="border-y border-border py-4" data-finance-connectors>
           <summary className="cursor-pointer text-sm font-medium">Connectors and credentials</summary>
           <p className="mt-2 text-xs text-muted-foreground">Credentials are encrypted with operating-system secure storage. Secret values are never returned to this page or sent to the model.</p>
           <div className="mt-3 space-y-3">
@@ -746,7 +746,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
               const status = connectors.find((entry) => entry.id === definition.id);
               const draft = connectorDrafts[definition.id] ?? {};
               return (
-                <details key={definition.id} className="rounded border border-border p-3" data-connector={definition.id}>
+                <details key={definition.id} className="border-b border-border py-3" data-connector={definition.id}>
                   <summary className="cursor-pointer text-sm"><span className="font-medium">{definition.label}</span><span className="ml-2 text-xs text-muted-foreground">{status?.configured ? "configured" : "not configured"}</span></summary>
                   <p className="mt-1 text-xs text-muted-foreground">{definition.description}</p>
                   <div className="mt-2 grid gap-2 md:grid-cols-2">
@@ -774,12 +774,12 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         <section className="space-y-3" data-flow-snapshots>
           <h2 className="text-sm font-medium">Snapshots</h2>
           {snapshots.length === 0 ? <p className="text-sm text-muted-foreground">No immutable snapshots yet. Snapshot a source file before querying it.</p> : snapshots.map((snapshot) => (
-            <div key={snapshot.snapshotId} className="rounded-lg border border-border p-3" data-snapshot={snapshot.snapshotId}>
+            <div key={snapshot.snapshotId} className="border-y border-border py-3" data-snapshot={snapshot.snapshotId}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div><div className="font-mono text-xs">{snapshot.snapshotId}</div><div className="text-xs text-muted-foreground">{snapshot.entity ?? "No entity"}{snapshot.period ? ` · ${snapshot.period}` : ""} · {snapshot.files} source files · {snapshot.parquetTables} Parquet tables</div></div>
                 <Button size="sm" variant="outline" disabled={snapshotBusy === snapshot.snapshotId} onClick={() => void inspectSnapshot(snapshot.snapshotId)}>Inspect</Button>
               </div>
-              {selectedSnapshot?.snapshotId === snapshot.snapshotId ? <div className="mt-2 space-y-2 rounded border border-border bg-muted/40 p-2 text-[11px]" data-snapshot-detail>
+              {selectedSnapshot?.snapshotId === snapshot.snapshotId ? <div className="mt-2 space-y-2 border-y border-border bg-muted/20 py-2 text-[11px]" data-snapshot-detail>
                 <div className="space-y-1">{(selectedSnapshot.manifest.files ?? []).map((file) => <div key={file.name} className="flex flex-wrap justify-between gap-2 font-mono"><span>{file.name}</span><span className="text-muted-foreground">{file.bytes} bytes · {file.sourceHash.slice(0, 16)}…</span></div>)}</div>
                 {selectedSnapshot.parquet.length === 0 ? <p className="text-muted-foreground">No Parquet tables yet.</p> : <div className="flex flex-wrap gap-2">{selectedSnapshot.parquet.map((table) => <span key={table.table} className="rounded bg-background px-2 py-1 font-mono">{table.table} · {table.file} · {table.bytes} bytes</span>)}</div>}
               </div> : null}
@@ -794,7 +794,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         <section className="space-y-3">
           <h2 className="text-sm font-medium">Waiting for approval</h2>
           {pending.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is waiting.</p> : pending.map((approval) => (
-            <div key={approval.id} className="rounded-lg border border-border p-4" data-flow-approval={approval.id}>
+            <div key={approval.id} className="border-y border-border py-4" data-flow-approval={approval.id}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="text-sm font-medium">{approval.summary}</div>
@@ -810,7 +810,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         <section className="space-y-3" data-flow-exceptions>
           <h2 className="text-sm font-medium">Exceptions</h2>
           {failedRuns.length === 0 ? <p className="text-sm text-muted-foreground">No failed runs.</p> : failedRuns.map((run) => (
-            <button key={run.runId} type="button" className="flex w-full items-start justify-between gap-3 rounded-lg border border-destructive/40 px-4 py-3 text-left" onClick={() => void openRun(run)}>
+            <button key={run.runId} type="button" className="flex w-full items-start justify-between gap-3 border-y border-destructive/40 py-3 text-left" onClick={() => void openRun(run)}>
               <span><span className="block font-mono text-xs">{run.runId}</span><span className="text-xs text-destructive">{run.error ?? "Flow run failed."}</span></span>
               <ChevronRight className="size-3.5 text-muted-foreground" />
             </button>
@@ -820,7 +820,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         <section className="space-y-3">
           <h2 className="text-sm font-medium">Approved, ready to resume</h2>
           {approved.length === 0 ? <p className="text-sm text-muted-foreground">No approved runs are waiting to resume.</p> : approved.map((approval) => (
-            <div key={approval.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4">
+            <div key={approval.id} className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-4">
               <div><div className="text-sm font-medium">{approval.summary}</div><div className="mt-1 font-mono text-[11px] text-muted-foreground">{approval.runId} · approved by {approval.approvedBy}</div></div>
               <Button size="sm" disabled={busy === approval.id} onClick={() => void resume(approval)}><RotateCcw className="size-3.5" /> Resume</Button>
             </div>
@@ -833,7 +833,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             const paths = flowPaths[flow.id] ?? {};
             const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !paths[slot.name]?.trim());
             return (
-              <div key={`${flow.id}@${flow.version}`} className="rounded-lg border border-border p-4" data-flow-id={flow.id}>
+              <div key={`${flow.id}@${flow.version}`} className="border-y border-border py-4" data-flow-id={flow.id}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div><div className="text-sm font-medium">{flow.name}</div><div className="font-mono text-[11px] text-muted-foreground">{flow.id} · v{flow.version} · {flow.pack ?? "no pack"} · {flow.frozenHash?.slice(0, 16)}…</div></div>
                   <Button size="sm" variant="outline" disabled={Boolean(busy) || missing.length > 0} onClick={() => void run(flow)}>Run</Button>
@@ -860,7 +860,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     <>
         <section className="space-y-3" data-flow-schedules>
           <h2 className="text-sm font-medium">Schedules</h2>
-          <div className="grid gap-2 rounded-lg border border-border p-3 md:grid-cols-4">
+          <div className="grid gap-2 border-y border-border py-3 md:grid-cols-4">
             <select className="h-8 rounded border border-border bg-background px-2 text-xs" value={scheduleFlow} onChange={(event) => setScheduleFlow(event.target.value)}>
               <option value="">Choose flow</option>
               {flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
@@ -870,7 +870,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             <Button size="sm" disabled={!scheduleFlow || Boolean(busy)} onClick={() => void saveSchedule()}>Schedule</Button>
           </div>
           {schedules.length === 0 ? <p className="text-sm text-muted-foreground">No schedules.</p> : schedules.map((schedule) => (
-            <div key={schedule.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
+            <div key={schedule.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 text-xs">
               <span><span className="font-medium">{schedule.flowId}</span><span className="ml-2 font-mono text-muted-foreground">every {schedule.intervalMinutes}m · {schedule.enabled ? "enabled" : "disabled"}{schedule.lastStatus ? ` · ${schedule.lastStatus}` : ""}</span></span>
               <span className="flex items-center gap-2">{schedule.lastError ? <span className="text-destructive">{schedule.lastError}</span> : null}<Button size="sm" variant="ghost" onClick={() => void desktopBridge.financeScheduleRunDue()}>Run due</Button><Button size="sm" variant="ghost" onClick={() => void desktopBridge.financeScheduleDelete(schedule.id).then(load)}>Delete</Button></span>
             </div>
@@ -880,7 +880,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         <section className="space-y-3" data-flow-decisions>
           <h2 className="text-sm font-medium">Decision tables</h2>
           {decisions.length === 0 ? <p className="text-sm text-muted-foreground">No stored decisions yet.</p> : decisions.map((table) => (
-            <details key={table.id} className="rounded-lg border border-border p-3">
+            <details key={table.id} className="border-y border-border py-3">
               <summary className="cursor-pointer text-sm"><span className="font-medium">{table.name}</span><span className="ml-2 font-mono text-[11px] text-muted-foreground">{table.id} · v{table.version} · {table.decisions.length} decisions</span></summary>
               <div className="mt-2 space-y-1">
                 {table.decisions.map((decision, index) => (
@@ -899,7 +899,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         <section className="space-y-3">
           <h2 className="text-sm font-medium">Recent runs</h2>
           {runs.length === 0 ? <p className="text-sm text-muted-foreground">No runs yet.</p> : runs.map((run) => (
-            <button key={run.runId} type="button" className="flex w-full items-center justify-between gap-3 rounded-lg border border-border px-4 py-3 text-left hover:bg-muted/40" onClick={() => void openRun(run)} data-flow-run={run.runId}>
+            <button key={run.runId} type="button" className="flex w-full items-center justify-between gap-3 border-y border-border py-3 text-left hover:bg-muted/40" onClick={() => void openRun(run)} data-flow-run={run.runId}>
               <span><span className="block font-mono text-xs">{run.runId}</span><span className="text-xs text-muted-foreground">{run.flowId} · v{run.flowVersion} · {new Date(run.finishedAt).toLocaleString()}</span></span>
               <span className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">{run.runHash.slice(0, 16)}… <ChevronRight className="size-3.5" /></span>
             </button>
@@ -919,11 +919,11 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
               const previous = runs.find((run) => run.flowId === selectedRun.flowId && run.runId !== selectedRun.runId);
               if (!previous) return null;
               const previousSteps = new Map((previous.steps ?? []).map((step) => [step.stepId, step]));
-              return <div className="space-y-2" data-flow-replay-diff><h3 className="text-xs font-medium text-muted-foreground">Compared with {previous.runId}</h3>{(selectedRun.steps ?? []).map((step) => { const prior = previousSteps.get(step.stepId); const changed = prior?.outputHash !== step.outputHash; return <div key={step.stepId} className="flex justify-between rounded border border-border px-3 py-2 text-xs"><span>{step.stepId}</span><span className={changed ? "text-warning" : "text-muted-foreground"}>{changed ? "changed" : "same"}{prior?.mode === "cached" || step.mode === "cached" ? " · cached" : ""}</span></div>; })}</div>;
+              return <div className="space-y-2" data-flow-replay-diff><h3 className="text-xs font-medium text-muted-foreground">Compared with {previous.runId}</h3>{(selectedRun.steps ?? []).map((step) => { const prior = previousSteps.get(step.stepId); const changed = prior?.outputHash !== step.outputHash; return <div key={step.stepId} className="flex justify-between border-b border-border py-2 text-xs"><span>{step.stepId}</span><span className={changed ? "text-warning" : "text-muted-foreground"}>{changed ? "changed" : "same"}{prior?.mode === "cached" || step.mode === "cached" ? " · cached" : ""}</span></div>; })}</div>;
             })()}
             <div className="space-y-2">
               {(selectedRun.steps ?? []).map((step) => (
-                <div key={step.stepId} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border px-3 py-2 text-xs">
+                <div key={step.stepId} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 text-xs">
                   <span className="font-medium">{step.stepId} <span className="font-mono text-muted-foreground">{step.op}</span></span>
                   <span className="font-mono text-[11px] text-muted-foreground">{step.mode} · {step.outputHash.slice(0, 16)}…</span>
                 </div>
@@ -938,7 +938,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
               }> } } | null)?.run?.dataEvidence;
               if (!Array.isArray(dataEvidence) || dataEvidence.length === 0) return null;
               return <div className="space-y-2" data-flow-data-lineage><h3 className="text-xs font-medium text-muted-foreground">Data lineage</h3>{dataEvidence.map((entry) => (
-                <div key={entry.stepId} className="space-y-2 rounded border border-border px-3 py-2 text-xs">
+                <div key={entry.stepId} className="space-y-2 border-b border-border py-2 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{entry.stepId}</span><span className="font-mono text-[11px] text-muted-foreground">snapshot {entry.snapshotId} · {entry.rowLineage.method} · {entry.rowLineage.granularity} lineage</span></div>
                   <div className="flex flex-wrap gap-2">{entry.parquetFiles.map((file) => <span key={file.table} className="rounded bg-muted px-2 py-1 font-mono text-[11px]">{file.table} · {file.rows} rows · {file.sha256.slice(0, 12)}…</span>)}</div>
                   <div className="font-mono text-[11px] text-muted-foreground">query {entry.queryHash.slice(0, 16)}… · source rows {entry.rowLineage.sourceRowCount}{entry.rowLineage.truncated ? " (truncated)" : ""}</div>
@@ -968,14 +968,14 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
               )}
             </div>
             <div className="flex items-center gap-2"><Button size="sm" variant="outline" onClick={() => void openRun(selectedRun)}>Refresh evidence</Button>{evidence ? <span className="text-xs text-muted-foreground">Evidence loaded</span> : null}</div>
-            {evidence ? <pre className="max-h-80 overflow-auto rounded border border-border bg-muted p-3 text-[11px]">{display(evidence)}</pre> : null}
+            {evidence ? <pre className="max-h-80 overflow-auto border-y border-border bg-muted py-3 text-[11px]">{display(evidence)}</pre> : null}
           </section>
         ) : null}
     </>
   );
 
   return (
-    <div className={simple ? "mx-auto w-full max-w-3xl space-y-8 px-6 py-8" : "mx-auto w-full max-w-6xl space-y-6 px-6 py-8 sm:px-8"} data-finance-flows-page>
+    <FlowsPageShell simple={simple}>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">Flows</h1>
@@ -1072,6 +1072,6 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         onSubmit={(values) => (dialog?.kind === "decision" ? submitDecision(dialog.tableId, values) : undefined)}
         onCancel={() => setDialog(null)}
       />
-    </div>
+    </FlowsPageShell>
   );
 }
