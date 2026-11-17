@@ -18,14 +18,22 @@ const ZIP_FLAG_DATA_DESCRIPTOR = 0x0008;
 const ZIP_FLAG_STRONG_ENCRYPTION = 0x0040;
 const ZIP_STORED = 0;
 const ZIP_DEFLATE = 8;
-export const MAX_COMPRESSED_BYTES = 12 * 1024 * 1024;
+/** Largest workbook or Office file accepted, as stored on disk. */
+export const MAX_COMPRESSED_BYTES = 25 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 128;
-// Sized for real finance workbooks (a 900 KB bank-statement export inflates a single sheet past 2 MiB) while still
-// bounding memory: readers inflate into memory, and both caps are enforced on the declared size AND on the bytes
-// actually produced by inflate, so a header that lies cannot exceed them.
-const MAX_TOTAL_UNCOMPRESSED_BYTES = 96 * 1024 * 1024;
-export const MAX_ENTRY_UNCOMPRESSED_BYTES = 24 * 1024 * 1024;
+// The inflated caps follow the compressed one. Client exports compress about 10:1 (a 2.6 MB payment-gateway export
+// holds a 22 MB sheet part; another 3.8 MB export holds a 32 MB one), so a file at the compressed limit needs roughly ten
+// times that once inflated. They still bound memory: readers inflate a part into memory and decode it as one string,
+// and both caps are enforced on the declared size AND on the bytes actually produced by inflate, so a header that
+// lies cannot exceed them.
+export const MAX_ENTRY_UNCOMPRESSED_BYTES = 12 * MAX_COMPRESSED_BYTES; // 300 MiB
+export const MAX_TOTAL_UNCOMPRESSED_BYTES = 16 * MAX_COMPRESSED_BYTES; // 400 MiB
 const MAX_ZIP_COMPRESSION_RATIO = 100;
+
+/** Sizes in limit messages, in the binary megabytes the limits are defined in. */
+function megabytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, "")} MB`;
+}
 
 export type ZipEntry = {
   name: string;
@@ -167,7 +175,7 @@ function localSizeMatches(localFlags: number, localSize: number, centralSize: nu
 }
 
 export function listZipEntries(bytes: Uint8Array): ZipEntry[] {
-  if (bytes.byteLength > MAX_COMPRESSED_BYTES) throw new Error("ZIP input exceeds compressed byte limit.");
+  if (bytes.byteLength > MAX_COMPRESSED_BYTES) throw new Error(`The file is ${megabytes(bytes.byteLength)}; the compressed byte limit is ${megabytes(MAX_COMPRESSED_BYTES)}.`);
   const view = dataView(bytes);
   const eocd = findEndOfCentralDirectory(bytes);
   const disk = view.getUint16(eocd + 4, true);
@@ -201,11 +209,11 @@ export function listZipEntries(bytes: Uint8Array): ZipEntry[] {
     const name = utf8Text(bytes.subarray(cursor + 46, cursor + 46 + nameLength));
     rejectUnsafeZipFlags(flags, name);
     if (method !== ZIP_STORED && method !== ZIP_DEFLATE) throw new Error(`ZIP entry ${name} uses unsupported compression method ${method}.`);
-    if (uncompressedSize > MAX_ENTRY_UNCOMPRESSED_BYTES) throw new Error(`ZIP entry ${name} exceeds per-entry uncompressed limit.`);
+    if (uncompressedSize > MAX_ENTRY_UNCOMPRESSED_BYTES) throw new Error(`ZIP entry ${name} is ${megabytes(uncompressedSize)} uncompressed, over the per-entry uncompressed limit of ${megabytes(MAX_ENTRY_UNCOMPRESSED_BYTES)}.`);
     if (uncompressedSize > 0 && compressedSize === 0) throw new Error(`ZIP entry ${name} has an invalid compression ratio.`);
     if (compressedSize > 0 && uncompressedSize / compressedSize > MAX_ZIP_COMPRESSION_RATIO) throw new Error(`ZIP entry ${name} exceeds compression ratio limit.`);
     totalUncompressed += uncompressedSize;
-    if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) throw new Error("ZIP archive exceeds total uncompressed limit.");
+    if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) throw new Error(`ZIP archive is at least ${megabytes(totalUncompressed)} uncompressed, past the total uncompressed limit of ${megabytes(MAX_TOTAL_UNCOMPRESSED_BYTES)}.`);
     entries.push({ name, flags, method, compressedSize, uncompressedSize, localOffset });
     cursor += 46 + nameLength + extraLength + commentLength;
   }
@@ -279,9 +287,9 @@ export async function buildZip(files: ZipFileInput[]): Promise<Uint8Array> {
   let totalUncompressed = 0;
 
   for (const file of files) {
-    if (file.data.byteLength > MAX_ENTRY_UNCOMPRESSED_BYTES) throw new Error(`ZIP entry ${file.name} exceeds per-entry uncompressed limit.`);
+    if (file.data.byteLength > MAX_ENTRY_UNCOMPRESSED_BYTES) throw new Error(`ZIP entry ${file.name} is ${megabytes(file.data.byteLength)} uncompressed, over the per-entry uncompressed limit of ${megabytes(MAX_ENTRY_UNCOMPRESSED_BYTES)}.`);
     totalUncompressed += file.data.byteLength;
-    if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) throw new Error("ZIP archive exceeds total uncompressed limit.");
+    if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) throw new Error(`ZIP archive is at least ${megabytes(totalUncompressed)} uncompressed, past the total uncompressed limit of ${megabytes(MAX_TOTAL_UNCOMPRESSED_BYTES)}.`);
     const deflated = await deflateRaw(file.data);
     // Store an entry that would compress past the reader's ratio bound, so a
     // workbook this writer produces is always one this reader accepts.
