@@ -6,7 +6,6 @@ import { appendAgentInstructions, createInstructionSection } from "./agent-instr
 import { WorkspaceFileError, openWorkspaceFileForReading, openWorkspaceFileForWriting } from "../workspace-file-identity.js";
 import {
   MAX_COMPRESSED_BYTES,
-  XLSX_WRITE_MAX_CELLS,
   XLSX_WRITE_MAX_SHEETS,
   columnLetters,
   findSheet,
@@ -310,7 +309,7 @@ export const OpenWorkSpreadsheets = async (factoryInput?: unknown) => {
         },
       },
       spreadsheet_write: {
-        description: `Create or replace an Excel workbook (.xlsx) in the workspace from rows of values: one or more sheets, numeric cells, booleans, text (strings are never treated as formulas), formulas passed as { formula: "SUM(B2:B9)" }, a bold frozen header row, and auto-sized columns. Writes the whole file, so include every sheet to keep; requires overwrite: true to replace an existing file. Up to ${XLSX_WRITE_MAX_CELLS} cells.`,
+        description: `Create or replace an Excel workbook (.xlsx) in the workspace from rows of values: one or more sheets, numeric cells, booleans, text (strings are never treated as formulas), formulas passed as { formula: "SUM(B2:B9)" }, a bold frozen header row, and auto-sized columns. Writes the whole file, so include every sheet to keep; requires overwrite: true to replace an existing file. Up to ${XLSX_WRITE_MAX_SHEETS} sheets.`,
         args: writeArgsSchema.shape,
         async execute(rawArgs: unknown, context?: unknown) {
           const args = writeArgsSchema.parse(rawArgs);

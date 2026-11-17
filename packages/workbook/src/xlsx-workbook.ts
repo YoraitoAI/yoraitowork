@@ -26,11 +26,12 @@ import {
  * auto-sized columns) that spreadsheet applications open without repair.
  */
 
+// There is no cap on the number of cells or shared strings, read or written: a month of real finance data
+// (an order export, a gateway settlement report) runs past any fixed count. Memory stays bounded by the
+// package byte limits in ooxml-package.ts (compressed size, per-entry and total inflated size, compression
+// ratio), and each sheet by Excel's own row and column maximums.
 export const XLSX_MAX_SHEETS = 64;
-export const XLSX_MAX_SHARED_STRINGS = 200_000;
-export const XLSX_MAX_CELLS_PER_SHEET = 250_000;
 export const XLSX_WRITE_MAX_SHEETS = 32;
-export const XLSX_WRITE_MAX_CELLS = 50_000;
 const EXCEL_MAX_ROWS = 1_048_576;
 const EXCEL_MAX_COLUMNS = 16_384;
 const SHEET_NAME_MAX_CHARS = 31;
@@ -195,7 +196,6 @@ function parseSharedStrings(xml: string | null): string[] {
   if (!xml) return [];
   const strings: string[] = [];
   for (const block of xmlBlocks(xml, "si")) {
-    if (strings.length >= XLSX_MAX_SHARED_STRINGS) break;
     strings.push(sharedStringText(block.inner));
   }
   return strings;
@@ -393,7 +393,7 @@ export async function openXlsxWorkbook(bytes: Uint8Array): Promise<XlsxWorkbook>
       const safePath = sheet.path.startsWith("xl/worksheets/") && sheet.path.endsWith(".xml") ? sheet.path : "";
       const sheetXml = safePath ? await readZipTextEntry(bytes, entries, safePath) : null;
       if (!sheetXml) throw new Error(`Worksheet XML for "${sheet.name}" was not found or was outside xl/worksheets.`);
-      const data = parseSheetData(sheetXml, sharedStrings, numberFormats, date1904, options.cellLimit ?? XLSX_MAX_CELLS_PER_SHEET);
+      const data = parseSheetData(sheetXml, sharedStrings, numberFormats, date1904, options.cellLimit ?? Number.POSITIVE_INFINITY);
       return { info: sheet, ...data, ...sheetExtents(data.cells, data.dimension) };
     },
   };
@@ -515,15 +515,13 @@ export function formulaSummary(sheet: XlsxSheetData, maxFormulas = 20): string[]
     });
 }
 
-const GRID_MAX_CELLS = 250_000;
-
 /**
  * Dense rows for an editor: every row from 1 to the last used row and every
  * column from A to the last used column, so positions survive a save.
  */
 export function sheetGridRows(sheet: XlsxSheetData, options: { maxCells?: number; formulas?: boolean } = {}): string[][] {
   if (sheet.cells.length === 0) return [[""]];
-  const maxCells = options.maxCells ?? GRID_MAX_CELLS;
+  const maxCells = options.maxCells ?? Number.POSITIVE_INFINITY;
   if (sheet.lastRow * sheet.lastColumn > maxCells) {
     throw new Error(`This sheet spans ${sheet.lastRow} rows by ${sheet.lastColumn} columns, which is too large to show as an editable grid.`);
   }
@@ -679,8 +677,6 @@ export type XlsxWriteResult = {
 export async function writeXlsxWorkbook(input: XlsxSheetInput[]): Promise<XlsxWriteResult> {
   if (input.length === 0) throw new Error("A workbook needs at least one sheet.");
   if (input.length > XLSX_WRITE_MAX_SHEETS) throw new Error(`A workbook may contain at most ${XLSX_WRITE_MAX_SHEETS} sheets.`);
-  const totalCells = input.reduce((sum, sheet) => sum + sheet.rows.reduce((rowSum, row) => rowSum + row.length, 0), 0);
-  if (totalCells > XLSX_WRITE_MAX_CELLS) throw new Error(`Workbook has ${totalCells} cells; spreadsheet_write accepts at most ${XLSX_WRITE_MAX_CELLS}. Split the data across files or write a CSV.`);
 
   const taken = new Set<string>();
   const sheets = input.map((sheet, index) => ({ ...sheet, name: sanitizeSheetName(sheet.name, index + 1, taken) }));

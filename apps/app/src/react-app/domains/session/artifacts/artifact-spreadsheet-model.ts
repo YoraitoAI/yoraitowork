@@ -2,6 +2,9 @@ import { cellInputFromText, openXlsxWorkbook, sheetGridRows, writeXlsxWorkbook }
 
 import type { Data } from "./open-target";
 
+/** Cells the on-screen spreadsheet grid will show; the workbook package itself has no cell cap. */
+const PREVIEW_MAX_CELLS = 250_000;
+
 export type SpreadsheetRows = string[][];
 
 function extension(name: string) {
@@ -120,9 +123,11 @@ export async function parseSpreadsheet(input: { name: string; content: Data }): 
   if (unsupported) throw new Error(unsupported);
 
   const workbook = await openXlsxWorkbook(workbookBytes(input.content));
-  const sheet = await workbook.readSheet(workbook.sheets[0]);
+  // The workbook package reads and writes any number of cells; only this on-screen editable grid keeps a cap,
+  // so opening a very large sheet can't freeze the window. Above it the grid says the sheet is too large to show.
+  const sheet = await workbook.readSheet(workbook.sheets[0], { cellLimit: PREVIEW_MAX_CELLS });
 
-  return sheetGridRows(sheet);
+  return sheetGridRows(sheet, { maxCells: PREVIEW_MAX_CELLS });
 }
 
 /**
