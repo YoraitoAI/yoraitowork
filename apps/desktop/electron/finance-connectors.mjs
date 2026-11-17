@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { app, safeStorage } from "electron";
 import { financeClientEnv } from "./finance-client-context.mjs";
-export const CONNECTOR_IDS = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft"];
+export const CONNECTOR_IDS = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft", "tally"];
 const REQUIRED = {
   quickbooks: ["realmId", "clientId", "clientSecret", "refreshToken"],
   gusto: ["companyId", "clientId", "clientSecret", "refreshToken"],
@@ -11,6 +11,7 @@ const REQUIRED = {
   avalara: ["accountId", "licenseKey", "companyCode", "environment"],
   google: ["clientId", "clientSecret", "refreshToken"],
   microsoft: ["clientId", "clientSecret", "refreshToken"],
+  tally: ["mode", "company"],
 };
 const FIELDS = {
   quickbooks: ["realmId", "clientId", "clientSecret", "refreshToken", "sandbox"],
@@ -19,8 +20,9 @@ const FIELDS = {
   avalara: ["accountId", "licenseKey", "companyCode", "environment", "apiBaseUrl"],
   google: ["clientId", "clientSecret", "refreshToken", "scope"],
   microsoft: ["tenantId", "clientId", "clientSecret", "refreshToken", "scope"],
+  tally: ["mode", "url", "company", "xmlDir", "outboxDir"],
 };
-const SECRETS = { quickbooks: ["clientSecret", "refreshToken"], gusto: ["clientSecret", "refreshToken"], plaid: ["secret", "accessToken"], avalara: ["licenseKey"], google: ["clientSecret", "refreshToken"], microsoft: ["clientSecret", "refreshToken"] };
+const SECRETS = { quickbooks: ["clientSecret", "refreshToken"], gusto: ["clientSecret", "refreshToken"], plaid: ["secret", "accessToken"], avalara: ["licenseKey"], google: ["clientSecret", "refreshToken"], microsoft: ["clientSecret", "refreshToken"], tally: [] };
 /** The engine reads QuickBooks under YORAITO_QB_*, as does the connect flow; every other connector uses its own name. */
 const envPrefix = (id) => (id === "quickbooks" ? "QB" : id.toUpperCase());
 const ENV = {
@@ -30,6 +32,7 @@ const ENV = {
   avalara: { accountId: "ACCOUNT_ID", licenseKey: "LICENSE_KEY", companyCode: "COMPANY_CODE", environment: "ENVIRONMENT", apiBaseUrl: "API_BASE_URL" },
   google: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
   microsoft: { tenantId: "TENANT_ID", clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
+  tally: { mode: "MODE", url: "URL", company: "COMPANY", xmlDir: "XML_DIR", outboxDir: "OUTBOX_DIR" },
 };
 function validate(id, value) {
   if (!CONNECTOR_IDS.includes(id)) throw new Error(`Unknown connector: ${id}`);

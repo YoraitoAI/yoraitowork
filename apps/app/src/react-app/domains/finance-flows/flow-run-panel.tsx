@@ -13,6 +13,7 @@ type RunStep = {
   mode: "executed" | "cached";
   inputHash: string;
   outputHash: string;
+  output?: unknown;
   startedAt: string;
   finishedAt: string;
 };
@@ -94,6 +95,7 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
   const approvals = evidence?.approvals ?? [];
   const outputs = Object.entries(run?.outputs ?? {});
   const lineage = run?.dataEvidence ?? [];
+  const sourceSteps = (run?.steps ?? []).filter((step) => step.op.startsWith("source.") || step.op.startsWith("document."));
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background" data-flow-run-panel={tab.runId}>
@@ -151,6 +153,23 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
                 </div>
               )}
             </Section>
+
+            {sourceSteps.length ? <Section title="Sources and documents">
+              <div className="divide-y divide-border border-y border-border">
+                {sourceSteps.map((step) => {
+                  const output = step.output as { added?: unknown[]; changed?: unknown[]; skipped?: unknown[]; text?: string; label?: string; parts?: unknown[] } | undefined;
+                  return <div key={step.stepId} className="py-2 text-xs">
+                    <div className="font-medium">{step.stepId} <span className="font-mono text-[11px] text-muted-foreground">{step.op}</span></div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      {output?.added ? `${output.added.length} added · ${output.changed?.length ?? 0} changed · ${output.skipped?.length ?? 0} skipped` : null}
+                      {output?.label ? `classified as ${output.label}` : null}
+                      {output?.parts ? `${output.parts.length} parts` : null}
+                      {output?.text ? `${output.text.length} characters read` : null}
+                    </div>
+                  </div>;
+                })}
+              </div>
+            </Section> : null}
 
             <Section title="Approvals">
               {approvals.length === 0 ? <p className="text-xs text-muted-foreground">No approvals recorded.</p> : (

@@ -1,4 +1,4 @@
-export const connectorIds = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft"] as const;
+export const connectorIds = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft", "tally"] as const;
 export type ConnectorId = typeof connectorIds[number];
 
 export type ConnectorField = {
@@ -57,6 +57,16 @@ export const connectorDefinitions: ConnectorDefinition[] = [
       { key: "companyCode", label: "Company code", kind: "text", required: true },
       { key: "environment", label: "Environment", kind: "select", options: ["sandbox", "production"], required: true },
       { key: "apiBaseUrl", label: "API base URL", kind: "url", placeholder: "https://sandbox-rest.avatax.com" },
+    ],
+  },
+  {
+    id: "tally", label: "Tally", description: "Read Tally masters and vouchers, and import approved optional vouchers.",
+    fields: [
+      { key: "mode", label: "Mode", kind: "select", options: ["http", "file"], required: true },
+      { key: "url", label: "XML gateway URL", kind: "url", placeholder: "http://127.0.0.1:9000" },
+      { key: "company", label: "Company", kind: "text", required: true },
+      { key: "xmlDir", label: "Exported XML folder", kind: "text" },
+      { key: "outboxDir", label: "Voucher outbox folder", kind: "text" },
     ],
   },
   {
@@ -137,7 +147,16 @@ const envMap: Record<ConnectorId, Record<string, string>> = {
   avalara: { accountId: "ACCOUNT_ID", licenseKey: "LICENSE_KEY", companyCode: "COMPANY_CODE", environment: "ENVIRONMENT", apiBaseUrl: "API_BASE_URL" },
   google: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
   microsoft: { tenantId: "TENANT_ID", clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
+  tally: { mode: "MODE", url: "URL", company: "COMPANY", xmlDir: "XML_DIR", outboxDir: "OUTBOX_DIR" },
 };
+
+export function connectorConfiguredFromEnv(id: ConnectorId, environment: Record<string, string | undefined> = process.env): boolean {
+  const definition = connectorDefinition(id);
+  const prefix = id === "quickbooks" ? "QB" : id.toUpperCase();
+  return definition.fields
+    .filter((field) => field.required)
+    .every((field) => Boolean(environment[`YORAITO_${prefix}_${envMap[id][field.key] ?? field.key.toUpperCase()}`]?.trim()));
+}
 
 export function connectorEnv(store: ConnectorStore, base: Record<string, string | undefined> = process.env): Record<string, string> {
   const env: Record<string, string> = {};

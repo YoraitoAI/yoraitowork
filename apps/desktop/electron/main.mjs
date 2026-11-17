@@ -101,6 +101,7 @@ import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import { installYoraitoNetworkPolicy } from "./yoraito-network-policy.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
+import { startSourceWatcher } from "./source-watcher.mjs";
 import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-demo.mjs";
 import { financeConnectorDelete, financeConnectorList, financeConnectorSave } from "./finance-connectors.mjs";
 import { financeConnectorOAuth } from "./finance-oauth-connection.mjs";
@@ -126,6 +127,9 @@ import {
   financeFlowLocalDraft,
   financeFlowCapture,
   financeFlowRevealArtifact,
+  financeCapabilityList,
+  financeSourceList,
+  financeSourceSync,
   financeArtifactRead,
   financeArtifactStat,
   financeFlowRunStored,
@@ -1991,6 +1995,28 @@ function installFlowScheduleHandlers(scheduler) {
 }
 
 let activeFlowScheduler = null;
+/** @type {{ list: () => Promise<unknown[]>; save: (watch: unknown) => Promise<unknown>; remove: (id: string) => Promise<unknown>; restart: () => Promise<unknown> } | null} */
+let sourceWatcherHandlers = null;
+let activeSourceWatcher = null;
+
+async function startYoraitoSourceWatcher(clientId, env) {
+  activeSourceWatcher?.stop();
+  const watcher = startSourceWatcher({
+    dir: env.YORAITO_SOURCE_WATCH_DIR,
+    run: (watch, change) => financeFlowRunStored(watch.flowId, {
+      ...watch.inputs,
+      sourcePath: change.path,
+      sourceFile: change.filename ?? "",
+      sourceDetectedAt: change.detectedAt,
+    }, clientId),
+    notify: ({ title, body }) => {
+      if (ElectronNotification.isSupported()) new ElectronNotification({ title, body }).show();
+    },
+  });
+  activeSourceWatcher = watcher;
+  sourceWatcherHandlers = watcher;
+  return watcher;
+}
 async function startYoraitoFlowScheduler() {
   activeFlowScheduler?.stop();
   const active = await financeClientList();
@@ -2005,6 +2031,7 @@ async function startYoraitoFlowScheduler() {
   });
   activeFlowScheduler = scheduler;
   installFlowScheduleHandlers(scheduler);
+  await startYoraitoSourceWatcher(clientId, env);
   return scheduler;
 }
 
@@ -2020,6 +2047,10 @@ const desktopCommandHandlers = {
   "financeScheduleSave": async (_event, schedule) => flowSchedulerHandlers?.save(schedule),
   "financeScheduleDelete": async (_event, id) => flowSchedulerHandlers?.remove(id),
   "financeScheduleRunDue": async () => flowSchedulerHandlers?.tick() ?? [],
+  "financeSourceWatchList": async () => sourceWatcherHandlers?.list() ?? [],
+  "financeSourceWatchSave": async (_event, watch) => sourceWatcherHandlers?.save(watch),
+  "financeSourceWatchDelete": async (_event, id) => sourceWatcherHandlers?.remove(id),
+  "financeSourceWatchRestart": async () => sourceWatcherHandlers?.restart() ?? null,
   "financeDecisionList": async () => financeDecisionList(),
   "financeDecisionRecord": async (_event, id, decision, actor) => financeDecisionRecord(id, decision, actor),
   "financeFlowDrafts": async () => financeFlowDrafts(),
@@ -2032,6 +2063,9 @@ const desktopCommandHandlers = {
   "financeFlowFreeze": async (_event, flow) => financeFlowFreeze(flow),
   "financeFlowRunStored": async (_event, id, inputs) => financeFlowRunStored(id, inputs),
   "financeFlowRevealArtifact": async (_event, path) => financeFlowRevealArtifact(path),
+  "financeCapabilityList": async (_event, query) => financeCapabilityList(query),
+  "financeSourceList": async () => financeSourceList(),
+  "financeSourceSync": async (_event, input) => financeSourceSync(input),
   "financeArtifactRead": async (_event, path) => financeArtifactRead(path),
   "financeArtifactStat": async (_event, path) => financeArtifactStat(path),
   "financeFlowRuns": async (_event, flowId) => financeFlowRuns(flowId),

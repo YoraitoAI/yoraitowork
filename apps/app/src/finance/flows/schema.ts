@@ -19,6 +19,8 @@ export const flowInputSlotSchema = z.object({
   description: z.string().optional(),
   required: z.boolean().optional(),
   shape: z.array(z.string()).optional(),
+  kind: z.enum(["text", "file", "folder", "connection", "date", "select"]).optional(),
+  options: z.array(z.string()).optional(),
 });
 
 export const flowStepSchema = z.object({

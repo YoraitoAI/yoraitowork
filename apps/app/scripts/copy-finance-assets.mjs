@@ -9,6 +9,18 @@ const source = createRequire(import.meta.url).resolve("@hyzyla/pdfium/pdfium.was
 mkdirSync(dirname(destination), { recursive: true });
 copyFileSync(source, destination);
 console.log(`copied ${source} -> ${destination}`);
+// Keep the local OCR packages resolvable beside the standalone sidecar.
+for (const name of ["tesseract.js", "tesseract.js-core", "@tesseract.js-data/eng", "bmp-js", "idb-keyval", "is-url", "node-fetch", "opencollective-postinstall", "regenerator-runtime", "wasm-feature-detect", "zlibjs"]) {
+  try {
+    const packageJson = createRequire(import.meta.url).resolve(`${name}/package.json`);
+    const packageRoot = dirname(packageJson);
+    const target = join(appRoot, "dist-finance-mcp", "node_modules", name);
+    cpSync(packageRoot, target, { recursive: true, dereference: true });
+    console.log(`copied ${packageRoot} -> ${target}`);
+  } catch {
+    // Some packages are optional on a host; the OCR feature reports unavailable if a required package is missing.
+  }
+}
 // Keep DuckDB's native bindings resolvable beside the standalone sidecar.
 for (const name of ["@duckdb/node-api", "@duckdb/node-bindings", "@duckdb/node-bindings-darwin-arm64", "@duckdb/node-bindings-darwin-x64"]) {
   try {

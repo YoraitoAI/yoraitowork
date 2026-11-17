@@ -1959,6 +1959,10 @@ export function createRuntimeManager({
       process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "active", "ledger.jsonl");
       process.env.YORAITO_REPLAY_DIR = process.env.YORAITO_REPLAY_DIR ?? path.join(app.getPath("userData"), "finance", "active", "replay");
       process.env.YORAITO_DRAFT_DIR = process.env.YORAITO_DRAFT_DIR ?? path.join(app.getPath("userData"), "finance", "active", "drafts");
+      process.env.YORAITO_SOURCE_DIR = process.env.YORAITO_SOURCE_DIR ?? path.join(app.getPath("userData"), "finance", "active", "sources");
+      process.env.YORAITO_SOURCE_WATCH_DIR = process.env.YORAITO_SOURCE_WATCH_DIR ?? path.join(app.getPath("userData"), "finance", "active", "source-watches");
+      process.env.YORAITO_SOURCE_CACHE_DIR = process.env.YORAITO_SOURCE_CACHE_DIR ?? path.join(app.getPath("userData"), "finance", "active", "source-cache");
+      process.env.YORAITO_OCR_CACHE_DIR = process.env.YORAITO_OCR_CACHE_DIR ?? path.join(app.getPath("userData"), "finance", "active", "ocr-cache");
       delete process.env.YORAITO_FINANCE_MCP_COMMAND;
       return;
     }
@@ -1972,6 +1976,10 @@ export function createRuntimeManager({
     process.env.YORAITO_LEDGER_PATH = process.env.YORAITO_LEDGER_PATH ?? path.join(app.getPath("userData"), "finance", "active", "ledger.jsonl");
     process.env.YORAITO_REPLAY_DIR = process.env.YORAITO_REPLAY_DIR ?? path.join(app.getPath("userData"), "finance", "active", "replay");
     process.env.YORAITO_DRAFT_DIR = process.env.YORAITO_DRAFT_DIR ?? path.join(app.getPath("userData"), "finance", "active", "drafts");
+    process.env.YORAITO_SOURCE_DIR = process.env.YORAITO_SOURCE_DIR ?? path.join(app.getPath("userData"), "finance", "active", "sources");
+    process.env.YORAITO_SOURCE_WATCH_DIR = process.env.YORAITO_SOURCE_WATCH_DIR ?? path.join(app.getPath("userData"), "finance", "active", "source-watches");
+    process.env.YORAITO_SOURCE_CACHE_DIR = process.env.YORAITO_SOURCE_CACHE_DIR ?? path.join(app.getPath("userData"), "finance", "active", "source-cache");
+    process.env.YORAITO_OCR_CACHE_DIR = process.env.YORAITO_OCR_CACHE_DIR ?? path.join(app.getPath("userData"), "finance", "active", "ocr-cache");
     if (!process.env.YORAITO_FINANCE_MCP_COMMAND?.trim()) {
       // The managed engine may start with a narrower PATH than the desktop.
       const resolved = spawnSync(process.platform === "win32" ? "where" : "which", ["bun"], { encoding: "utf8" });

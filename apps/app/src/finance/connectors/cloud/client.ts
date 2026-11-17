@@ -101,12 +101,25 @@ export type CloudDriveFile = {
   contentHash?: string;
 };
 
+export type CloudDriveChange = {
+  id: string;
+  name: string;
+  deleted: boolean;
+  isFolder: boolean;
+  mimeType?: string;
+  size?: number;
+  modifiedTime?: string;
+  webUrl?: string;
+  md5?: string;
+};
+
 export type CloudClient = {
   searchEmail(query: string, limit?: number): Promise<CloudEmail[]>;
   readEmail(id: string): Promise<CloudEmail>;
   downloadAttachment(messageId: string, attachmentId: string): Promise<{ name: string; mimeType?: string; size: number; base64: string; sha256: string }>;
   searchDrive(query: string, limit?: number): Promise<CloudDriveFile[]>;
   readDriveFile(id: string): Promise<CloudDriveFile>;
+  syncDriveChanges(input?: { folderId?: string; cursor?: string; limit?: number }): Promise<{ cursor?: string; changes: CloudDriveChange[] }>;
   /** Save a new file to OneDrive (Microsoft only). Never overwrites; reads the file back and checks it matches. */
   uploadDriveFile(input: { folder: string; name: string; bytes: Uint8Array }): Promise<CloudUploadReceipt>;
 };
@@ -266,6 +279,41 @@ export function createCloudClient(connection: CloudConnection, fetchImpl: FetchL
         const bytes = base64ToBytes(value.data);
         return { name: attachmentId, size: value.size ?? bytes.byteLength, base64, sha256: await sha256(bytesToBase64(bytes)) };
       },
+      async syncDriveChanges(input = {}) {
+        let cursor = input.cursor?.trim();
+        if (!cursor) {
+          const start = await json(drive("/drive/v3/changes/startPageToken")) as { startPageToken?: string };
+          cursor = start.startPageToken;
+          if (!cursor) throw new CloudError("bad_response", "Google Drive returned no start page token.");
+        }
+        const limit = Math.min(Math.max(input.limit ?? 100, 1), 500);
+        const changes: CloudDriveChange[] = [];
+        let next = cursor;
+        for (let page = 0; page < 10; page += 1) {
+          const value = await json(drive(`/drive/v3/changes?pageToken=${encodeURIComponent(next)}&pageSize=${limit}&fields=nextPageToken,newStartPageToken,changes(removed,fileId,file(id,name,mimeType,size,modifiedTime,webViewLink,md5Checksum))`)) as {
+            nextPageToken?: string; newStartPageToken?: string;
+            changes?: Array<{ removed?: boolean; fileId?: string; file?: Record<string, unknown> }>;
+          };
+          for (const change of value.changes ?? []) {
+            const file = change.file ?? {};
+            changes.push({
+              id: String(file.id ?? change.fileId ?? ""),
+              name: String(file.name ?? file.id ?? change.fileId ?? "Untitled"),
+              deleted: Boolean(change.removed),
+              isFolder: file.mimeType === "application/vnd.google-apps.folder",
+              mimeType: file.mimeType as string | undefined,
+              size: file.size ? Number(file.size) : undefined,
+              modifiedTime: file.modifiedTime as string | undefined,
+              webUrl: file.webViewLink as string | undefined,
+              md5: file.md5Checksum as string | undefined,
+            });
+          }
+          if (value.newStartPageToken) return { cursor: value.newStartPageToken, changes };
+          if (!value.nextPageToken) return { cursor: value.nextPageToken, changes };
+          next = value.nextPageToken;
+        }
+        return { cursor: next, changes };
+      },
       async uploadDriveFile() {
         throw new CloudError("unsupported", "Uploading is supported for OneDrive (Microsoft) only.");
       },
@@ -341,6 +389,36 @@ export function createCloudClient(connection: CloudConnection, fetchImpl: FetchL
         id: String(entry.id), name: String(entry.name), mimeType: (entry.file as { mimeType?: string } | undefined)?.mimeType,
         size: entry.size ? Number(entry.size) : undefined, modifiedTime: entry.lastModifiedDateTime as string | undefined, webUrl: entry.webUrl as string | undefined,
       }));
+    },
+    async syncDriveChanges(input = {}) {
+      const root = input.folderId
+        ? `${drivePath}/items/${encodeURIComponent(input.folderId)}/delta`
+        : `${drivePath}/root/delta`;
+      let next = input.cursor?.trim() || graphBase(root);
+      const changes: CloudDriveChange[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 10; page += 1) {
+        const value = await json(next) as { value?: Array<Record<string, unknown>>; "@odata.nextLink"?: string; "@odata.deltaLink"?: string };
+        for (const entry of value.value ?? []) {
+          const file = entry.file as { mimeType?: string } | undefined;
+          const deleted = Boolean(entry.deleted);
+          changes.push({
+            id: String(entry.id ?? ""),
+            name: String(entry.name ?? entry.id ?? "Untitled"),
+            deleted,
+            isFolder: Boolean(entry.folder),
+            mimeType: file?.mimeType,
+            size: entry.size ? Number(entry.size) : undefined,
+            modifiedTime: entry.lastModifiedDateTime as string | undefined,
+            webUrl: entry.webUrl as string | undefined,
+            md5: (entry.file as { hashes?: { quickXorHash?: string; sha1Hash?: string } } | undefined)?.hashes?.quickXorHash,
+          });
+        }
+        cursor = value["@odata.deltaLink"] ?? value["@odata.nextLink"] ?? cursor;
+        if (!value["@odata.nextLink"]) break;
+        next = value["@odata.nextLink"];
+      }
+      return { cursor, changes };
     },
     async uploadDriveFile(input) {
       if (input.bytes.byteLength === 0) throw new CloudError("bad_response", "The file is empty.");
