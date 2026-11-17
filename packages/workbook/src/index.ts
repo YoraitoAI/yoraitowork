@@ -15,7 +15,6 @@ export {
 } from "./ooxml-package.js";
 export {
   XLSX_MAX_SHEETS,
-  XLSX_WRITE_MAX_CELLS,
   XLSX_WRITE_MAX_SHEETS,
   cellInputFromText,
   columnIndex,
