@@ -59,8 +59,9 @@ Microsoft Word/Excel product. Macro-enabled packages are refused, and the
 service must run with macro execution disabled. No third-party plugins are
 installed by the integration. Complex OOXML round trips can differ from desktop Office;
 representative customer files need acceptance testing before rollout. Office
-files retain the shared bounded ZIP protections (12 MB compressed, 10 MB inflated,
-128 parts); signed, encrypted and macro-enabled packages are refused.
+files retain the shared bounded ZIP protections (25 MB compressed, 300 MB per
+inflated part and 400 MB in total, 128 parts); signed, encrypted and macro-enabled
+packages are refused.
 OpenDocument also verifies its MIME entry and scans bounded UTF-8 XML for
 encryption, event scripts and DTDs before opening or staging a save. Legacy
 binary Office formats are not accepted through this editing path. PDF/images

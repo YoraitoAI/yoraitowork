@@ -1,10 +1,12 @@
 import { timingSafeEqual } from "node:crypto"
 import { Parser } from "htmlparser2"
 import { z } from "zod"
-import { listZipEntries, readZipEntryData, utf8Text } from "@openwork/workbook"
+import { MAX_COMPRESSED_BYTES, listZipEntries, readZipEntryData, utf8Text } from "@openwork/workbook"
 import { officeFileTypeSchema, officeFormats, type OfficeFileType, type OfficeSession } from "./office-engine"
 
-export const OFFICE_MAX_BYTES = 12 * 1024 * 1024
+/** The same size limit as every other Office file: the package checks below run on the shared ZIP reader. */
+export const OFFICE_MAX_BYTES = MAX_COMPRESSED_BYTES
+const OFFICE_LIMIT_MESSAGE = `This file exceeds the ${OFFICE_MAX_BYTES / (1024 * 1024)} MB editing limit.`
 export const OFFICE_TTL_SECONDS = 4 * 60 * 60
 export async function validateOfficePackage(bytes: Uint8Array, fileType: OfficeFileType) {
   const entries = listZipEntries(bytes)
@@ -73,11 +75,11 @@ export async function officeBytes(response: Response, max = OFFICE_MAX_BYTES): P
   if (!reader) throw new Error("The document service returned an empty file.")
   const chunks: Uint8Array[] = []; let size = 0
   try {
-    if (Number(response.headers.get("content-length")) > max) throw new Error("This file exceeds the 12 MB editing limit.")
+    if (Number(response.headers.get("content-length")) > max) throw new Error(OFFICE_LIMIT_MESSAGE)
     for (;;) {
       const next = await reader.read(); if (next.done) break
       size += next.value.byteLength
-      if (size > max) throw new Error("This file exceeds the 12 MB editing limit.")
+      if (size > max) throw new Error(OFFICE_LIMIT_MESSAGE)
       chunks.push(next.value)
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }

@@ -1,6 +1,7 @@
 export {
   MAX_COMPRESSED_BYTES,
   MAX_ENTRY_UNCOMPRESSED_BYTES,
+  MAX_TOTAL_UNCOMPRESSED_BYTES,
   buildZip,
   listZipEntries,
   parsedXmlText,

@@ -44,6 +44,6 @@ Writing replaces the whole file. The agent will not overwrite an existing workbo
 
 - Paths that pass through a symbolic link are refused, for reading and for writing; keep workbooks in real folders under the workspace.
 
-- Workbooks up to 12 MB compressed, with a 24 MB limit per worksheet part once uncompressed and 96 MB for the whole workbook.
+- Workbooks up to 25 MB on disk, with a 300 MB limit per worksheet part once uncompressed and 400 MB for the whole workbook. A typical export takes about ten times its file size once uncompressed, so a 25 MB file fits.
 - Up to 64 sheets read and 32 sheets written per workbook. There is no limit on the number of cells beyond Excel's own (1,048,576 rows and 16,384 columns per sheet).
 - Flat, single-table data is usually better as `.csv`, which the agent can read and write directly.

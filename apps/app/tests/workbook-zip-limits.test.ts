@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { deflateRawSync } from "node:zlib";
 import {
+  MAX_COMPRESSED_BYTES,
   MAX_ENTRY_UNCOMPRESSED_BYTES,
+  MAX_TOTAL_UNCOMPRESSED_BYTES,
   listZipEntries,
   openXlsxWorkbook,
   readZipEntryData,
@@ -58,12 +60,34 @@ function rawZip(entries: RawEntry[]): Uint8Array {
 }
 
 describe("workbook zip limits", () => {
-  test("per-entry cap fits real workbooks", () => {
-    expect(MAX_ENTRY_UNCOMPRESSED_BYTES).toBe(24 * 1024 * 1024);
+  test("files up to 25 MiB are accepted, with room for a sheet ten times that size once inflated", () => {
+    expect(MAX_COMPRESSED_BYTES).toBe(25 * 1024 * 1024);
+    // Client exports compress about 10:1, so a file at the compressed limit must still fit the inflated caps.
+    expect(MAX_ENTRY_UNCOMPRESSED_BYTES).toBeGreaterThanOrEqual(10 * MAX_COMPRESSED_BYTES);
+    expect(MAX_TOTAL_UNCOMPRESSED_BYTES).toBeGreaterThan(MAX_ENTRY_UNCOMPRESSED_BYTES);
+  });
+
+  test("a workbook between the old 12 MiB limit and 25 MiB opens", async () => {
+    // Random bytes don't compress, so an embedded 20 MiB file keeps the workbook at about 20 MiB on disk.
+    const small = await writeXlsxWorkbook([{ name: "Orders", rows: [["Order", "Amount"], ["A-1", 10]] }]);
+    const media = new Uint8Array(20 * 1024 * 1024);
+    for (let at = 0; at < media.byteLength; at += 65_536) crypto.getRandomValues(media.subarray(at, at + 65_536));
+    const parts: ZipFileInput[] = [{ name: "xl/media/attachment.bin", data: media }];
+    for (const entry of listZipEntries(small.bytes)) parts.push({ name: entry.name, data: await readZipEntryData(small.bytes, entry) });
+    const bytes = await buildZip(parts);
+    expect(bytes.byteLength).toBeGreaterThan(12 * 1024 * 1024);
+    expect(bytes.byteLength).toBeLessThanOrEqual(MAX_COMPRESSED_BYTES);
+    const workbook = await openXlsxWorkbook(bytes);
+    const sheet = await workbook.readSheet(workbook.sheets[0]!);
+    expect(sheet.cells.map((cell) => cell.displayedValue)).toEqual(["Order", "Amount", "A-1", "10"]);
+  }, 120_000);
+
+  test("a file over the compressed limit is rejected before it is read", () => {
+    expect(() => listZipEntries(new Uint8Array(30 * 1024 * 1024))).toThrow("The file is 30 MB; the compressed byte limit is 25 MB.");
   });
 
   test("a 60,000-row sheet (well past the old 2 MiB entry cap) round-trips", async () => {
-    // writeXlsxWorkbook caps cells at 50,000, so write a small workbook and swap in a 60,000-row sheet part.
+    // Write a small workbook and swap in a hand-built 60,000-row sheet part.
     const small = await writeXlsxWorkbook([{ name: "Statement", rows: [["Date", "Reference", "Description", "Debit", "Credit", "Balance"]] }]);
     const rowXml: string[] = [];
     for (let i = 0; i < 60_000; i += 1) {
@@ -106,11 +130,13 @@ describe("workbook zip limits", () => {
   });
 
   test("an archive whose declared total exceeds the total cap is rejected", () => {
-    const part = deflateRawSync(new Uint8Array(20 * 1024 * 1024));
+    // Each part declares the per-entry maximum with enough compressed bytes to pass the 100:1 ratio check, so only
+    // the total cap can reject the archive. The listing reads sizes only; nothing is inflated.
+    const compressed = new Uint8Array(Math.ceil(MAX_ENTRY_UNCOMPRESSED_BYTES / 100));
+    const parts = Math.floor(MAX_TOTAL_UNCOMPRESSED_BYTES / MAX_ENTRY_UNCOMPRESSED_BYTES) + 1;
     const entries: RawEntry[] = [];
-    for (let i = 0; i < 5; i += 1) entries.push({ name: `p${i}.xml`, compressed: new Uint8Array(part), method: 8, declaredSize: 20 * 1024 * 1024 });
-    // 5 x 20 MiB = 100 MiB declared, above the 96 MiB total cap.
-    expect(() => listZipEntries(rawZip(entries))).toThrow();
+    for (let i = 0; i < parts; i += 1) entries.push({ name: `p${i}.xml`, compressed, method: 8, declaredSize: MAX_ENTRY_UNCOMPRESSED_BYTES });
+    expect(() => listZipEntries(rawZip(entries))).toThrow("total uncompressed limit");
   });
 
   test("ZIP64 markers are still rejected", () => {
