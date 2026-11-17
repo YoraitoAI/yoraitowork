@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { desktopBridge, pickFile as pickNativeFile } from "@/app/lib/desktop";
+import { desktopBridge, pickDirectory, pickFile as pickNativeFile } from "@/app/lib/desktop";
 import { getSidePanelSessionKey } from "@/react-app/domains/session/panel/side-panel-session";
 import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store";
 import { useUiStateStore } from "@/react-app/shell/ui-state-store";
@@ -12,7 +12,7 @@ import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/autho
 import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
 import { plainErrorMessage } from "@/finance/journal/form-model";
-import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns } from "./flows-overview";
+import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns, type FlowInputKind } from "./flows-overview";
 import { JournalSection } from "./journal-section";
 import { PromptDialog, type PromptField } from "./prompt-dialog";
 
@@ -118,6 +118,42 @@ type ConnectorStatus = {
   configured: boolean;
   values: Record<string, string | boolean>;
   secrets: Record<string, boolean>;
+};
+
+type CapabilitySummary = {
+  id: string;
+  label: string;
+  kind: "operation" | "connector" | "source" | "document" | "runtime";
+  group: string;
+  description: string;
+  canRead: boolean;
+  canWrite: boolean;
+  canSync: boolean;
+  canOcr: boolean;
+  approvalRequired: boolean;
+  configured: boolean;
+  localOnly: boolean;
+};
+
+type SourceSyncSummary = {
+  connectionId: string;
+  scopeId: string;
+  cursor?: string;
+  lastSyncAt?: string;
+  status: "idle" | "running" | "ok" | "failed";
+  error?: string;
+  itemCount: number;
+};
+
+type SourceWatchSummary = {
+  id: string;
+  path: string;
+  flowId: string;
+  enabled: boolean;
+  recursive: boolean;
+  lastEventAt?: string | null;
+  lastStatus?: string | null;
+  lastError?: string | null;
 };
 
 type ApprovalSummary = {
@@ -247,6 +283,11 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   const [snapshotBusy, setSnapshotBusy] = useState("");
   const [connectorDrafts, setConnectorDrafts] = useState<Record<string, Record<string, string | boolean>>>({});
   const [connectorHealth, setConnectorHealth] = useState<Record<string, { ok: boolean; latencyMs: number; error?: string; code?: string }>>({});
+  const [capabilities, setCapabilities] = useState<CapabilitySummary[]>([]);
+  const [sourceStates, setSourceStates] = useState<SourceSyncSummary[]>([]);
+  const [watches, setWatches] = useState<SourceWatchSummary[]>([]);
+  const [watchPath, setWatchPath] = useState("");
+  const [watchFlow, setWatchFlow] = useState("");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -255,7 +296,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     if (!window.__OPENWORK_ELECTRON__) return;
     setError("");
     try {
-      const [nextFlows, nextDrafts, nextRuns, nextApprovals, nextDecisions, nextSchedules, identity, snapshotList] = await Promise.all([
+      const [nextFlows, nextDrafts, nextRuns, nextApprovals, nextDecisions, nextSchedules, identity, snapshotList, capabilityList, sourceList, watchList] = await Promise.all([
         desktopBridge.financeFlowList(),
         desktopBridge.financeFlowDrafts(),
         desktopBridge.financeFlowRuns(),
@@ -264,6 +305,9 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         desktopBridge.financeScheduleList(),
         desktopBridge.financeLocalActor(),
         desktopBridge.financeDataSnapshotList(),
+        desktopBridge.financeCapabilityList(),
+        desktopBridge.financeSourceList(),
+        desktopBridge.financeSourceWatchList(),
       ]);
       const connectorList = await desktopBridge.financeConnectorList() as ConnectorStatus[];
       setConnectors(Array.isArray(connectorList) ? connectorList : []);
@@ -277,6 +321,9 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       setDecisions(nextDecisions as DecisionTable[]);
       setSchedules(nextSchedules as ScheduleSummary[]);
       setSnapshots(Array.isArray((snapshotList as { snapshots?: SnapshotSummary[] })?.snapshots) ? (snapshotList as { snapshots: SnapshotSummary[] }).snapshots : []);
+      setCapabilities(Array.isArray(capabilityList) ? capabilityList as CapabilitySummary[] : []);
+      setSourceStates(Array.isArray(sourceList) ? sourceList as SourceSyncSummary[] : []);
+      setWatches(Array.isArray(watchList) ? watchList as SourceWatchSummary[] : []);
       const drafts = nextDrafts as FlowSummary[];
       if (drafts[0]) setDraftText((current) => current || JSON.stringify(drafts[0], null, 2));
       const identityValue = identity as { username: string; roles?: string[] };
@@ -407,11 +454,50 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   };
 
   // The system file dialog hands back a real path, so a person never types one.
-  const chooseFile = async (flowId: string, slot: string) => {
+  const chooseFile = async (flowId: string, slot: string, kind: FlowInputKind = "file") => {
     try {
-      const picked = await pickNativeFile({ title: "Choose a file", multiple: false });
-      if (typeof picked === "string" && picked) setPath(flowId, slot, picked);
+      const picked = kind === "folder"
+        ? await pickDirectory({ title: "Choose a folder" })
+        : await pickNativeFile({ title: "Choose a file", multiple: false });
+      const path = typeof picked === "string" ? picked : Array.isArray(picked) ? picked[0] : "";
+      if (path) setPath(flowId, slot, path);
     } catch (nextError) { setError(errorText(nextError)); }
+  };
+
+  const chooseWatchFolder = async () => {
+    try {
+      const picked = await pickDirectory({ title: "Choose a folder to watch" });
+      const path = typeof picked === "string" ? picked : Array.isArray(picked) ? picked[0] : "";
+      if (path) setWatchPath(path);
+    } catch (nextError) { setError(errorText(nextError)); }
+  };
+
+  const saveWatch = async () => {
+    if (!watchPath.trim() || !watchFlow.trim()) { setError("Choose a folder and a flow for the watcher."); return; }
+    setBusy("watch");
+    setError("");
+    try {
+      await desktopBridge.financeSourceWatchSave({
+        id: `${watchFlow}-${Date.now()}`,
+        path: watchPath.trim(),
+        flowId: watchFlow.trim(),
+        enabled: true,
+        recursive: true,
+        inputs: { sourcePath: watchPath.trim() },
+      });
+      setWatchPath("");
+      setMessage("Folder watcher saved.");
+      await load();
+    } catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
+  const deleteWatch = async (id: string) => {
+    setBusy(`watch-${id}`);
+    setError("");
+    try { await desktopBridge.financeSourceWatchDelete(id); await load(); }
+    catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
   };
 
   const run = async (flow: FlowSummary) => {
@@ -595,6 +681,54 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   const failedRuns = runs.filter((run) => run.status === "failed");
 
   const flowName = (flowId: string) => flows.find((flow) => flow.id === flowId)?.name ?? flowId;
+
+  const sourcesAndCapabilities = (
+    <>
+      <section className="space-y-3" data-flow-capabilities>
+        <h2 className="text-sm font-medium">Available here</h2>
+        <p className="text-xs text-muted-foreground">What this computer and the configured connectors can do. Secrets are never shown.</p>
+        <div className="divide-y divide-border border-y border-border">
+          {capabilities.filter((capability) => capability.kind === "connector" || capability.kind === "source" || capability.canOcr).map((capability) => (
+            <div key={capability.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs" data-capability={capability.id}>
+              <span><span className="font-medium">{capability.label}</span><span className="ml-2 font-mono text-[11px] text-muted-foreground">{capability.id}</span></span>
+              <span className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                {capability.configured ? "configured" : "not configured"}
+                {capability.canWrite ? <span className="text-warning">write{capability.approvalRequired ? " · approval" : ""}</span> : null}
+                {capability.canSync ? "sync" : null}
+                {capability.canOcr ? "OCR" : null}
+                {capability.localOnly ? "local" : "network"}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3" data-flow-sources>
+        <h2 className="text-sm font-medium">Watched folders</h2>
+        <p className="text-xs text-muted-foreground">When a matching file changes, the chosen flow runs with the source path and file name. The watcher runs while the app is open.</p>
+        <div className="grid gap-2 border-y border-border py-3 md:grid-cols-[1fr_1fr_auto_auto]">
+          <input aria-label="Folder to watch" className="h-8 min-w-0 rounded border border-border bg-background px-2 font-mono text-[11px]" value={watchPath} onChange={(event) => setWatchPath(event.target.value)} placeholder="Folder path" />
+          <select aria-label="Flow to run for source changes" className="h-8 rounded border border-border bg-background px-2 text-xs" value={watchFlow} onChange={(event) => setWatchFlow(event.target.value)}>
+            <option value="">Choose flow</option>
+            {flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
+          </select>
+          <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void chooseWatchFolder()}>Choose</Button>
+          <Button size="sm" disabled={Boolean(busy)} onClick={() => void saveWatch()}>Watch</Button>
+        </div>
+        {watches.length === 0 ? <p className="text-sm text-muted-foreground">No folder watchers.</p> : (
+          <div className="divide-y divide-border border-y border-border">
+            {watches.map((watch) => (
+              <div key={watch.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs" data-source-watch={watch.id}>
+                <span className="min-w-0"><span className="block font-mono text-[11px]">{watch.path}</span><span className="text-muted-foreground">{watch.flowId}{watch.lastEventAt ? ` · ${new Date(watch.lastEventAt).toLocaleString()}` : " · not triggered yet"}{watch.lastError ? <span className="text-destructive"> · {watch.lastError}</span> : null}</span></span>
+                <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => void deleteWatch(watch.id)}>Remove</Button>
+              </div>
+            ))}
+          </div>
+        )}
+        {sourceStates.length ? <div className="space-y-2"><h3 className="text-xs font-medium text-muted-foreground">Synced sources</h3>{sourceStates.map((source) => <div key={`${source.connectionId}:${source.scopeId}`} className="text-xs"><span className="font-mono text-[11px]">{source.connectionId} · {source.scopeId}</span><span className="ml-2 text-muted-foreground">{source.itemCount} items · {source.lastSyncAt ? new Date(source.lastSyncAt).toLocaleString() : "never"}{source.error ? <span className="text-destructive"> · {source.error}</span> : null}</span></div>)}</div> : null}
+      </section>
+    </>
+  );
 
   const advancedTop = (
     <>
@@ -1023,7 +1157,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             busy={busy}
             canChoose={Boolean(window.__OPENWORK_ELECTRON__)}
             onPathChange={setPath}
-            onChoose={(flowId, slot) => void chooseFile(flowId, slot)}
+            onChoose={(flowId, slot, kind) => void chooseFile(flowId, slot, kind)}
             onRun={(flow) => void run(flow as FlowSummary)}
           />
           <FlowsRecentRuns runs={runs} flowName={flowName} onOpen={(run) => void openRun(run as RunSummary)} />
@@ -1040,12 +1174,14 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           </summary>
           <div className="mt-3 space-y-6">
             <p className="text-xs text-muted-foreground">Signed in as <span data-local-actor>{actor}</span>{actorRoles.length ? ` (${actorRoles.join(", ")})` : ""}</p>
+            {sourcesAndCapabilities}
             {advancedTop}
             {schedulesAndDecisions}
           </div>
         </details>
       ) : (
         <>
+          {sourcesAndCapabilities}
           {advancedTop}
           {approvalQueues}
           {schedulesAndDecisions}

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createFinanceToolRegistry } from "../tools";
 import { FileFlowApprovalStore, FileFlowDraftStore, FileFlowLedger, FileFlowReplayStore, FileFlowRunStateStore, FileFlowRunStore, FileFlowStore } from "../flows";
 import { FileApprovalStore } from "../approvals/file-store";
+import { FileSourceSyncStore } from "../sources";
 
 const SERVER = { name: "yoraito-finance", version: "0.1.0" } as const;
 
@@ -23,6 +24,8 @@ export function createFinanceMcpServer(): McpServer {
   const ledgerPath = process.env.YORAITO_LEDGER_PATH?.trim();
   const replayDir = process.env.YORAITO_REPLAY_DIR?.trim();
   const draftDir = process.env.YORAITO_DRAFT_DIR?.trim();
+  const sourceDir = process.env.YORAITO_SOURCE_DIR?.trim();
+  const sourceCacheDir = process.env.YORAITO_SOURCE_CACHE_DIR?.trim();
   const financeTools = createFinanceToolRegistry({
     flowStore: flowDir ? new FileFlowStore(flowDir) : undefined,
     flowRunStore: runDir ? new FileFlowRunStore(runDir) : undefined,
@@ -32,6 +35,8 @@ export function createFinanceMcpServer(): McpServer {
     flowLedger: ledgerPath ? new FileFlowLedger(ledgerPath) : undefined,
     flowReplayStore: replayDir ? new FileFlowReplayStore(replayDir) : undefined,
     flowDraftStore: draftDir ? new FileFlowDraftStore(draftDir) : undefined,
+    sourceSyncStore: sourceDir ? new FileSourceSyncStore(sourceDir) : undefined,
+    sourceCacheDir,
   });
   const modelSurface = process.env.YORAITO_MODEL_SURFACE?.trim();
   const descriptors = modelSurface === "flow"

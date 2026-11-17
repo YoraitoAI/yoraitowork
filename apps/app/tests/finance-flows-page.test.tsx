@@ -221,6 +221,9 @@ describe("finance flows page: layout", () => {
         if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowApprovals", "financeConnectorList"].includes(command)) return [];
         if (command === "financeFlowRuns") return [{ runId: "run_layout", flowId: "close-report", flowVersion: 1, finishedAt: "2026-11-01T00:00:00.000Z", runHash: "c".repeat(64), status: "ok" }];
         if (command === "financeFlowList") return [];
+        if (command === "financeCapabilityList") return [{ id: "connector.tally", label: "Tally", kind: "connector", group: "connectors", description: "Tally", canRead: true, canWrite: true, canSync: false, canOcr: false, approvalRequired: true, configured: true, localOnly: true }];
+        if (command === "financeSourceList") return [{ connectionId: "local-folder", scopeId: "/tmp/inbox", status: "ok", itemCount: 2, lastSyncAt: "2026-11-01T00:00:00.000Z" }];
+        if (command === "financeSourceWatchList") return [{ id: "watch-1", path: "/tmp/inbox", flowId: "orders", enabled: true, recursive: true, lastStatus: "ok" }];
         if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
         if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
         if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
@@ -249,6 +252,11 @@ describe("finance flows page: layout", () => {
       expect(list!.compareDocumentPosition(recent!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(recent!.compareDocumentPosition(journal!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(container.textContent).not.toContain("Local actor");
+      expect(container.textContent).toContain("Available here");
+      expect(container.textContent).toContain("Tally");
+      expect(container.textContent).toContain("Watched folders");
+      expect(container.textContent).toContain("/tmp/inbox");
+      expect(container.textContent).toContain("2 items");
     } finally { await done(); }
   });
 
@@ -260,6 +268,35 @@ describe("finance flows page: layout", () => {
       expect(shell?.className).toContain("max-w-6xl");
       expect(container.textContent).toContain("Local actor");
     } finally { await done(); }
+  });
+});
+
+describe("finance flows page: typed inputs", () => {
+  test("renders and chooses a folder input", async () => {
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
+      invokeDesktop: async (command: string) => {
+        if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowRuns", "financeFlowApprovals", "financeConnectorList", "financeCapabilityList", "financeSourceList", "financeSourceWatchList"].includes(command)) return [];
+        if (command === "financeFlowList") return [{ id: "folder-flow", name: "Folder flow", version: 1, inputSlots: [{ name: "inbox", label: "Inbox", required: true, kind: "folder" }], steps: [] }];
+        if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
+        if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
+        if (command === "pickDirectory") return "/tmp/inbox";
+        return null;
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => { root.render(<FinanceFlowsPage simple />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(container.textContent).toContain("Choose folder");
+      const choose = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Choose folder"));
+      await act(async () => { choose?.dispatchEvent(new MouseEvent("click", { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect((container.querySelector('input[aria-label="Inbox"]') as HTMLInputElement | null)?.value ?? (container.querySelector("input[value='/tmp/inbox']") as HTMLInputElement | null)?.value).toBe("/tmp/inbox");
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
   });
 });
 

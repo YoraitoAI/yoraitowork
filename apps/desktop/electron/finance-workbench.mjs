@@ -90,6 +90,18 @@ export function financeFlowList() {
   return call("finance_flow_list");
 }
 
+export function financeCapabilityList(query = {}) {
+  return call("finance_capability_list", query);
+}
+
+export function financeSourceList() {
+  return call("source_list");
+}
+
+export function financeSourceSync(input) {
+  return call("source_sync", input);
+}
+
 export function financeDecisionList() {
   return call("decision_list");
 }

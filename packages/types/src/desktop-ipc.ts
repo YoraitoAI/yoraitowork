@@ -449,6 +449,13 @@ export type DesktopCommandMap = {
   financeDataSnapshotInspect: { args: [snapshotId: string]; result: unknown };
   financeFlowRunStored: { args: [id: string, inputs?: Record<string, unknown>]; result: unknown };
   financeFlowRevealArtifact: { args: [path: string]; result: unknown };
+  financeCapabilityList: { args: [query?: Record<string, unknown>]; result: unknown[] };
+  financeSourceList: { args: []; result: unknown[] };
+  financeSourceSync: { args: [input: Record<string, unknown>]; result: unknown };
+  financeSourceWatchList: { args: []; result: unknown[] };
+  financeSourceWatchSave: { args: [watch: unknown]; result: unknown };
+  financeSourceWatchDelete: { args: [id: string]; result: unknown };
+  financeSourceWatchRestart: { args: []; result: unknown };
   financeArtifactRead: { args: [path: string]; result:
     | { kind: "text"; data: string; contentType: string; updatedAt: number }
     | { kind: "binary"; data: Uint8Array; contentType: string; updatedAt: number } };

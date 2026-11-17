@@ -34,7 +34,7 @@ describe("flow run panel", () => {
               status: "ok",
               finishedAt: "2026-11-01T00:00:00.000Z",
               inputShape: { orders: ["order_id", "subtotal"] },
-              steps: [{ stepId: "workbook", op: "workbook.write", mode: "executed", inputHash: "b".repeat(64), outputHash: "c".repeat(64), startedAt: "2026-11-01T00:00:00.000Z", finishedAt: "2026-11-01T00:00:01.000Z" }],
+              steps: [{ stepId: "source", op: "source.sync", mode: "executed", inputHash: "b".repeat(64), outputHash: "c".repeat(64), output: { added: [{ id: "a" }], changed: [], skipped: [] }, startedAt: "2026-11-01T00:00:00.000Z", finishedAt: "2026-11-01T00:00:01.000Z" }, { stepId: "workbook", op: "workbook.write", mode: "executed", inputHash: "b".repeat(64), outputHash: "c".repeat(64), startedAt: "2026-11-01T00:00:00.000Z", finishedAt: "2026-11-01T00:00:01.000Z" }],
               outputs: { workbook: { path: "/tmp/workspace/report.xlsx", sha256: "d".repeat(64) } },
             },
             approvals: [{ id: "fap_1", stepId: "workbook", summary: "Write the workbook", status: "approved", approvedBy: "reviewer" }],
@@ -57,6 +57,8 @@ describe("flow run panel", () => {
 
       expect(container.textContent).toContain("close-report");
       expect(container.textContent).toContain("Write the workbook");
+      expect(container.textContent).toContain("Sources and documents");
+      expect(container.textContent).toContain("1 added");
       expect(container.textContent).toContain("report.xlsx");
       expect(container.textContent).toContain("verified");
       expect(container.textContent).toContain("run_panel");

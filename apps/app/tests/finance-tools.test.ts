@@ -12,6 +12,9 @@ describe("finance tool registry", () => {
       "check.equals",
       "check.trial_balance",
       "computer.program",
+      "connector.tally.health",
+      "connector.tally.read",
+      "connector.tally.write",
       "data.contract",
       "data.ingest",
       "data.inspect",
@@ -24,7 +27,11 @@ describe("finance tool registry", () => {
       "decision.list",
       "decision.record",
       "decision.save",
+      "document.classify",
       "document.extract",
+      "document.extract_batch",
+      "document.ocr",
+      "document.split",
       "finance.analysis.concentration",
       "finance.analysis.quality_of_earnings",
       "finance.analysis.ratios",
@@ -35,6 +42,7 @@ describe("finance tool registry", () => {
       "finance.avalara.calculate_tax",
       "finance.bank.accounts",
       "finance.bank.transactions",
+      "finance.capability.list",
       "finance.connector.health",
       "finance.drive.read",
       "finance.drive.search",
@@ -91,6 +99,10 @@ describe("finance tool registry", () => {
       "report.pack",
       "report.statements",
       "shell.run",
+      "source.list",
+      "source.sync",
+      "source.sync_cloud",
+      "source.sync_email",
       "table.dedupe",
       "table.filter",
       "table.group",
@@ -101,8 +113,8 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(94);
-    expect(financeTools.mcpTools()).toHaveLength(59);
+    expect(financeTools.list()).toHaveLength(106);
+    expect(financeTools.mcpTools()).toHaveLength(61);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
     expect(financeTools.get("finance.flow.run")?.exposure).toBe("flow");

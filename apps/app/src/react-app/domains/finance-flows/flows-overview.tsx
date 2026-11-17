@@ -25,13 +25,14 @@ export function FlowsPageShell({ simple, children }: { simple: boolean; children
 
 export type OverviewApproval = { id: string; runId: string; stepId: string; action: string; summary: string; payloadHash: string; approvedBy?: string };
 export type OverviewRun = { runId: string; flowId: string; flowVersion: number; finishedAt: string; runHash: string; status?: "ok" | "failed"; error?: string };
+export type FlowInputKind = "text" | "file" | "folder" | "connection" | "date" | "select";
 export type OverviewFlow = {
   id: string;
   name: string;
   version: number;
   pack?: string;
   frozenHash?: string;
-  inputSlots?: Array<{ name: string; label: string; description?: string; required?: boolean }>;
+  inputSlots?: Array<{ name: string; label: string; description?: string; required?: boolean; kind?: FlowInputKind; options?: string[] }>;
   exceptions?: Array<{ rule: string; stepId: string; reason: string; approvedBy: string }>;
 };
 
@@ -118,7 +119,7 @@ export function FlowsList(props: {
   busy: string;
   canChoose: boolean;
   onPathChange: (flowId: string, slot: string, path: string) => void;
-  onChoose: (flowId: string, slot: string) => void;
+  onChoose: (flowId: string, slot: string, kind?: FlowInputKind) => void;
   onRun: (flow: OverviewFlow) => void;
 }) {
   return (
@@ -140,18 +141,30 @@ export function FlowsList(props: {
                 </div>
                 {slots.map((slot) => {
                   const value = paths[slot.name] ?? "";
+                  const kind = slot.kind ?? "text";
+                  const label = `${slot.label}${slot.required === false ? " (optional)" : ""}`;
+                  const onChange = (next: string) => props.onPathChange(flow.id, slot.name, next);
+                  const control = kind === "select" ? (
+                    <select id={`flow-${flow.id}-${slot.name}`} className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs" value={value} onChange={(event) => onChange(event.target.value)}>
+                      <option value="">Choose</option>
+                      {(slot.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                  ) : (
+                    <input
+                      id={`flow-${flow.id}-${slot.name}`}
+                      className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs"
+                      type={kind === "date" ? "date" : "text"}
+                      value={value}
+                      title={value}
+                      onChange={(event) => onChange(event.target.value)}
+                      placeholder={kind === "folder" ? "Choose a folder" : kind === "connection" ? "Connection id" : kind === "date" ? "" : "Choose a file"}
+                    />
+                  );
                   return (
                     <div key={slot.name} className="flex items-center gap-2 text-xs">
-                      <label className="w-40 shrink-0 truncate text-muted-foreground" htmlFor={`flow-${flow.id}-${slot.name}`} title={slot.label}>{slot.label}{slot.required === false ? " (optional)" : ""}</label>
-                      <input
-                        id={`flow-${flow.id}-${slot.name}`}
-                        className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs"
-                        value={value}
-                        title={value}
-                        onChange={(event) => props.onPathChange(flow.id, slot.name, event.target.value)}
-                        placeholder="Choose a file"
-                      />
-                      {props.canChoose ? <Button size="sm" variant="outline" disabled={Boolean(props.busy)} onClick={() => props.onChoose(flow.id, slot.name)}>{value ? `Change (${baseName(value)})` : "Choose file"}</Button> : null}
+                      <label className="w-40 shrink-0 truncate text-muted-foreground" htmlFor={`flow-${flow.id}-${slot.name}`} title={slot.label}>{label}</label>
+                      {control}
+                      {props.canChoose && (kind === "file" || kind === "folder") ? <Button size="sm" variant="outline" disabled={Boolean(props.busy)} onClick={() => props.onChoose(flow.id, slot.name, kind)}>{value ? `Change (${baseName(value)})` : kind === "folder" ? "Choose folder" : "Choose file"}</Button> : null}
                     </div>
                   );
                 })}

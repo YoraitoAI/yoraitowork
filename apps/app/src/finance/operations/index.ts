@@ -16,6 +16,8 @@ export { duckdbQueryOperations, queryDuckdbTool } from "./duckdb-query";
 export { dataContractOperations, dataContractTool } from "./data-contract";
 export { dataIngestOperations, dataIngestTool } from "./data-ingest";
 export { dataRecordsOperations, dataRecordsTool } from "./data-records";
+export { createSourceTools, sourceMimeType } from "./source";
+export { documentOcrTools } from "./ocr";
 export {
   tableDedupeTool,
   tableFilterTool,
