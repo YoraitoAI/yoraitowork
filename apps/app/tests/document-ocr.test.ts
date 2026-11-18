@@ -1,10 +1,42 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createFinanceToolRegistry } from "../src/finance/tools";
-import { classifyDocumentText } from "../src/finance/ocr";
+import { classifyDocumentText, quarterTurn, type Raster } from "../src/finance/ocr";
+
+type OcrOut = { text: string; confidence: number; pages: Array<{ page: number; rotation?: number }>; warnings: string[] };
+
+/** simple.pdf with its page set to display a quarter-turn clockwise, as a sideways scan renders. */
+async function sidewaysPdf(dir: string): Promise<string> {
+  const { PDFDocument, degrees } = await import("pdf-lib");
+  const document = await PDFDocument.load(readFileSync("test-fixtures/documents/simple.pdf"));
+  document.getPage(0).setRotation(degrees(90));
+  const path = join(dir, "sideways.pdf");
+  writeFileSync(path, await document.save());
+  return path;
+}
+
+/** Page 1 of simple.pdf as an RGBA raster. */
+async function renderedPage(): Promise<Raster> {
+  const { PDFiumLibrary } = await import("@hyzyla/pdfium");
+  const library = await PDFiumLibrary.init();
+  try {
+    const document = await library.loadDocument(new Uint8Array(readFileSync("test-fixtures/documents/simple.pdf")));
+    try {
+      const rendered = await document.getPage(0).render({ scale: 3, colorSpace: "BGRA" });
+      const data = new Uint8Array(rendered.width * rendered.height * 4);
+      for (let pixel = 0; pixel < rendered.width * rendered.height; pixel += 1) {
+        data[pixel * 4] = rendered.data[pixel * 4 + 2] ?? 0;
+        data[pixel * 4 + 1] = rendered.data[pixel * 4 + 1] ?? 0;
+        data[pixel * 4 + 2] = rendered.data[pixel * 4] ?? 0;
+        data[pixel * 4 + 3] = rendered.data[pixel * 4 + 3] ?? 255;
+      }
+      return { width: rendered.width, height: rendered.height, data };
+    } finally { document.destroy(); }
+  } finally { library.destroy(); }
+}
 
 describe("local document OCR", () => {
   test("OCRs a rendered PDF page with the bundled local engine", async () => {
@@ -15,7 +47,46 @@ describe("local document OCR", () => {
     expect(result.text).toContain("Revenue 100");
     expect(result.confidence).toBeGreaterThan(50);
     expect(result.pages[0]?.page).toBe(1);
+    expect((result.pages[0] as { rotation?: number }).rotation).toBeUndefined();
   }, 120_000);
+
+  test("reads a PDF page printed sideways by turning it, and says so", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-ocr-turn-"));
+    try {
+      const registry = createFinanceToolRegistry();
+      const result = await registry.call("document.ocr", { path: await sidewaysPdf(dir) }) as OcrOut;
+      expect(result.text).toContain("Yoraito PDF fixture");
+      expect(result.text).toContain("Revenue 100");
+      expect(result.confidence).toBeGreaterThan(60);
+      expect(result.pages[0]?.rotation).toBe(270);
+      expect(result.warnings.join(" ")).toContain("Page 1 (270°) was sideways or upside down");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 240_000);
+
+  test("reads a sideways PNG by turning it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-ocr-png-"));
+    try {
+      const { PNG } = await import("pngjs");
+      const turned = quarterTurn(await renderedPage(), 1);
+      const png = new PNG({ width: turned.width, height: turned.height });
+      png.data.set(turned.data);
+      const path = join(dir, "sideways.png");
+      writeFileSync(path, PNG.sync.write(png));
+      const registry = createFinanceToolRegistry();
+      const result = await registry.call("document.ocr", { path }) as OcrOut;
+      expect(result.text).toContain("Revenue 100");
+      expect(result.pages[0]?.rotation).toBe(270);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 240_000);
+
+  test("quarterTurn moves every pixel exactly", () => {
+    // 2 x 1 image: red, green. A clockwise quarter-turn makes it 1 x 2: red on top, green below; a half-turn swaps them.
+    const image: Raster = { width: 2, height: 1, data: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]) };
+    expect(quarterTurn(image, 1)).toEqual({ width: 1, height: 2, data: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]) });
+    expect(quarterTurn(image, 2)).toEqual({ width: 2, height: 1, data: new Uint8Array([0, 255, 0, 255, 255, 0, 0, 255]) });
+    expect(quarterTurn(image, 3)).toEqual({ width: 1, height: 2, data: new Uint8Array([0, 255, 0, 255, 255, 0, 0, 255]) });
+    expect(quarterTurn(image, 4)).toBe(image);
+  });
 
   test("classifies document text deterministically", () => {
     const customs = classifyDocumentText("Bill of Entry No 12345 assessable value 1000");

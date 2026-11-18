@@ -4,12 +4,12 @@ import { classifyDocumentText, ocrFile } from "../ocr";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
 import { documentExtractTool } from "./document";
 
-const ocrPageSchema = z.object({ page: z.number().int().positive(), text: z.string(), confidence: z.number() });
+const ocrPageSchema = z.object({ page: z.number().int().positive(), text: z.string(), confidence: z.number(), rotation: z.number().int().optional() });
 
 const documentOcr = defineFinanceTool({
   name: "document.ocr",
   title: "OCR a document",
-  description: "Render a PDF or read an image and run the bundled local Tesseract OCR engine. Returns text, page confidence, the engine, and warnings. No cloud OCR is used.",
+  description: "Render a PDF or read an image and run the bundled local Tesseract OCR engine. Returns text, page confidence, the engine, and warnings. A page that reads badly is also tried turned a quarter, half and three-quarters; a page read turned carries its rotation and a warning. No cloud OCR is used.",
   category: "data",
   sideEffect: "read",
   exposure: "internal",
