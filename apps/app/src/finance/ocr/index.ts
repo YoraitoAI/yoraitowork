@@ -23,11 +23,25 @@ async function pdfiumWasmBinary(): Promise<ArrayBuffer | undefined> {
   return undefined;
 }
 
+/**
+ * The folder of tesseract.js-core. The packaged sidecar has it beside tesseract.js in its own node_modules. In a pnpm workspace it is
+ * only a dependency of tesseract.js, so it does not resolve from this app; it is then found from tesseract.js's own location.
+ */
+async function tesseractCorePath(require: NodeJS.Require): Promise<string> {
+  try {
+    return require.resolve("tesseract.js-core/package.json").replace(/package\.json$/, "");
+  } catch {
+    const { createRequire } = await import("node:module");
+    const fromTesseract = createRequire(require.resolve("tesseract.js/package.json"));
+    return fromTesseract.resolve("tesseract.js-core/package.json").replace(/package\.json$/, "");
+  }
+}
+
 async function createOcrWorker() {
   const require = await requireFromHere();
   const tesseract = require("tesseract.js") as TesseractModule;
   const data = require("@tesseract.js-data/eng") as { langPath: string };
-  const corePath = require.resolve("tesseract.js-core/package.json").replace(/package\.json$/, "");
+  const corePath = await tesseractCorePath(require);
   const { join } = await import("node:path");
   const { tmpdir } = await import("node:os");
   const cachePath = process.env.YORAITO_OCR_CACHE_DIR?.trim() || join(tmpdir(), "yoraito-ocr-cache");
