@@ -43,7 +43,64 @@ export type TallyWriteResult = {
   path?: string;
   response?: string;
   readBack?: TallyReadResult;
+  /** HTTP mode: what Tally's import reply counted, and the id it gave the voucher (LASTVCHID). */
+  created?: number;
+  altered?: number;
+  voucherId?: string;
+  /** False when Tally answered without saying whether the voucher was posted; the key is kept so it is not sent twice. */
+  confirmed?: boolean;
 };
+
+/** Tally's answer to an Import Data request: the counters in its RESPONSE (or IMPORTRESULT) block and any LINEERROR text. */
+export type TallyImportReply = {
+  created: number;
+  altered: number;
+  ignored: number;
+  errors: number;
+  exceptions: number;
+  cancelled: number;
+  voucherId?: string;
+  lineErrors: string[];
+};
+
+/**
+ * Read Tally's import reply. A successful import answers with counters, for example
+ * `<CREATED>1</CREATED><ALTERED>0</ALTERED>...<ERRORS>0</ERRORS><EXCEPTIONS>0</EXCEPTIONS>`; a refused one adds `<LINEERROR>`.
+ * Returns null when the reply carries neither, so the caller cannot tell whether anything was posted.
+ */
+export function parseTallyImportReply(text: string): TallyImportReply | null {
+  const count = (tag: string): number | undefined => {
+    const match = new RegExp(`<${tag}>\\s*(-?\\d+)\\s*</${tag}>`, "i").exec(text);
+    return match ? Number(match[1]) : undefined;
+  };
+  const lineErrors = [...text.matchAll(/<LINEERROR>([\s\S]*?)<\/LINEERROR>/gi)].map((match) => (match[1] ?? "").trim()).filter(Boolean);
+  const created = count("CREATED");
+  const altered = count("ALTERED");
+  const errors = count("ERRORS");
+  if (created === undefined && altered === undefined && errors === undefined && lineErrors.length === 0) return null;
+  const voucherId = /<LASTVCHID>\s*([^<\s]+)\s*<\/LASTVCHID>/i.exec(text)?.[1];
+  return {
+    created: created ?? 0,
+    altered: altered ?? 0,
+    ignored: count("IGNORED") ?? 0,
+    errors: errors ?? 0,
+    exceptions: count("EXCEPTIONS") ?? 0,
+    cancelled: count("CANCELLED") ?? 0,
+    ...(voucherId && voucherId !== "0" ? { voucherId } : {}),
+    lineErrors,
+  };
+}
+
+/** Why Tally did not post the voucher, or null when it created or altered one with no error. */
+export function tallyImportRefusal(reply: TallyImportReply): string | null {
+  if (reply.lineErrors.length) return reply.lineErrors.join("; ");
+  if (reply.errors > 0) return `Tally counted ${reply.errors} error${reply.errors === 1 ? "" : "s"}.`;
+  if (reply.exceptions > 0) return `Tally counted ${reply.exceptions} exception${reply.exceptions === 1 ? "" : "s"}.`;
+  if (reply.created + reply.altered === 0) {
+    return `Tally posted nothing (created 0, altered 0${reply.ignored ? `, ignored ${reply.ignored}` : ""}${reply.cancelled ? `, cancelled ${reply.cancelled}` : ""}).`;
+  }
+  return null;
+}
 
 const COLLECTION_ALIASES: Record<string, string> = {
   companies: "List of Companies",
@@ -184,10 +241,24 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
     const response = await fetch(config.url, { method: "POST", headers: { "Content-Type": "text/xml" }, body: xml, signal: controller.signal });
     const text = await response.text();
     if (!response.ok) throw new Error(`Tally returned HTTP ${response.status}.`);
-    if (/error|failed/i.test(text) && !/no error/i.test(text)) throw new Error(`Tally rejected the voucher: ${text.slice(0, 500)}`);
-    const result: TallyWriteResult = { ok: true, duplicate: false, idempotencyKey: key, mode: "http", response: text };
-    posted[key] = result;
-    try { await mkdir(idempotencyDir, { recursive: true }); await writeFile(idempotencyFile, JSON.stringify(posted, null, 2), { mode: 0o600 }); } catch { /* receipt still returned */ }
+    const remember = async (result: TallyWriteResult) => {
+      posted[key] = result;
+      try { await mkdir(idempotencyDir, { recursive: true }); await writeFile(idempotencyFile, JSON.stringify(posted, null, 2), { mode: 0o600 }); } catch { /* receipt still returned */ }
+    };
+    // Decide from Tally's counters, not from words in the reply: a successful import says <ERRORS>0</ERRORS>.
+    const reply = parseTallyImportReply(text);
+    if (!reply) {
+      // Tally answered without counters, so the voucher may or may not be in Tally. Keep the key so a retry does not post it twice.
+      await remember({ ok: false, duplicate: false, idempotencyKey: key, mode: "http", response: text, confirmed: false });
+      throw new Error(`Tally's reply does not say whether voucher ${key} was posted, so it will not be sent again under this key. Check Tally's Day Book, or read the vouchers back, before posting it under a new key. Reply: ${text.slice(0, 300)}`);
+    }
+    const refusal = tallyImportRefusal(reply);
+    if (refusal) throw new Error(`Tally rejected the voucher: ${refusal}`);
+    const result: TallyWriteResult = {
+      ok: true, duplicate: false, idempotencyKey: key, mode: "http", response: text, confirmed: true,
+      created: reply.created, altered: reply.altered, ...(reply.voucherId ? { voucherId: reply.voucherId } : {}),
+    };
+    await remember(result);
     return result;
   } finally { clearTimeout(timer); }
 }

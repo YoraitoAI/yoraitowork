@@ -83,6 +83,10 @@ const tallyWrite = defineFinanceTool({
     mode: z.enum(["http", "file"]),
     path: z.string().optional(),
     response: z.string().optional(),
+    created: z.number().int().optional(),
+    altered: z.number().int().optional(),
+    voucherId: z.string().optional(),
+    confirmed: z.boolean().optional(),
     readBackMatched: z.boolean().optional(),
   }),
   async run(input) {
@@ -90,8 +94,13 @@ const tallyWrite = defineFinanceTool({
     if (result.mode === "file" || !input.readBack) return { ...result };
     const readBack = await readTallyCollection({ collection: "vouchers", from: input.voucher.date, to: input.voucher.date });
     const matched = readBack.records.some((record) => JSON.stringify(record).includes(result.idempotencyKey));
-    if (!matched) throw new Error(`Tally accepted the voucher but reading it back did not find reference ${result.idempotencyKey}. Treat this as unconfirmed.`);
-    return { ...result, readBackMatched: true };
+    if (!matched) {
+      throw new Error(result.confirmed === false
+        ? `An earlier reply from Tally did not confirm voucher ${result.idempotencyKey}, and reading the vouchers back did not find it. Check Tally's Day Book; post it under a new key only if it is missing.`
+        : `Tally accepted the voucher but reading it back did not find reference ${result.idempotencyKey}. Treat this as unconfirmed.`);
+    }
+    // The voucher is in Tally: reading it back settles an earlier reply that did not say so.
+    return { ...result, ok: true, readBackMatched: true };
   },
 });
 
