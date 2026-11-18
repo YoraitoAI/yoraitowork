@@ -1,4 +1,5 @@
-export type OcrPage = { page: number; text: string; confidence: number };
+/** `rotation`: the clockwise quarter-turn (0, 90, 180 or 270 degrees) the page was read at; set when it was not read upright. */
+export type OcrPage = { page: number; text: string; confidence: number; rotation?: number };
 export type OcrResult = { text: string; confidence: number; engine: string; pages: OcrPage[]; warnings: string[]; sha256: string };
 
 type TesseractModule = typeof import("tesseract.js");
@@ -53,14 +54,84 @@ async function createOcrWorker() {
   });
 }
 
-async function recognize(image: Uint8Array): Promise<{ text: string; confidence: number }> {
-  const worker = await createOcrWorker();
-  try {
-    const result = await worker.recognize(image as unknown as Parameters<typeof worker.recognize>[0]);
-    return { text: result.data.text.trim(), confidence: Number(result.data.confidence ?? 0) };
-  } finally {
-    await worker.terminate().catch(() => undefined);
+type Recognized = { text: string; confidence: number };
+type Recognizer = (image: Uint8Array) => Promise<Recognized>;
+
+/** An RGBA image, row by row. */
+export type Raster = { width: number; height: number; data: Uint8Array };
+
+/** A page read below this confidence is tried at the other quarter-turns (scans printed or photographed sideways). */
+export const ROTATION_PROBE_BELOW = 60;
+
+/** Turn an image clockwise by `turns` quarter-turns, pixel for pixel (Tesseract's own rotation crops a quarter-turned page). */
+export function quarterTurn(image: Raster, turns: number): Raster {
+  const t = ((turns % 4) + 4) % 4;
+  if (t === 0) return image;
+  const { width: w, height: h, data } = image;
+  const outWidth = t === 2 ? w : h;
+  const outHeight = t === 2 ? h : w;
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const [nx, ny] = t === 1 ? [h - 1 - y, x] : t === 2 ? [w - 1 - x, h - 1 - y] : [y, w - 1 - x];
+      out.set(data.subarray((y * w + x) * 4, (y * w + x) * 4 + 4), (ny * outWidth + nx) * 4);
+    }
   }
+  return { width: outWidth, height: outHeight, data: out };
+}
+
+/** Every `factor`-th pixel in each direction: a quick, smaller copy for trying orientations. */
+function shrink(image: Raster, factor: number): Raster {
+  if (factor <= 1) return image;
+  const width = Math.max(1, Math.floor(image.width / factor));
+  const height = Math.max(1, Math.floor(image.height / factor));
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const from = ((y * factor) * image.width + x * factor) * 4;
+      data.set(image.data.subarray(from, from + 4), (y * width + x) * 4);
+    }
+  }
+  return { width, height, data };
+}
+
+async function pngBytes(image: Raster): Promise<Uint8Array> {
+  const { PNG } = await import("pngjs");
+  const png = new PNG({ width: image.width, height: image.height });
+  png.data.set(image.data);
+  return new Uint8Array(PNG.sync.write(png));
+}
+
+/**
+ * Read one page. When it reads badly upright, the other three quarter-turns are tried on a half-size copy, and the best one is read
+ * again at full size; it is kept only if it reads better than upright.
+ */
+async function readPage(image: Raster, recognize: Recognizer, upright?: Recognized): Promise<Recognized & { rotation: number }> {
+  const first = upright ?? await recognize(await pngBytes(image));
+  if (first.confidence >= ROTATION_PROBE_BELOW) return { ...first, rotation: 0 };
+  const probe = shrink(image, Math.max(image.width, image.height) > 1600 ? 2 : 1);
+  let best = { turns: 0, confidence: (await recognize(await pngBytes(probe))).confidence };
+  for (const turns of [1, 2, 3]) {
+    const { confidence } = await recognize(await pngBytes(quarterTurn(probe, turns)));
+    if (confidence > best.confidence) best = { turns, confidence };
+  }
+  if (best.turns === 0) return { ...first, rotation: 0 };
+  const turned = await recognize(await pngBytes(quarterTurn(image, best.turns)));
+  return turned.confidence > first.confidence ? { ...turned, rotation: best.turns * 90 } : { ...first, rotation: 0 };
+}
+
+/** A PNG's pixels, for trying a badly read image at other orientations; null for other image types. */
+async function decodePng(bytes: Uint8Array): Promise<Raster | null> {
+  if (!(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) return null;
+  const { PNG } = await import("pngjs");
+  const png = PNG.sync.read(Buffer.from(bytes));
+  return { width: png.width, height: png.height, data: new Uint8Array(png.data) };
+}
+
+function turnedWarning(pages: Array<{ page: number; rotation?: number }>): string | null {
+  const turned = pages.filter((page) => page.rotation);
+  if (!turned.length) return null;
+  return `${turned.length === 1 ? "Page" : "Pages"} ${turned.map((page) => `${page.page} (${page.rotation}°)`).join(", ")} ${turned.length === 1 ? "was" : "were"} sideways or upside down and ${turned.length === 1 ? "was" : "were"} read turned clockwise as shown.`;
 }
 
 export async function ocrFile(input: { path: string; maxPages?: number; scale?: number; notes?: string[] }): Promise<OcrResult> {
@@ -70,6 +141,22 @@ export async function ocrFile(input: { path: string; maxPages?: number; scale?: 
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const lower = input.path.toLowerCase();
   const warnings = [...(input.notes ?? [])];
+  // One engine for the whole file: starting a worker loads the engine and the language data, which used to happen for every page.
+  const worker = await createOcrWorker();
+  const recognize: Recognizer = async (image) => {
+    const result = await worker.recognize(image as unknown as Parameters<typeof worker.recognize>[0]);
+    return { text: result.data.text.trim(), confidence: Number(result.data.confidence ?? 0) };
+  };
+  try {
+    return await ocrWith(recognize, bytes, lower, sha256, warnings, input);
+  } finally {
+    await worker.terminate().catch(() => undefined);
+  }
+}
+
+async function ocrWith(
+  recognize: Recognizer, bytes: Uint8Array, lower: string, sha256: string, warnings: string[], input: { maxPages?: number; scale?: number },
+): Promise<OcrResult> {
   if (lower.endsWith(".pdf")) {
     const { PDFiumLibrary } = await import("@hyzyla/pdfium");
     const wasmBinary = await pdfiumWasmBinary();
@@ -84,16 +171,15 @@ export async function ocrFile(input: { path: string; maxPages?: number; scale?: 
         for (let index = 0; index < limit; index += 1) {
           const page = document.getPage(index);
           const rendered = await page.render({ scale: input.scale ?? 3, colorSpace: "BGRA" });
-          const { PNG } = await import("pngjs");
-          const png = new PNG({ width: rendered.width, height: rendered.height });
+          const raster: Raster = { width: rendered.width, height: rendered.height, data: new Uint8Array(rendered.width * rendered.height * 4) };
           for (let pixel = 0; pixel < rendered.width * rendered.height; pixel += 1) {
-            png.data[pixel * 4] = rendered.data[pixel * 4 + 2] ?? 0;
-            png.data[pixel * 4 + 1] = rendered.data[pixel * 4 + 1] ?? 0;
-            png.data[pixel * 4 + 2] = rendered.data[pixel * 4] ?? 0;
-            png.data[pixel * 4 + 3] = rendered.data[pixel * 4 + 3] ?? 255;
+            raster.data[pixel * 4] = rendered.data[pixel * 4 + 2] ?? 0;
+            raster.data[pixel * 4 + 1] = rendered.data[pixel * 4 + 1] ?? 0;
+            raster.data[pixel * 4 + 2] = rendered.data[pixel * 4] ?? 0;
+            raster.data[pixel * 4 + 3] = rendered.data[pixel * 4 + 3] ?? 255;
           }
-          const recognized = await recognize(new Uint8Array(PNG.sync.write(png)));
-          pages.push({ page: index + 1, ...recognized });
+          const { rotation, ...recognized } = await readPage(raster, recognize);
+          pages.push({ page: index + 1, ...recognized, ...(rotation ? { rotation } : {}) });
         }
       } finally {
         document.destroy();
@@ -104,10 +190,25 @@ export async function ocrFile(input: { path: string; maxPages?: number; scale?: 
     const text = pages.map((page) => page.text).join("\n\n");
     const confidence = pages.length ? pages.reduce((sum, page) => sum + page.confidence, 0) / pages.length : 0;
     if (pages.some((page) => !page.text)) warnings.push("One or more pages produced no OCR text. They may be blank, handwritten, or too low quality.");
+    const turned = turnedWarning(pages);
+    if (turned) warnings.push(turned);
     return { text, confidence, engine: "tesseract.js", pages, warnings, sha256 };
   }
-  const recognized = await recognize(bytes);
-  return { text: recognized.text, confidence: recognized.confidence, engine: "tesseract.js", pages: [{ page: 1, ...recognized }], warnings, sha256 };
+  // An image is read as given first (Tesseract applies its EXIF orientation). Only a PNG can be turned and tried again here.
+  const upright = await recognize(bytes);
+  let page: OcrPage = { page: 1, ...upright };
+  if (upright.confidence < ROTATION_PROBE_BELOW) {
+    const raster = await decodePng(bytes);
+    if (raster) {
+      const { rotation, ...recognized } = await readPage(raster, recognize, upright);
+      page = { page: 1, ...recognized, ...(rotation ? { rotation } : {}) };
+    } else {
+      warnings.push(`The image read at low confidence (${Math.round(upright.confidence)}). If it is sideways, turn it upright or save it as PNG or PDF; only those are tried at other orientations.`);
+    }
+  }
+  const turned = turnedWarning([page]);
+  if (turned) warnings.push(turned);
+  return { text: page.text, confidence: page.confidence, engine: "tesseract.js", pages: [page], warnings, sha256 };
 }
 
 export type Classification = { label: string; confidence: number; scores: Array<{ label: string; score: number }> };
