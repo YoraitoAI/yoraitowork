@@ -10,7 +10,7 @@ type Extracted = {
   text: string;
   parts?: string[];
   warnings?: string[];
-  pages?: { count: number; charsPerPage: number[]; withoutText: number[] };
+  pages?: { count: number; charsPerPage: number[]; withoutText: number[]; littleTextOverGraphics: number[] };
 };
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
@@ -154,6 +154,59 @@ describe("PDF: pages with no text are reported, not dropped silently", () => {
       const result = await documentExtractTool.run({ path }) as Extracted;
       expect(result.pages).toMatchObject({ count: 2, withoutText: [] });
       expect(result.warnings).toBeUndefined();
+    });
+  });
+});
+
+/**
+ * A PDF of five pages: a scan (a page-size image) with a short reference typed on top, a page of text, a short page of text, a page
+ * of outlined text (vector paths) with a short note, and a scan with no text at all.
+ */
+async function scanWithNotes(path: string, note: string): Promise<void> {
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const { PNG } = await import("pngjs");
+  const scan = new PNG({ width: 60, height: 80 });
+  scan.data.fill(200);
+  const document = await PDFDocument.create();
+  const font = await document.embedFont(StandardFonts.Helvetica);
+  const image = await document.embedPng(PNG.sync.write(scan));
+  const first = document.addPage([612, 792]);
+  first.drawImage(image, { x: 0, y: 0, width: 612, height: 792 });
+  first.drawText(note, { x: 400, y: 700, size: 14, font });
+  document.addPage([612, 792]).drawText("Freight invoice. ".repeat(20), { x: 30, y: 700, size: 10, font, maxWidth: 550 });
+  document.addPage([612, 792]).drawText("Short page", { x: 30, y: 700, size: 12, font });
+  // Text turned into outlines: hundreds of small vector paths, and a short note in real text.
+  const outlined = document.addPage([612, 792]);
+  for (let index = 0; index < 300; index += 1) outlined.drawRectangle({ x: 20 + (index % 30) * 18, y: 600 - Math.floor(index / 30) * 20, width: 8, height: 12 });
+  outlined.drawText("(1,025.31)", { x: 400, y: 700, size: 14, font });
+  const imageOnly = document.addPage([612, 792]);
+  imageOnly.drawImage(image, { x: 0, y: 0, width: 612, height: 792 });
+  writeFileSync(path, await document.save());
+}
+
+describe("PDF: a scan with a few words typed on top is reported, not taken as read", () => {
+  test("image or outlined pages with only a short note are named and warned about; short text pages and pure scans are not mixed up", async () => {
+    await inTempDir(async (dir) => {
+      const path = join(dir, "scan-with-note.pdf");
+      await scanWithNotes(path, "838000001");
+      const result = await documentExtractTool.run({ path }) as Extracted;
+      expect(result.pages?.count).toBe(5);
+      expect(result.pages?.charsPerPage[0]).toBe(9);
+      expect(result.pages?.littleTextOverGraphics).toEqual([1, 4]);
+      expect(result.pages?.withoutText).toEqual([5]);
+      const warnings = result.warnings?.join(" ") ?? "";
+      expect(warnings).toContain("Pages 1, 4 are mostly an image or drawing with only 9, 10 characters of text");
+      expect(warnings).toContain("Only that text was read, not what the page shows");
+      expect(warnings).toContain("Page 5 has no text layer");
+    });
+  });
+
+  test("a PDF of text pages has nothing over an image", async () => {
+    await inTempDir(async (dir) => {
+      const path = join(dir, "ok.pdf");
+      writeFileSync(path, pdf(["First page text", "Second page text"]));
+      const result = await documentExtractTool.run({ path }) as Extracted;
+      expect(result.pages?.littleTextOverGraphics).toEqual([]);
     });
   });
 });

@@ -127,6 +127,14 @@ function looksBinary(bytes: Uint8Array): boolean {
   return false;
 }
 
+/**
+ * A page with graphics (an image, or at least GRAPHICS_PATHS vector paths) and fewer characters than LITTLE_TEXT_CHARS is reported:
+ * a scan with notes, stamps or a reference typed on top, or a document whose text was turned into outlines. Its text layer is not
+ * empty, so the page looks read, but most of what it shows was not.
+ */
+export const LITTLE_TEXT_CHARS = 200;
+export const GRAPHICS_PATHS = 200;
+
 export const documentExtractTool = defineFinanceTool({
   name: "document.extract",
   title: "Extract document text",
@@ -147,8 +155,16 @@ export const documentExtractTool = defineFinanceTool({
     engine: z.string(),
     /** Word: which parts were read besides the body (header, footer, footnotes, endnotes, comments). */
     parts: z.array(z.string()).optional(),
-    /** PDF: the page count, the characters read from each page, and the pages (1-based) that had no text at all. */
-    pages: z.object({ count: z.number().int().nonnegative(), charsPerPage: z.array(z.number().int().nonnegative()), withoutText: z.array(z.number().int().positive()) }).optional(),
+    /**
+     * PDF: the page count, the characters read from each page, the pages (1-based) that had no text at all, and the pages that are
+     * mostly graphics with only a little text on them (see LITTLE_TEXT_CHARS; pdfium only). Neither kind of page was really read.
+     */
+    pages: z.object({
+      count: z.number().int().nonnegative(),
+      charsPerPage: z.array(z.number().int().nonnegative()),
+      withoutText: z.array(z.number().int().positive()),
+      littleTextOverGraphics: z.array(z.number().int().positive()),
+    }).optional(),
     /** Anything the reader could not or did not read, so a document is never taken as fully read when it was not. */
     warnings: z.array(z.string()).optional(),
   }),
@@ -164,6 +180,8 @@ export const documentExtractTool = defineFinanceTool({
     let text: string;
     let engine: string;
     let pageTexts: string[] | undefined;
+    // pdfium only: whether each page is mostly graphics (an image, or many vector paths).
+    let graphicsPerPage: boolean[] | undefined;
     let wordSections: string[] | undefined;
     let images = 0;
     if (format === "pdf") {
@@ -180,7 +198,17 @@ export const documentExtractTool = defineFinanceTool({
         );
         const document = await library.loadDocument(bytes);
         try {
-          pageTexts = [...document.pages()].map((page) => page.getText());
+          const pdfPages = [...document.pages()];
+          pageTexts = pdfPages.map((page) => page.getText());
+          graphicsPerPage = pdfPages.map((page) => {
+            let images = 0;
+            let paths = 0;
+            for (const object of page.objects()) {
+              if (object.type === "image") images += 1;
+              else if (object.type === "path") paths += 1;
+            }
+            return images > 0 || paths >= GRAPHICS_PATHS;
+          });
           text = pageTexts.join("\n");
         } finally {
           document.destroy();
@@ -232,13 +260,20 @@ export const documentExtractTool = defineFinanceTool({
       engine = "utf8";
     }
     const warnings: string[] = [];
-    let pages: { count: number; charsPerPage: number[]; withoutText: number[] } | undefined;
+    let pages: { count: number; charsPerPage: number[]; withoutText: number[]; littleTextOverGraphics: number[] } | undefined;
     if (pageTexts) {
       const charsPerPage = pageTexts.map((pageText) => pageText.trim().length);
       const withoutText = charsPerPage.flatMap((chars, index) => (chars === 0 ? [index + 1] : []));
-      pages = { count: pageTexts.length, charsPerPage, withoutText };
+      const littleTextOverGraphics = charsPerPage.flatMap((chars, index) =>
+        (chars > 0 && chars < LITTLE_TEXT_CHARS && graphicsPerPage?.[index] ? [index + 1] : []));
+      pages = { count: pageTexts.length, charsPerPage, withoutText, littleTextOverGraphics };
       if (withoutText.length) {
         warnings.push(`Page${withoutText.length === 1 ? "" : "s"} ${withoutText.join(", ")} ${withoutText.length === 1 ? "has" : "have"} no text layer (a scan or an image). Nothing was read from ${withoutText.length === 1 ? "it" : "them"}; this tool does not do OCR.`);
+      }
+      if (littleTextOverGraphics.length) {
+        const one = littleTextOverGraphics.length === 1;
+        const counts = littleTextOverGraphics.map((page) => charsPerPage[page - 1]).join(", ");
+        warnings.push(`Page${one ? "" : "s"} ${littleTextOverGraphics.join(", ")} ${one ? "is" : "are"} mostly an image or drawing with only ${counts} character${one && counts === "1" ? "" : "s"} of text (notes or stamps added to a scan, or text turned into outlines, for example). Only that text was read, not what the page shows; this tool does not do OCR.`);
       }
     }
     if (images > 0) {
