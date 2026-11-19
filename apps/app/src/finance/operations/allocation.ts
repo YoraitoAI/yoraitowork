@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { writeXlsxWorkbook, type XlsxCellInput } from "@openwork/workbook";
+import { writeXlsxWorkbook, type XlsxCellInput, type XlsxNumberFormat } from "@openwork/workbook";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
 
 /**
@@ -125,10 +125,13 @@ const f = (formula: string, cached: number | string | boolean): XlsxCellInput =>
 const sheetRef = (name: string) => `'${name.replace(/'/g, "''")}'`;
 const money = (amount: number) => Math.round(amount * 100) / 100;
 const fmt = (amount: number) => money(amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Display formats: amounts with thousands separators and two decimals, shares as percentages. Quantities keep Excel's default, since they may be fractional. */
+const AMOUNT = "#,##0.00";
+const SHARE = "0.0000%";
 const letters = (index: number): string => { let s = ""; let n = index + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
 
 type Built = {
-  sheet: { name: string; header: false; rows: XlsxCellInput[][] };
+  sheet: { name: string; header: false; rows: XlsxCellInput[][]; formats: XlsxNumberFormat[] };
   result: AllocationResult["documents"][number];
   /** Cells the Checks sheet points at: per source and head, the cells this document takes from it. */
   sourceCells: Array<{ source: string; head: string; cell: string; amount: number }>;
@@ -236,6 +239,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   // Layout.
   const rows: XlsxCellInput[][] = [];
   const set = (row: number, cells: XlsxCellInput[]) => { while (rows.length < row) rows.push([]); rows[row - 1] = cells; };
+  const formats: XlsxNumberFormat[] = [];
   let row = 1;
   set(row++, [request.title ?? "Cost allocation"]);
   set(row++, [doc.title ?? doc.name]);
@@ -248,6 +252,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   const poolCell = new Map<string, string>();
   if ((doc.shares ?? []).length || (doc.pools ?? []).length) {
     set(row++, ["Shared costs", null, "Source total", "Share", "This document"]);
+    const sharedFirst = row;
     for (const share of doc.shares ?? []) {
       const source = sources.get(share.source);
       const r = row++;
@@ -271,6 +276,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
       set(r, [`${head.label} total`, null, null, null, first < r ? f(`SUM(E${first}:E${r - 1})`, poolTotal(pool.head)) : 0]);
       poolCell.set(pool.head, `$E$${r}`);
     }
+    if (row > sharedFirst) formats.push({ range: `C${sharedFirst}:C${row - 1}`, format: AMOUNT }, { range: `D${sharedFirst}:D${row - 1}`, format: SHARE }, { range: `E${sharedFirst}:E${row - 1}`, format: AMOUNT });
     row += 1;
   }
 
@@ -327,6 +333,8 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
       ...groupHeads.map((head) => sumG(`head:${head.id}`, groups.reduce((sum, group) => sum + (group.amounts[head.id] ?? 0), 0))),
       sumG("basis", [...groupBasis.values()].reduce((sum, basis) => sum + basis, 0)),
     ]);
+    if (groupHeads.length) formats.push({ range: `${gc.get(`head:${groupHeads[0]!.id}`)}${groupFirst}:${gc.get(`head:${groupHeads[groupHeads.length - 1]!.id}`)}${groupTotal}`, format: AMOUNT });
+    if (basisKind === "value") formats.push({ range: `${gc.get("basis")}${groupFirst}:${gc.get("basis")}${groupTotal}`, format: AMOUNT });
   }
 
   set(lineTitle, ["Lines"]);
@@ -370,10 +378,13 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
     ...lineHeads.map((head) => sumL(`head:${head.id}`, totals.amounts[head.id]!)),
     sumL("total", totals.totalCost), null,
   ]);
+  formats.push({ range: `${lc.get("unitPrice")}${lineFirst}:${lc.get("purchase")}${lineTotal}`, format: AMOUNT });
+  if (lineHeads.length) formats.push({ range: `${lc.get(`head:${lineHeads[0]!.id}`)}${lineFirst}:${lc.get(`head:${lineHeads[lineHeads.length - 1]!.id}`)}${lineTotal}`, format: AMOUNT });
+  formats.push({ range: `${lc.get("total")}${lineFirst}:${lc.get("unit")}${lineTotal}`, format: AMOUNT });
   const headTotalCell = new Map(lineHeads.map((head) => [head.id, { cell: `${sheetRef(doc.name)}!$${lc.get(`head:${head.id}`)}$${lineTotal}`, amount: totals.amounts[head.id]! }]));
 
   return {
-    sheet: { name: doc.name, header: false, rows },
+    sheet: { name: doc.name, header: false, rows, formats },
     sourceCells: sourceCells.map((entry) => ({ ...entry, cell: `${sheetRef(doc.name)}!${entry.cell}` })),
     headTotalCell,
     result: {
@@ -410,6 +421,8 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
   const rows: XlsxCellInput[][] = [[request.title ?? "Cost allocation"], ["Checks"], []];
   const checks: AllocationResult["checks"] = [];
   rows.push(["Document", "Check", "Actual", "Expected", "Status"]);
+  const checksFirst = rows.length + 1;
+  const checkFormats: XlsxNumberFormat[] = [];
   for (const { doc, built: sheet } of built) {
     for (const check of doc.checks ?? []) {
       const r = rows.length + 1;
@@ -430,9 +443,11 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
       checks.push({ document: doc.name, label: check.label, ...(actual !== undefined ? { actual } : {}), ...(check.expected !== undefined ? { expected: check.expected } : {}), status });
     }
   }
+  if (rows.length >= checksFirst) checkFormats.push({ range: `C${checksFirst}:D${rows.length}`, format: AMOUNT });
   const sourceResults: AllocationResult["sources"] = [];
   if (request.sources?.length) {
     rows.push([], ["Source", "Head", "Total", "Allocated before", "This workbook", "Remaining", "Status"]);
+    const sourcesFirst = rows.length + 1;
     for (const source of request.sources) {
       const headsOut: AllocationResult["sources"][number]["heads"] = {};
       for (const [head, total] of Object.entries(source.amounts)) {
@@ -449,11 +464,12 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
       }
       sourceResults.push({ id: source.id, heads: headsOut });
     }
+    if (rows.length >= sourcesFirst) checkFormats.push({ range: `C${sourcesFirst}:F${rows.length}`, format: AMOUNT });
   }
   rows.push([], ["Issues"], ["Document", "Source", "Issue"], ...issues.map((issue) => [issue.document ?? null, issue.source ?? null, issue.message]));
   if (!issues.length) rows.push([null, null, "None"]);
 
-  const workbook = await writeXlsxWorkbook([{ name: "Checks", header: false, rows }, ...built.map((entry) => entry.built.sheet)]);
+  const workbook = await writeXlsxWorkbook([{ name: "Checks", header: false, rows, formats: checkFormats }, ...built.map((entry) => entry.built.sheet)]);
   const { mkdir, writeFile } = await import("node:fs/promises");
   const { dirname } = await import("node:path");
   const { createHash } = await import("node:crypto");

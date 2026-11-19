@@ -105,7 +105,15 @@ export type XlsxSheetInput = {
   name?: string;
   rows: XlsxCellInput[][];
   header?: boolean;
+  /**
+   * Excel number formats for cell ranges in A1 notation ("C5:F20", or one cell), such as "#,##0.00" or "0.00%".
+   * Numbers and formula results in a range display in that format; a later range wins where ranges overlap. Cells
+   * outside every range, and header cells, keep the default look.
+   */
+  formats?: XlsxNumberFormat[];
 };
+
+export type XlsxNumberFormat = { range: string; format: string };
 
 export type XlsxTableOptions = {
   startRow?: number;
@@ -654,8 +662,20 @@ function displayWidth(value: XlsxCellInput): number {
   return String(value).split("\n").reduce((max, line) => Math.max(max, line.length), 0);
 }
 
-function worksheetXml(sheet: XlsxSheetInput): { xml: string; rows: number; columns: number } {
+function worksheetXml(sheet: XlsxSheetInput, styles: FormatStyles = new FormatStyles()): { xml: string; rows: number; columns: number } {
   const rows = sheet.rows;
+  const formats = (sheet.formats ?? []).map((entry) => {
+    const range = parseRange(entry.range);
+    if (!range) throw new Error(`Sheet "${sheet.name ?? ""}": number format range "${entry.range}" is not an A1-style range such as C5:F20.`);
+    return { range, style: styles.indexFor(entry.format) };
+  });
+  const formatStyle = (row: number, column: number): number => {
+    for (let index = formats.length - 1; index >= 0; index -= 1) {
+      const { range, style } = formats[index]!;
+      if (row >= range.firstRow && row <= range.lastRow && column >= range.firstColumn && column <= range.lastColumn) return style;
+    }
+    return 0;
+  };
   const columnCount = rows.reduce((max, row) => Math.max(max, row.length), 0);
   if (rows.length > EXCEL_MAX_ROWS) throw new Error(`Sheet "${sheet.name ?? ""}" has ${rows.length} rows; Excel allows ${EXCEL_MAX_ROWS}.`);
   if (columnCount > EXCEL_MAX_COLUMNS) throw new Error(`Sheet "${sheet.name ?? ""}" has ${columnCount} columns; Excel allows ${EXCEL_MAX_COLUMNS}.`);
@@ -666,7 +686,7 @@ function worksheetXml(sheet: XlsxSheetInput): { xml: string; rows: number; colum
     const cells: string[] = [];
     row.forEach((value, columnIndexZero) => {
       widths[columnIndexZero] = Math.max(widths[columnIndexZero], displayWidth(value));
-      const xml = cellXml(`${columnLetters(columnIndexZero + 1)}${rowIndex + 1}`, value, header && rowIndex === 0 ? 1 : 0);
+      const xml = cellXml(`${columnLetters(columnIndexZero + 1)}${rowIndex + 1}`, value, header && rowIndex === 0 ? 1 : formatStyle(rowIndex + 1, columnIndexZero + 1));
       if (xml) cells.push(xml);
     });
     if (cells.length) rowXml.push(`<row r="${rowIndex + 1}">${cells.join("")}</row>`);
@@ -684,6 +704,30 @@ function worksheetXml(sheet: XlsxSheetInput): { xml: string; rows: number; colum
   return { xml, rows: rows.length, columns: columnCount };
 }
 
+/** Cell styles: 0 is the default, 1 the bold header, and each number format used gets its own style after those. */
+class FormatStyles {
+  private readonly codes: string[] = [];
+
+  indexFor(format: string): number {
+    const code = format.trim();
+    if (!code) throw new Error("A number format needs a format code, such as #,##0.00.");
+    if (code.length > 255) throw new Error("A number format code may be at most 255 characters.");
+    let index = this.codes.indexOf(code);
+    if (index < 0) index = this.codes.push(code) - 1;
+    return 2 + index;
+  }
+
+  xml(): string {
+    if (!this.codes.length) return STYLES_XML;
+    const numFmts = `<numFmts count="${this.codes.length}">${this.codes.map((code, index) => `<numFmt numFmtId="${164 + index}" formatCode="${escapeXml(code)}"/>`).join("")}</numFmts>`;
+    const xfs = this.codes.map((_code, index) => `<xf numFmtId="${164 + index}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`).join("");
+    return STYLES_XML
+      .replace("<fonts ", `${numFmts}<fonts `)
+      .replace('<cellXfs count="2">', `<cellXfs count="${2 + this.codes.length}">`)
+      .replace("</cellXfs>", `${xfs}</cellXfs>`);
+  }
+}
+
 const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
@@ -698,7 +742,8 @@ export async function writeXlsxWorkbook(input: XlsxSheetInput[]): Promise<XlsxWr
 
   const taken = new Set<string>();
   const sheets = input.map((sheet, index) => ({ ...sheet, name: sanitizeSheetName(sheet.name, index + 1, taken) }));
-  const worksheets = sheets.map((sheet) => worksheetXml(sheet));
+  const styles = new FormatStyles();
+  const worksheets = sheets.map((sheet) => worksheetXml(sheet, styles));
 
   const files: ZipFileInput[] = [
     {
@@ -721,7 +766,7 @@ export async function writeXlsxWorkbook(input: XlsxSheetInput[]): Promise<XlsxWr
       data: utf8Bytes(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_sheet, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
     },
-    { name: "xl/styles.xml", data: utf8Bytes(STYLES_XML) },
+    { name: "xl/styles.xml", data: utf8Bytes(styles.xml()) },
     ...worksheets.map((worksheet, index) => ({ name: `xl/worksheets/sheet${index + 1}.xml`, data: utf8Bytes(worksheet.xml) })),
   ];
 

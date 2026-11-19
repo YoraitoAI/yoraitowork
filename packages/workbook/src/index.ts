@@ -41,6 +41,7 @@ export {
   type XlsxSheetData,
   type XlsxSheetInfo,
   type XlsxSheetInput,
+  type XlsxNumberFormat,
   type XlsxTable,
   type XlsxTableOptions,
   type XlsxWorkbook,
