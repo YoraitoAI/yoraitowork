@@ -141,7 +141,9 @@ export function FlowsList(props: {
                 </div>
                 {slots.map((slot) => {
                   const value = paths[slot.name] ?? "";
-                  const kind = slot.kind ?? "text";
+                  // Slots saved before kinds existed are files: every input slot was a file then, and the button to choose
+                  // one must not disappear from those flows. A text input is asked for with kind "text".
+                  const kind = slot.kind ?? "file";
                   const label = `${slot.label}${slot.required === false ? " (optional)" : ""}`;
                   const onChange = (next: string) => props.onPathChange(flow.id, slot.name, next);
                   const control = kind === "select" ? (

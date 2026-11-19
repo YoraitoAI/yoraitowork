@@ -29,6 +29,7 @@ const FLOW = {
   inputSlots: [
     { name: "usage", label: "Usage file", required: true },
     { name: "report", label: "Report", required: true },
+    { name: "note", label: "Note", required: false, kind: "text" },
   ],
 };
 const PENDING = { id: "appr-1", runId: "run_pending_1", stepId: "write", action: "artifact.write", summary: "Write the October billing report", payloadHash: "ab12cd34ef56ab12cd34ef56ab12cd34", status: "pending" };
@@ -134,6 +135,16 @@ describe("the plain Flows page", () => {
     const input = container.querySelector<HTMLInputElement>("#flow-monthly-billing-run-usage");
     expect(input?.value).toBe("C:\\clients\\example\\usage-2026-10.csv");
     expect([...(row?.querySelectorAll("button") ?? [])].map(text)).toContain("Change (usage-2026-10.csv)");
+    await done();
+  });
+
+  test("a slot saved without a kind is a file and gets the dialog; a text slot does not", async () => {
+    const { container, done } = await mount({ simple: true });
+    const row = container.querySelector("[data-flow-id]");
+    expect([...(row?.querySelectorAll("button") ?? [])].filter((button) => text(button) === "Choose file")).toHaveLength(2);
+    const note = container.querySelector<HTMLInputElement>("#flow-monthly-billing-run-note");
+    expect(note).not.toBeNull();
+    expect(note?.parentElement?.querySelector("button")).toBeNull();
     await done();
   });
 
