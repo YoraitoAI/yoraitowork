@@ -15,6 +15,8 @@ const OPERATIONS = `Available operations:
 - query.duckdb {snapshotId, sql} -> rows with lineage
 - data.records {tables:[{table,records,filename?}], entity?, period?} -> snapshot + Parquet
 - document.extract {path, format?: "text"|"pdf", maxChars?} -> {text, chars, sha256}
+- document.layout {path, pages?} -> words with x positions per line (to write a layout spec)
+- document.read_layout {path, spec} -> {data, warnings}: a fixed-layout PDF form read by a layout spec (data, not code)
 - document.bill_of_entry {path} -> {billOfEntry: {beNo, beDate, beType, warehouse, invoices, items:[{invoiceSerial, itemSerial, assessableValue, bcd, igst, healthCess, totalDuty}], totals}, warnings} (Indian customs ICEGATE PDF)
 - costing.ex_bond_register {path, title?, inBonds:[{beNo, assessableValue, cha, freight, misc, allocatedBefore?}], exBonds:[{billOfEntryPath or billOfEntry, chaFee, dutyInvoiceAmount?, lines:[{itemCode or invoiceSerial+itemSerial, invoiceNo?, batch, quantity, unitPrice?, po?}]}]} -> landed cost per batch, .xlsx with formulas and a Checks sheet, issues
 - data.inspect {snapshotId} -> manifest
