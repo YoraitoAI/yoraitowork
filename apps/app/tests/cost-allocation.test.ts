@@ -1,0 +1,120 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openXlsxWorkbook } from "@openwork/workbook";
+
+import { allocateCostsTool } from "../src/finance/operations/allocation";
+
+// Nothing here is customs- or country-specific: one shared container's freight is split between two purchase orders by
+// their weight, spread over lines by weight; insurance is a fixed pool; duty is per product group; a sum head adds
+// duty and a surcharge; VAT is shown per group but not costed.
+
+const request = {
+  title: "Container 7 allocation",
+  basis: { field: "weightKg" },
+  heads: [
+    { id: "duty", label: "Duty", from: "group", costed: false },
+    { id: "surcharge", label: "Surcharge", from: "group", costed: false },
+    { id: "taxes", label: "Duty and surcharge", from: "sum", of: ["duty", "surcharge"] },
+    { id: "vat", label: "VAT (reclaimed)", from: "group", costed: false, inLines: false },
+    { id: "freight", label: "Freight", from: "pool" },
+    { id: "insurance", label: "Insurance", from: "pool" },
+  ],
+  columns: { line: [{ field: "sku", label: "SKU" }, { field: "weightKg", label: "Weight kg" }], group: [{ field: "name", label: "Product" }] },
+  sources: [{ id: "C7", label: "Container 7", amounts: { weightKg: 1000, freight: 2000 } }],
+  documents: [
+    {
+      name: "PO-1",
+      info: [["Order", "PO-1"]],
+      shares: [{ source: "C7", of: "weightKg", amount: 600 }],
+      pools: [
+        { head: "freight", parts: [{ label: "Container freight", source: "C7", head: "freight" }] },
+        { head: "insurance", parts: [{ label: "Policy", amount: 30 }] },
+      ],
+      groups: [{ key: "chairs", label: "Chairs", quantity: 30, fields: { name: "Chair" }, amounts: { duty: 120, surcharge: 30, vat: 400 } }],
+      lines: [
+        { group: "chairs", quantity: 10, unitPrice: 20, fields: { sku: "CH-RED", weightKg: 200 } },
+        { group: "chairs", quantity: 20, unitPrice: 20, fields: { sku: "CH-BLU", weightKg: 400 } },
+      ],
+      checks: [{ label: "Duty and surcharge = customs entry", actual: { sum: "taxes" }, expected: 150, tolerance: 0.01 }],
+    },
+    {
+      name: "PO-2",
+      shares: [{ source: "C7", of: "weightKg", amount: 500 }],
+      pools: [{ head: "freight", parts: [{ label: "Container freight", source: "C7", head: "freight" }] }],
+      groups: [{ key: "desks", label: "Desks", amounts: { duty: 50, surcharge: 0, vat: 100 } }],
+      lines: [{ group: "desks", quantity: 5, unitPrice: 100, fields: { sku: "DK-1", weightKg: 500 } }],
+    },
+  ],
+};
+
+async function run(input: Record<string, unknown>) {
+  const dir = mkdtempSync(join(tmpdir(), "yoraito-allocate-"));
+  try {
+    const path = join(dir, "allocation.xlsx");
+    const out = await allocateCostsTool.run({ path, ...input }) as any;
+    const workbook = await openXlsxWorkbook(new Uint8Array(readFileSync(path)));
+    const formulas: string[] = [];
+    for (const sheet of workbook.sheets) for (const cell of (await workbook.readSheet(sheet)).cells) if (cell.formula) formulas.push(`${sheet.name}!${cell.reference}=${cell.formula}`);
+    return { out, formulas, sheets: workbook.sheets.map((sheet) => sheet.name) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("costing.allocate", () => {
+  test("splits a shared source by share, spreads pools and group amounts by a weight basis, sums heads, runs checks", async () => {
+    const { out, formulas, sheets } = await run(request);
+    expect(sheets).toEqual(["Checks", "PO-1", "PO-2"]);
+    const [po1, po2] = out.documents;
+    // PO-1 takes 600 of 1,000 kg: 60% of 2,000 freight = 1,200; split 200:400 kg.
+    expect(po1.shares).toEqual({ C7: 0.6 });
+    expect(po1.pools).toEqual({ freight: 1200, insurance: 30 });
+    expect(po1.lines.map((line: any) => [line.fields.sku, line.purchaseValue, line.basis, line.amounts.freight, line.amounts.insurance, line.amounts.taxes, line.totalCost, line.unitCost])).toEqual([
+      ["CH-RED", 200, 200, 400, 10, 50, 660, 66],
+      ["CH-BLU", 400, 400, 800, 20, 100, 1320, 66],
+    ]);
+    expect(po1.totals).toEqual({ quantity: 30, purchaseValue: 600, amounts: { duty: 120, surcharge: 30, taxes: 150, vat: 400, freight: 1200, insurance: 30 }, totalCost: 1980 });
+    expect(po2.totals.totalCost).toBe(500 + 1000 + 50);
+    // The container is over-allocated: 600 + 500 kg of 1,000.
+    expect(out.sources).toEqual([{ id: "C7", heads: {
+      weightKg: { total: 1000, allocatedBefore: 0, thisWorkbook: 1100, remaining: -100 },
+      freight: { total: 2000, allocatedBefore: 0, thisWorkbook: 2200, remaining: -200 },
+    } }]);
+    expect(out.checks).toEqual([{ document: "PO-1", label: "Duty and surcharge = customs entry", actual: 150, expected: 150, status: "OK" }]);
+    expect(out.issues.map((issue: any) => issue.message)).toEqual([
+      "Container 7, weightKg: 1,100.00 allocated, more than its total of 1,000.00.",
+      "Container 7, Freight: 2,200.00 allocated, more than its total of 2,000.00.",
+    ]);
+    // Live formulas: the share, the pool part, the spread by the basis column, the sum head and the Checks links.
+    expect(formulas.some((formula) => /^PO-1!E(\d+)=C\1\*D\1$/.test(formula))).toBe(true);
+    expect(formulas.some((formula) => /^PO-1!D\d+=IF\(C\d+=0,0,E\d+\/C\d+\)$/.test(formula))).toBe(true);
+    expect(formulas.filter((formula) => formula.startsWith("Checks!") && formula.includes("'PO-1'!")).length).toBeGreaterThan(0);
+  });
+
+  test("quantity basis, lines outside any group, and a missing figure to check against", async () => {
+    const { out } = await run({
+      basis: "quantity",
+      heads: [{ id: "handling", label: "Handling", from: "pool" }, { id: "duty", label: "Duty", from: "group" }],
+      documents: [{
+        name: "Shipment",
+        pools: [{ head: "handling", parts: [{ label: "Handling", amount: 90 }] }],
+        groups: [{ key: "g", amounts: { duty: 10 } }],
+        lines: [{ group: "g", quantity: 1 }, { quantity: 2 }, { group: "nope", quantity: 6 }],
+        checks: [{ label: "Handling invoice", expected: 90 }],
+      }],
+    });
+    const lines = out.documents[0].lines;
+    expect(lines.map((line: any) => [line.amounts.handling, line.amounts.duty])).toEqual([[10, 10], [20, 0], [60, 0]]);
+    expect(out.checks[0].status).toBe("MISSING");
+    expect(out.issues.map((issue: any) => issue.message)).toEqual(["A line points at group nope, which is not in the document; it carries no group amounts."]);
+  });
+
+  test("refuses requests that cannot be allocated as written", async () => {
+    await expect(run({ ...request, heads: [...request.heads, { id: "duty", label: "x", from: "group" }] })).rejects.toThrow("Head duty is listed twice.");
+    await expect(run({ ...request, heads: [{ id: "vat", label: "VAT", from: "group", inLines: false }] })).rejects.toThrow(/cannot be costed/);
+    await expect(run({ ...request, heads: [{ id: "t", label: "T", from: "sum", of: ["missing"] }] })).rejects.toThrow(/unknown head missing/);
+    await expect(run({ ...request, documents: [{ ...request.documents[1]!, pools: [{ head: "duty", parts: [] }] }] })).rejects.toThrow(/not a pool head/);
+  });
+});

@@ -18,6 +18,7 @@ const OPERATIONS = `Available operations:
 - document.layout {path, pages?} -> words with x positions per line (to write a layout spec)
 - document.read_layout {path, spec} -> {data, warnings}: a fixed-layout PDF form read by a layout spec (data, not code)
 - document.bill_of_entry {path} -> {billOfEntry: {beNo, beDate, beType, warehouse, invoices, items:[{invoiceSerial, itemSerial, assessableValue, bcd, igst, healthCess, totalDuty}], totals}, warnings} (Indian customs ICEGATE PDF)
+- costing.allocate {path, basis?: "value"|"quantity"|{field}, heads:[{id, label, from:"group"|"pool"|"sum", of?, costed?, inLines?}], sources?:[{id, label, amounts, allocatedBefore?}], documents:[{name, shares?:[{source, of, amount}], pools?:[{head, parts:[{label, amount} or {label, source, head}]}], groups?:[{key, quantity?, amounts}], lines:[{group?, quantity, unitPrice?, fields?}], checks?}]} -> per-line costs, formula workbook, checks, issues (any cost allocation; rules are data)
 - costing.ex_bond_register {path, title?, inBonds:[{beNo, assessableValue, cha, freight, misc, allocatedBefore?}], exBonds:[{billOfEntryPath or billOfEntry, chaFee, dutyInvoiceAmount?, lines:[{itemCode or invoiceSerial+itemSerial, invoiceNo?, batch, quantity, unitPrice?, po?}]}]} -> landed cost per batch, .xlsx with formulas and a Checks sheet, issues
 - data.inspect {snapshotId} -> manifest
 - data.contract {snapshotId, table, columns:[{name,type?}], allowExtraColumns?} -> schema gate

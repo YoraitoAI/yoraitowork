@@ -51,6 +51,23 @@ async function run(input: Record<string, unknown>) {
   }
 }
 
+type Cells = Map<string, { formula?: string; rawValue?: string; displayedValue?: string }>;
+/** The row whose first cells read `labels` (column A, then B ...). */
+function rowOf(cells: Cells, sheet: string, ...labels: string[]): number {
+  for (let row = 1; row < 500; row += 1) {
+    if (labels.every((label, index) => cells.get(`${sheet}!${String.fromCharCode(65 + index)}${row}`)?.displayedValue === label)) return row;
+  }
+  throw new Error(`No row ${labels.join(" / ")} on ${sheet}`);
+}
+/** The column letter of a header on `row` (A to Z). */
+function columnOf(cells: Cells, sheet: string, row: number, label: string): string {
+  for (let index = 0; index < 26; index += 1) {
+    const letter = String.fromCharCode(65 + index);
+    if (cells.get(`${sheet}!${letter}${row}`)?.displayedValue === label) return letter;
+  }
+  throw new Error(`No column ${label} on ${sheet} row ${row}`);
+}
+
 describe("costing.ex_bond_register", () => {
   test("shares in-bond costs by assessable value, spreads them over batches by purchase cost, and takes duty per item from the bill", async () => {
     const { out, cells, sheetNames } = await run({
@@ -91,18 +108,24 @@ describe("costing.ex_bond_register", () => {
       remaining: { assessableValue: 60000, cha: 1200, freight: 3000, misc: 600 },
     }]);
 
-    // The sheet is live formulas with the numbers cached.
-    expect(cells.get("7000001!E14")).toMatchObject({ formula: "IF(C14=0,0,F14/C14)", rawValue: "0.1" });
-    expect(cells.get("7000001!F15")).toMatchObject({ formula: "C15*$E$14" });
-    const line = 27; // first batch row of sheet A: items 22..22, total 23, title 25, head 26
-    expect(cells.get(`7000001!L${line}`)).toMatchObject({ formula: `J${line}*K${line}`, rawValue: "3800" });
-    expect(cells.get(`7000001!M${line}`)?.formula).toBe(`IF($L$22=0,0,$G$22*L${line}/$L$22)`);
-    expect(cells.get(`7000001!R${line}`)?.formula).toBe(`IF($L$29=0,0,($F$15+$F$16)*L${line}/$L$29)`);
-    expect(cells.get(`7000001!U${line}`)).toMatchObject({ formula: `L${line}+Q${line}+R${line}+S${line}+T${line}`, rawValue: "6120" });
-    expect(cells.get("7000001!F22")?.formula).toBe("SUMIFS($J$27:$J$28,$A$27:$A$28,A22,$B$27:$B$28,B22)");
-    expect(cells.get("Checks!E5")).toMatchObject({ formula: "'7000001'!$Q$29", rawValue: "1250" });
-    expect(cells.get("Checks!F5")).toMatchObject({ formula: "IF(ABS(E5-D5)<=1,\"OK\",\"CHECK\")", rawValue: "OK" });
-    expect(cells.get("Checks!H5")?.rawValue).toBe("OK");
+    // The sheet is live formulas with the numbers cached; cells are found by their labels.
+    const share = rowOf(cells, "7000001", "Share of In-bond 6000001 (assessableValue)");
+    expect(cells.get(`7000001!D${share}`)).toMatchObject({ formula: `IF(C${share}=0,0,E${share}/C${share})`, rawValue: "0.1" });
+    const broker = rowOf(cells, "7000001", "Broker (in-bond)");
+    expect(cells.get(`7000001!D${broker}`)?.formula).toBe(`$D$${share}`);
+    expect(cells.get(`7000001!E${broker}`)).toMatchObject({ formula: `C${broker}*D${broker}`, rawValue: "200" });
+    const head = rowOf(cells, "7000001", "Lines") + 1;
+    const col = (label: string) => columnOf(cells, "7000001", head, label);
+    const line = head + 1;
+    expect(cells.get(`7000001!${col("Purchase value")}${line}`)).toMatchObject({ formula: `${col("Quantity")}${line}*${col("Unit price")}${line}`, rawValue: "3800" });
+    expect(cells.get(`7000001!${col("Customs duty")}${line}`)).toMatchObject({ formula: `${col("BCD")}${line}+${col("Health cess")}${line}+${col("SWS")}${line}`, rawValue: "500" });
+    expect(cells.get(`7000001!${col("Broker")}${line}`)?.formula).toMatch(/^IF\(\$[A-Z]+\$\d+=0,0,\$E\$\d+\*[A-Z]+\d+\/\$[A-Z]+\$\d+\)$/);
+    expect(cells.get(`7000001!${col("Total cost")}${line}`)?.rawValue).toBe("6120");
+    const dutyCheck = rowOf(cells, "Checks", "7000001", "Customs duty costed = BCD + health cess + SWS on the bill");
+    expect(cells.get(`Checks!C${dutyCheck}`)?.formula).toMatch(/^'7000001'!\$[A-Z]+\$\d+$/);
+    expect(cells.get(`Checks!C${dutyCheck}`)?.rawValue).toBe("1250");
+    expect(cells.get(`Checks!E${dutyCheck}`)).toMatchObject({ formula: `IF(ABS(C${dutyCheck}-D${dutyCheck})<=1,"OK","CHECK")`, rawValue: "OK" });
+    expect(cells.get(`Checks!E${rowOf(cells, "Checks", "7000001", "Broker duty invoice = the bill's total duty")}`)?.rawValue).toBe("OK");
   });
 
   test("reports every gap instead of guessing", async () => {
@@ -121,18 +144,18 @@ describe("costing.ex_bond_register", () => {
     const messages = out.issues.map((issue: any) => `${issue.exBond ?? issue.inBond}: ${issue.message}`);
     expect(messages).toEqual([
       "7000001: No ex-bond broker fee was given; the broker's ex-bond invoice may be missing.",
-      `7000001: The broker's duty invoice (1.00) does not match the bill's total duty (${A.summary.totalDuty!.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}).`,
       "7000001: Batch B9: no item on the bill starts with SYN-999; it carries no assessable value or duty.",
-      "7000001: Invoice 1 item 3: the batches add up to 40, the bill to 100.",
       "7000002: In-bond 6000999 is not in the in-bond cost table, so no in-bond costs were allocated.",
       "7000002: No broker duty invoice amount was given to check against the bill's total duty.",
       "7000002: Batch B3: item SYN-200 is on 2 invoices of the bill; give invoiceNo or the serial numbers. It carries no assessable value or duty.",
       "7000002: Batch B3 has no unit price and the bill gives none.",
-      "7000002: Invoice 1 item 4 on the bill has no batch lines; its duty is not costed.",
-      "7000002: Invoice 2 item 1 on the bill has no batch lines; its duty is not costed.",
-      "7000002: Duty costed on the batches (0.00) differs from BCD + health cess + SWS on the bill (3,750.00).",
-      "6000001: Assessable value: 1,05,000.00 allocated, more than the in-bond's 1,00,000.00.",
-      "6000001: Broker (in-bond): 2,150.00 allocated, more than the in-bond's 2,000.00.",
+      "7000001: Invoice 1 item 3: the lines add up to 40, the document to 100.",
+      "7000002: Invoice 1 item 4 has no lines; its amounts are not allocated.",
+      "7000002: Invoice 2 item 1 has no lines; its amounts are not allocated.",
+      `7000001: Broker duty invoice = the bill's total duty: 1.00 against ${A.summary.totalDuty!.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`,
+      "7000002: Customs duty costed = BCD + health cess + SWS on the bill: 0.00 against 3,750.00.",
+      "6000001: In-bond 6000001, Assessable value: 1,05,000.00 allocated, more than its total of 1,00,000.00.",
+      "6000001: In-bond 6000001, Broker: 2,150.00 allocated, more than its total of 2,000.00.",
     ]);
     // A batch that matches nothing still carries its share of the ex-bond's freight and charges.
     expect(out.exBonds[0].lines[1]).toMatchObject({ batch: "B9", assessableValue: 0, duty: 0 });
