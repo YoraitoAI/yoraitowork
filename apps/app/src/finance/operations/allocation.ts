@@ -1,0 +1,487 @@
+import { z } from "zod";
+
+import { writeXlsxWorkbook, type XlsxCellInput } from "@openwork/workbook";
+import { defineFinanceTool, type FinanceTool } from "../tools/registry";
+
+/**
+ * Cost allocation as data. A request names the cost heads, the shared sources documents draw on, each document's
+ * lines, the per-group amounts and pooled costs to spread over them, the basis to spread by and the checks to run.
+ * The operation knows nothing about any industry or country: an import landed-cost register, a freight
+ * re-charge or an overhead spread are different requests to the same code.
+ *
+ * - **Lines** carry a quantity, an optional unit price (purchase value = quantity × unit price) and any display fields.
+ * - **Group heads** (for example duty per item on a customs entry) are spread over the lines of their group.
+ * - **Pool heads** (for example freight for a whole shipment) are spread over all the lines of the document. A pool is
+ *   the sum of its parts: fixed amounts, or a share of a **source** (a cost several documents draw on, such as the
+ *   charges of a bonded-warehouse entry). A document's share of a source is `amount ÷ source total` of one source head.
+ * - **Sum heads** add other heads (customs duty = BCD + cess). A head is "costed" when it goes into the total cost.
+ * - The basis is the purchase value, the quantity, or any numeric line field (weight, volume).
+ *
+ * The workbook has one sheet per document in live formulas (every formula carries its computed value) and a Checks
+ * sheet: the request's checks, each source's total, what earlier periods and this workbook took, and what remains.
+ */
+
+const value = z.union([z.string(), z.number(), z.null()]);
+const headSchema = z.object({
+  id: z.string().min(1).regex(/^[A-Za-z][A-Za-z0-9_]*$/),
+  label: z.string().min(1),
+  from: z.enum(["group", "pool", "sum"]),
+  /** For a sum head: the heads it adds. */
+  of: z.array(z.string()).optional(),
+  /** Part of the total cost (default true). A head that is only shown, or only summed, is not costed. */
+  costed: z.boolean().optional(),
+  /** Shown on the line table (default true). A head shown only per group (IGST, say) sets false; it cannot be costed. */
+  inLines: z.boolean().optional(),
+});
+const columnSchema = z.object({ field: z.string().min(1), label: z.string().min(1) });
+const partSchema = z.union([
+  z.object({ label: z.string().min(1), amount: z.number() }),
+  z.object({ label: z.string().min(1), source: z.string().min(1), head: z.string().min(1) }),
+]);
+const checkSchema = z.object({
+  label: z.string().min(1),
+  /** A number, or the document's total of a head. Missing means the figure to check against was not supplied. */
+  actual: z.union([z.number(), z.object({ sum: z.string().min(1) })]).optional(),
+  expected: z.number().optional(),
+  tolerance: z.number().nonnegative().optional(),
+});
+const documentSchema = z.object({
+  name: z.string().min(1),
+  title: z.string().optional(),
+  /** Free rows shown above the allocation (document numbers and dates). */
+  info: z.array(z.array(value)).optional(),
+  shares: z.array(z.object({ source: z.string().min(1), of: z.string().min(1), amount: z.number().nonnegative() })).optional(),
+  pools: z.array(z.object({ head: z.string().min(1), parts: z.array(partSchema) })).optional(),
+  groups: z.array(z.object({
+    key: z.string().min(1),
+    label: z.string().optional(),
+    /** The quantity the lines of this group should add up to. */
+    quantity: z.number().optional(),
+    fields: z.record(z.string(), value).optional(),
+    amounts: z.record(z.string(), z.number()),
+  })).optional(),
+  lines: z.array(z.object({
+    group: z.string().optional(),
+    quantity: z.number(),
+    unitPrice: z.number().optional(),
+    fields: z.record(z.string(), value).optional(),
+  })).min(1),
+  checks: z.array(checkSchema).optional(),
+});
+
+export const allocationRequestSchema = z.object({
+  path: z.string().min(1).regex(/\.xlsx$/i, "The allocation is written as an .xlsx file."),
+  title: z.string().optional(),
+  basis: z.union([z.literal("value"), z.literal("quantity"), z.object({ field: z.string().min(1) })]).optional(),
+  heads: z.array(headSchema).min(1),
+  columns: z.object({ line: z.array(columnSchema).optional(), group: z.array(columnSchema).optional() }).optional(),
+  sources: z.array(z.object({
+    id: z.string().min(1),
+    label: z.string().min(1),
+    amounts: z.record(z.string(), z.number()),
+    allocatedBefore: z.record(z.string(), z.number()).optional(),
+  })).optional(),
+  documents: z.array(documentSchema).min(1),
+});
+export type AllocationRequest = z.infer<typeof allocationRequestSchema>;
+type Doc = z.infer<typeof documentSchema>;
+type Head = z.infer<typeof headSchema>;
+type Issue = { document?: string; source?: string; message: string };
+
+const numberMap = z.record(z.string(), z.number());
+export const allocationResultSchema = z.object({
+  path: z.string(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  bytes: z.number().int().nonnegative(),
+  sheets: z.array(z.object({ name: z.string(), rows: z.number().int().nonnegative(), columns: z.number().int().nonnegative() })),
+  documents: z.array(z.object({
+    name: z.string(),
+    shares: z.record(z.string(), z.number()),
+    pools: numberMap,
+    lines: z.array(z.object({
+      group: z.string().optional(),
+      fields: z.record(z.string(), value),
+      quantity: z.number(),
+      purchaseValue: z.number(),
+      basis: z.number(),
+      amounts: numberMap,
+      totalCost: z.number(),
+      unitCost: z.number(),
+    })),
+    totals: z.object({ quantity: z.number(), purchaseValue: z.number(), amounts: numberMap, totalCost: z.number() }),
+  })),
+  sources: z.array(z.object({
+    id: z.string(),
+    heads: z.record(z.string(), z.object({ total: z.number(), allocatedBefore: z.number(), thisWorkbook: z.number(), remaining: z.number() })),
+  })),
+  checks: z.array(z.object({ document: z.string(), label: z.string(), actual: z.number().optional(), expected: z.number().optional(), status: z.enum(["OK", "CHECK", "MISSING"]) })),
+  issues: z.array(z.object({ document: z.string().optional(), source: z.string().optional(), message: z.string() })),
+});
+export type AllocationResult = z.infer<typeof allocationResultSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+
+const f = (formula: string, cached: number | string | boolean): XlsxCellInput => ({ formula, value: cached });
+const sheetRef = (name: string) => `'${name.replace(/'/g, "''")}'`;
+const money = (amount: number) => Math.round(amount * 100) / 100;
+const fmt = (amount: number) => money(amount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const letters = (index: number): string => { let s = ""; let n = index + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+
+type Built = {
+  sheet: { name: string; header: false; rows: XlsxCellInput[][] };
+  result: AllocationResult["documents"][number];
+  /** Cells the Checks sheet points at: per source and head, the cells this document takes from it. */
+  sourceCells: Array<{ source: string; head: string; cell: string; amount: number }>;
+  headTotalCell: Map<string, { cell: string; amount: number }>;
+};
+
+function validate(request: AllocationRequest): void {
+  const ids = new Set<string>();
+  for (const head of request.heads) {
+    if (ids.has(head.id)) throw new Error(`Head ${head.id} is listed twice.`);
+    ids.add(head.id);
+    if (head.from === "sum" && !(head.of ?? []).length) throw new Error(`Sum head ${head.id} needs "of".`);
+    if (head.inLines === false && head.costed !== false) throw new Error(`Head ${head.id} is not shown on the lines, so it cannot be costed; set costed: false.`);
+  }
+  for (const head of request.heads) for (const part of head.of ?? []) if (!ids.has(part)) throw new Error(`Sum head ${head.id} adds unknown head ${part}.`);
+  const sources = new Set<string>();
+  for (const source of request.sources ?? []) {
+    if (sources.has(source.id)) throw new Error(`Source ${source.id} is listed twice.`);
+    sources.add(source.id);
+  }
+  const names = new Set<string>();
+  for (const doc of request.documents) {
+    if (names.has(doc.name.toLowerCase())) throw new Error(`Document ${doc.name} is listed twice.`);
+    names.add(doc.name.toLowerCase());
+    for (const pool of doc.pools ?? []) {
+      const head = request.heads.find((candidate) => candidate.id === pool.head);
+      if (!head || head.from !== "pool") throw new Error(`Document ${doc.name}: pool ${pool.head} is not a pool head.`);
+    }
+    for (const group of doc.groups ?? []) for (const key of Object.keys(group.amounts)) {
+      const head = request.heads.find((candidate) => candidate.id === key);
+      if (!head || head.from !== "group") throw new Error(`Document ${doc.name}: group ${group.key} has an amount for ${key}, which is not a group head.`);
+    }
+  }
+}
+
+function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): Built {
+  const issue = (message: string) => issues.push({ document: doc.name, message });
+  const heads = request.heads;
+  const lineHeads = heads.filter((head) => head.inLines !== false);
+  const groupHeads = heads.filter((head) => head.from === "group");
+  const basisKind = request.basis ?? "value";
+  const lineColumns = request.columns?.line ?? [];
+  const groupColumns = request.columns?.group ?? [];
+  const sources = new Map((request.sources ?? []).map((source) => [source.id, source]));
+
+  // Numbers first; every formula below carries one of these as its cached value.
+  const groups = doc.groups ?? [];
+  const groupByKey = new Map(groups.map((group) => [group.key, group]));
+  const lines = doc.lines.map((line) => {
+    const group = line.group === undefined ? undefined : groupByKey.get(line.group);
+    if (line.group !== undefined && !group) issue(`A line points at group ${line.group}, which is not in the document; it carries no group amounts.`);
+    const purchase = line.quantity * (line.unitPrice ?? 0);
+    let basis = purchase;
+    if (basisKind === "quantity") basis = line.quantity;
+    else if (typeof basisKind === "object") {
+      const field = line.fields?.[basisKind.field];
+      basis = typeof field === "number" ? field : 0;
+      if (typeof field !== "number") issue(`A line has no number in ${basisKind.field}, the basis; it takes no share of any cost.`);
+    }
+    return { line, group, purchase, basis };
+  });
+  for (const group of groups) {
+    const mine = lines.filter((row) => row.group === group);
+    const quantity = mine.reduce((sum, row) => sum + row.line.quantity, 0);
+    const label = group.label ?? `Group ${group.key}`;
+    if (!mine.length) issue(`${label} has no lines; its amounts are not allocated.`);
+    else if (group.quantity !== undefined && Math.abs(quantity - group.quantity) > 1e-9) issue(`${label}: the lines add up to ${quantity}, the document to ${group.quantity}.`);
+  }
+  const groupBasis = new Map(groups.map((group) => [group, lines.filter((row) => row.group === group).reduce((sum, row) => sum + row.basis, 0)]));
+  const totalBasis = lines.reduce((sum, row) => sum + row.basis, 0);
+
+  const shares = new Map<string, number>();
+  for (const share of doc.shares ?? []) {
+    const source = sources.get(share.source);
+    const total = source?.amounts[share.of];
+    if (!source) issue(`Source ${share.source} is not in the request, so nothing is taken from it.`);
+    else if (!total) issue(`${source.label} has no ${share.of} to share by.`);
+    shares.set(share.source, source && total ? share.amount / total : 0);
+  }
+  const pools = new Map<string, Array<{ label: string; amount: number; source?: string; head?: string }>>();
+  for (const pool of doc.pools ?? []) {
+    pools.set(pool.head, pool.parts.map((part) => {
+      if ("amount" in part) return { label: part.label, amount: part.amount };
+      const source = sources.get(part.source);
+      if (!source) issue(`${part.label}: source ${part.source} is not in the request.`);
+      else if (!doc.shares?.some((share) => share.source === part.source)) issue(`${part.label}: the document has no share of ${source.label}.`);
+      return { label: part.label, amount: (source?.amounts[part.head] ?? 0) * (shares.get(part.source) ?? 0), source: part.source, head: part.head };
+    }));
+  }
+  const poolTotal = (head: string) => (pools.get(head) ?? []).reduce((sum, part) => sum + part.amount, 0);
+  const lineAmount = (row: (typeof lines)[number], head: Head): number => {
+    if (head.from === "group") {
+      const base = row.group ? groupBasis.get(row.group)! : 0;
+      return row.group && base > 0 ? (row.group.amounts[head.id] ?? 0) * row.basis / base : 0;
+    }
+    if (head.from === "pool") return totalBasis > 0 ? poolTotal(head.id) * row.basis / totalBasis : 0;
+    return (head.of ?? []).reduce((sum, id) => sum + lineAmount(row, heads.find((candidate) => candidate.id === id)!), 0);
+  };
+  const computed = lines.map((row) => {
+    const amounts = Object.fromEntries(heads.map((head) => [head.id, lineAmount(row, head)]));
+    const total = row.purchase + heads.filter((head) => head.costed !== false).reduce((sum, head) => sum + amounts[head.id]!, 0);
+    return { ...row, amounts, total };
+  });
+
+  // Layout.
+  const rows: XlsxCellInput[][] = [];
+  const set = (row: number, cells: XlsxCellInput[]) => { while (rows.length < row) rows.push([]); rows[row - 1] = cells; };
+  let row = 1;
+  set(row++, [request.title ?? "Cost allocation"]);
+  set(row++, [doc.title ?? doc.name]);
+  row += 1;
+  for (const info of doc.info ?? []) set(row++, info);
+  if (doc.info?.length) row += 1;
+
+  const shareCell = new Map<string, string>();
+  const sourceCells: Built["sourceCells"] = [];
+  const poolCell = new Map<string, string>();
+  if ((doc.shares ?? []).length || (doc.pools ?? []).length) {
+    set(row++, ["Shared costs", null, "Source total", "Share", "This document"]);
+    for (const share of doc.shares ?? []) {
+      const source = sources.get(share.source);
+      const r = row++;
+      set(r, [`Share of ${source?.label ?? share.source} (${share.of})`, null, source?.amounts[share.of] ?? null, f(`IF(C${r}=0,0,E${r}/C${r})`, shares.get(share.source) ?? 0), share.amount]);
+      shareCell.set(share.source, `$D$${r}`);
+      sourceCells.push({ source: share.source, head: share.of, cell: `$E$${r}`, amount: share.amount });
+    }
+    for (const pool of doc.pools ?? []) {
+      const head = heads.find((candidate) => candidate.id === pool.head)!;
+      const first = row;
+      for (const part of pools.get(pool.head)!) {
+        const r = row++;
+        if (part.source) {
+          const source = sources.get(part.source);
+          const share = shareCell.get(part.source);
+          set(r, [part.label, null, source?.amounts[part.head!] ?? null, share ? f(share, shares.get(part.source) ?? 0) : 0, f(`C${r}*D${r}`, part.amount)]);
+          sourceCells.push({ source: part.source, head: part.head!, cell: `$E$${r}`, amount: part.amount });
+        } else set(r, [part.label, null, null, null, part.amount]);
+      }
+      const r = row++;
+      set(r, [`${head.label} total`, null, null, null, first < r ? f(`SUM(E${first}:E${r - 1})`, poolTotal(pool.head)) : 0]);
+      poolCell.set(pool.head, `$E$${r}`);
+    }
+    row += 1;
+  }
+
+  // Group table.
+  const groupFirst = row + 2;
+  const groupLast = groupFirst + groups.length - 1;
+  const groupTotal = groupLast + 1;
+  const lineTitle = groups.length ? groupTotal + 2 : row;
+  const lineHead = lineTitle + 1;
+  const lineFirst = lineHead + 1;
+  const lineLast = lineFirst + lines.length - 1;
+  const lineTotal = lineLast + 1;
+
+  // Line table columns: group key, display fields, quantity, unit price, purchase value, basis (if not value), heads, total, per unit.
+  const lc = new Map<string, string>();
+  let column = 0;
+  const take = (key: string) => { lc.set(key, letters(column)); column += 1; };
+  take("group");
+  for (const col of lineColumns) take(`field:${col.field}`);
+  take("quantity"); take("unitPrice"); take("purchase");
+  if (basisKind !== "value") take("basis");
+  for (const head of lineHeads) take(`head:${head.id}`);
+  take("total"); take("unit");
+  const L = (key: string) => `$${lc.get(key)}$${lineFirst}:$${lc.get(key)}$${lineLast}`;
+  const basisCol = basisKind === "value" ? lc.get("purchase")! : lc.get("basis")!;
+
+  // Group table columns: key, label, display fields, expected quantity, line quantity, group heads, line basis.
+  const gc = new Map<string, string>();
+  column = 0;
+  const gtake = (key: string) => { gc.set(key, letters(column)); column += 1; };
+  gtake("key"); gtake("label");
+  for (const col of groupColumns) gtake(`field:${col.field}`);
+  gtake("expected"); gtake("lines");
+  for (const head of groupHeads) gtake(`head:${head.id}`);
+  gtake("basis");
+  const groupRow = new Map(groups.map((group, index) => [group, groupFirst + index]));
+  if (groups.length) {
+    set(groupFirst - 2, ["Groups"]);
+    set(groupFirst - 1, ["Group", "Label", ...groupColumns.map((col) => col.label), "Quantity (expected)", "Quantity (lines)", ...groupHeads.map((head) => head.label), "Basis (lines)"]);
+    groups.forEach((group, index) => {
+      const r = groupFirst + index;
+      const mine = lines.filter((line) => line.group === group);
+      set(r, [
+        group.key, group.label ?? null, ...groupColumns.map((col) => group.fields?.[col.field] ?? null), group.quantity ?? null,
+        f(`SUMIFS(${L("quantity")},${L("group")},${gc.get("key")}${r})`, mine.reduce((sum, line) => sum + line.line.quantity, 0)),
+        ...groupHeads.map((head) => group.amounts[head.id] ?? null),
+        f(`SUMIFS($${basisCol}$${lineFirst}:$${basisCol}$${lineLast},${L("group")},${gc.get("key")}${r})`, groupBasis.get(group)!),
+      ]);
+    });
+    const sumG = (key: string, total: number) => f(`SUM(${gc.get(key)}${groupFirst}:${gc.get(key)}${groupLast})`, total);
+    set(groupTotal, [
+      "Total", null, ...groupColumns.map(() => null), null,
+      sumG("lines", lines.filter((line) => line.group).reduce((sum, line) => sum + line.line.quantity, 0)),
+      ...groupHeads.map((head) => sumG(`head:${head.id}`, groups.reduce((sum, group) => sum + (group.amounts[head.id] ?? 0), 0))),
+      sumG("basis", [...groupBasis.values()].reduce((sum, basis) => sum + basis, 0)),
+    ]);
+  }
+
+  set(lineTitle, ["Lines"]);
+  set(lineHead, ["Group", ...lineColumns.map((col) => col.label), "Quantity", "Unit price", "Purchase value",
+    ...(basisKind === "value" ? [] : [typeof basisKind === "object" ? `Basis (${basisKind.field})` : "Basis (quantity)"]),
+    ...lineHeads.map((head) => head.label), "Total cost", "Cost per unit"]);
+  computed.forEach((entry, index) => {
+    const r = lineFirst + index;
+    const c = (key: string) => `${lc.get(key)}${r}`;
+    const gr = entry.group ? groupRow.get(entry.group) : undefined;
+    const headCell = (head: Head): XlsxCellInput => {
+      const amount = entry.amounts[head.id]!;
+      if (head.from === "group") return gr ? f(`IF($${gc.get("basis")}$${gr}=0,0,$${gc.get(`head:${head.id}`)}$${gr}*${basisCol}${r}/$${gc.get("basis")}$${gr})`, amount) : 0;
+      if (head.from === "pool") {
+        const pool = poolCell.get(head.id);
+        return pool ? f(`IF($${basisCol}$${lineTotal}=0,0,${pool}*${basisCol}${r}/$${basisCol}$${lineTotal})`, amount) : 0;
+      }
+      const parts = (head.of ?? []).filter((id) => lc.has(`head:${id}`)).map((id) => c(`head:${id}`));
+      return parts.length ? f(parts.join("+"), amount) : 0;
+    };
+    const costed = lineHeads.filter((head) => head.costed !== false).map((head) => c(`head:${head.id}`));
+    set(r, [
+      entry.line.group ?? null, ...lineColumns.map((col) => entry.line.fields?.[col.field] ?? null),
+      entry.line.quantity, entry.line.unitPrice ?? null, f(`${c("quantity")}*${c("unitPrice")}`, entry.purchase),
+      ...(basisKind === "value" ? [] : [basisKind === "quantity" ? f(c("quantity"), entry.basis) : entry.basis]),
+      ...lineHeads.map(headCell),
+      f([c("purchase"), ...costed].join("+"), entry.total),
+      f(`IF(${c("quantity")}=0,0,${c("total")}/${c("quantity")})`, entry.line.quantity ? entry.total / entry.line.quantity : 0),
+    ]);
+  });
+  const sumL = (key: string, total: number) => f(`SUM(${lc.get(key)}${lineFirst}:${lc.get(key)}${lineLast})`, total);
+  const totals = {
+    quantity: lines.reduce((sum, line) => sum + line.line.quantity, 0),
+    purchaseValue: lines.reduce((sum, line) => sum + line.purchase, 0),
+    amounts: Object.fromEntries(heads.map((head) => [head.id, computed.reduce((sum, entry) => sum + entry.amounts[head.id]!, 0)])),
+    totalCost: computed.reduce((sum, entry) => sum + entry.total, 0),
+  };
+  set(lineTotal, [
+    "Total", ...lineColumns.map(() => null), sumL("quantity", totals.quantity), null, sumL("purchase", totals.purchaseValue),
+    ...(basisKind === "value" ? [] : [sumL("basis", totalBasis)]),
+    ...lineHeads.map((head) => sumL(`head:${head.id}`, totals.amounts[head.id]!)),
+    sumL("total", totals.totalCost), null,
+  ]);
+  const headTotalCell = new Map(lineHeads.map((head) => [head.id, { cell: `${sheetRef(doc.name)}!$${lc.get(`head:${head.id}`)}$${lineTotal}`, amount: totals.amounts[head.id]! }]));
+
+  return {
+    sheet: { name: doc.name, header: false, rows },
+    sourceCells: sourceCells.map((entry) => ({ ...entry, cell: `${sheetRef(doc.name)}!${entry.cell}` })),
+    headTotalCell,
+    result: {
+      name: doc.name,
+      shares: Object.fromEntries(shares),
+      pools: Object.fromEntries([...pools.keys()].map((head) => [head, money(poolTotal(head))])),
+      lines: computed.map((entry) => ({
+        ...(entry.line.group !== undefined ? { group: entry.line.group } : {}),
+        fields: entry.line.fields ?? {},
+        quantity: entry.line.quantity,
+        purchaseValue: money(entry.purchase),
+        basis: entry.basis,
+        amounts: Object.fromEntries(Object.entries(entry.amounts).map(([id, amount]) => [id, money(amount)])),
+        totalCost: money(entry.total),
+        unitCost: entry.line.quantity ? money(entry.total / entry.line.quantity) : 0,
+      })),
+      totals: {
+        quantity: totals.quantity,
+        purchaseValue: money(totals.purchaseValue),
+        amounts: Object.fromEntries(Object.entries(totals.amounts).map(([id, amount]) => [id, money(amount)])),
+        totalCost: money(totals.totalCost),
+      },
+    },
+  };
+}
+
+/** Allocate and write the workbook. Exported for operations that build a request from their own inputs. */
+export async function allocateCosts(request: AllocationRequest, extraIssues: Issue[] = []): Promise<AllocationResult> {
+  validate(request);
+  const issues: Issue[] = [...extraIssues];
+  const built = request.documents.map((doc) => ({ doc, built: buildDocument(request, doc, issues) }));
+
+  // Checks sheet: the request's checks, then each source's balance.
+  const rows: XlsxCellInput[][] = [[request.title ?? "Cost allocation"], ["Checks"], []];
+  const checks: AllocationResult["checks"] = [];
+  rows.push(["Document", "Check", "Actual", "Expected", "Status"]);
+  for (const { doc, built: sheet } of built) {
+    for (const check of doc.checks ?? []) {
+      const r = rows.length + 1;
+      let actual: number | undefined;
+      let actualCell: XlsxCellInput = null;
+      if (typeof check.actual === "number") { actual = check.actual; actualCell = actual; }
+      else if (check.actual) {
+        const total = sheet.headTotalCell.get(check.actual.sum);
+        if (!total) throw new Error(`Document ${doc.name}: check "${check.label}" sums ${check.actual.sum}, which is not a head on the lines.`);
+        actual = total.amount;
+        actualCell = f(total.cell, total.amount);
+      }
+      const tolerance = check.tolerance ?? 0;
+      const status = actual === undefined || check.expected === undefined ? "MISSING" : Math.abs(actual - check.expected) <= tolerance ? "OK" : "CHECK";
+      if (status === "CHECK") issues.push({ document: doc.name, message: `${check.label}: ${fmt(actual!)} against ${fmt(check.expected!)}.` });
+      rows.push([doc.name, check.label, actualCell, check.expected ?? null,
+        status === "MISSING" ? "MISSING" : f(`IF(ABS(C${r}-D${r})<=${tolerance},"OK","CHECK")`, status)]);
+      checks.push({ document: doc.name, label: check.label, ...(actual !== undefined ? { actual } : {}), ...(check.expected !== undefined ? { expected: check.expected } : {}), status });
+    }
+  }
+  const sourceResults: AllocationResult["sources"] = [];
+  if (request.sources?.length) {
+    rows.push([], ["Source", "Head", "Total", "Allocated before", "This workbook", "Remaining", "Status"]);
+    for (const source of request.sources) {
+      const headsOut: AllocationResult["sources"][number]["heads"] = {};
+      for (const [head, total] of Object.entries(source.amounts)) {
+        const r = rows.length + 1;
+        const before = source.allocatedBefore?.[head] ?? 0;
+        const cells = built.flatMap((entry) => entry.built.sourceCells.filter((cell) => cell.source === source.id && cell.head === head));
+        const used = cells.reduce((sum, cell) => sum + cell.amount, 0);
+        const remaining = total - before - used;
+        const label = request.heads.find((candidate) => candidate.id === head)?.label ?? head;
+        if (remaining < -1) issues.push({ source: source.id, message: `${source.label}, ${label}: ${fmt(before + used)} allocated, more than its total of ${fmt(total)}.` });
+        rows.push([source.label, label, total, before, cells.length ? f(cells.map((cell) => cell.cell).join("+"), used) : 0,
+          f(`C${r}-D${r}-E${r}`, remaining), f(`IF(F${r}<-1,"OVER-ALLOCATED","OK")`, remaining < -1 ? "OVER-ALLOCATED" : "OK")]);
+        headsOut[head] = { total: money(total), allocatedBefore: money(before), thisWorkbook: money(used), remaining: money(remaining) };
+      }
+      sourceResults.push({ id: source.id, heads: headsOut });
+    }
+  }
+  rows.push([], ["Issues"], ["Document", "Source", "Issue"], ...issues.map((issue) => [issue.document ?? null, issue.source ?? null, issue.message]));
+  if (!issues.length) rows.push([null, null, "None"]);
+
+  const workbook = await writeXlsxWorkbook([{ name: "Checks", header: false, rows }, ...built.map((entry) => entry.built.sheet)]);
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { dirname } = await import("node:path");
+  const { createHash } = await import("node:crypto");
+  await mkdir(dirname(request.path), { recursive: true });
+  await writeFile(request.path, workbook.bytes);
+  return {
+    path: request.path,
+    sha256: createHash("sha256").update(workbook.bytes).digest("hex"),
+    bytes: workbook.bytes.byteLength,
+    sheets: workbook.sheets,
+    documents: built.map((entry) => entry.built.result),
+    sources: sourceResults,
+    checks,
+    issues,
+  };
+}
+
+export const allocateCostsTool = defineFinanceTool({
+  name: "costing.allocate",
+  title: "Allocate costs to lines (rules as data)",
+  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks. Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, check results and issues.",
+  category: "calculation",
+  sideEffect: "artifact",
+  inputSchema: allocationRequestSchema,
+  outputSchema: allocationResultSchema,
+  async run(input) {
+    return allocateCosts(input);
+  },
+});
+
+export const allocationOperations: FinanceTool[] = [allocateCostsTool];

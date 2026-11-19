@@ -15,6 +15,7 @@ describe("finance tool registry", () => {
       "connector.tally.health",
       "connector.tally.read",
       "connector.tally.write",
+      "costing.allocate",
       "costing.ex_bond_register",
       "data.contract",
       "data.ingest",
@@ -117,7 +118,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(110);
+    expect(financeTools.list()).toHaveLength(111);
     expect(financeTools.mcpTools()).toHaveLength(61);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
