@@ -16,6 +16,7 @@ const OPERATIONS = `Available operations:
 - data.records {tables:[{table,records,filename?}], entity?, period?} -> snapshot + Parquet
 - document.extract {path, format?: "text"|"pdf", maxChars?} -> {text, chars, sha256}
 - document.bill_of_entry {path} -> {billOfEntry: {beNo, beDate, beType, warehouse, invoices, items:[{invoiceSerial, itemSerial, assessableValue, bcd, igst, healthCess, totalDuty}], totals}, warnings} (Indian customs ICEGATE PDF)
+- costing.ex_bond_register {path, title?, inBonds:[{beNo, assessableValue, cha, freight, misc, allocatedBefore?}], exBonds:[{billOfEntryPath or billOfEntry, chaFee, dutyInvoiceAmount?, lines:[{itemCode or invoiceSerial+itemSerial, invoiceNo?, batch, quantity, unitPrice?, po?}]}]} -> landed cost per batch, .xlsx with formulas and a Checks sheet, issues
 - data.inspect {snapshotId} -> manifest
 - data.contract {snapshotId, table, columns:[{name,type?}], allowExtraColumns?} -> schema gate
 - workbook.write {path, sheets:[{name, header?: boolean, rows}]} (a cell may be {formula:"SUM(B2:B9)", value?}; text is never a formula)
