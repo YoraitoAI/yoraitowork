@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
+import { loadPdfiumLibrary } from "./pdf-words";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 // A Word file is mostly screenshots; only word/document.xml is read, so it may be much larger than a text file.
@@ -186,16 +187,7 @@ export const documentExtractTool = defineFinanceTool({
     let images = 0;
     if (format === "pdf") {
       try {
-        const { PDFiumLibrary } = await import("@hyzyla/pdfium");
-        const { existsSync } = await import("node:fs");
-        const { readFile } = await import("node:fs/promises");
-        const { fileURLToPath } = await import("node:url");
-        const localWasm = fileURLToPath(new URL("./pdfium.wasm", import.meta.url));
-        const library = await PDFiumLibrary.init(
-          existsSync(localWasm)
-            ? { wasmBinary: (await readFile(localWasm)).buffer.slice(0) }
-            : undefined,
-        );
+        const library = await loadPdfiumLibrary();
         const document = await library.loadDocument(bytes);
         try {
           const pdfPages = [...document.pages()];
