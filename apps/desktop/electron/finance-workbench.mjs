@@ -5,6 +5,7 @@ import { app, shell } from "electron";
 import { financeConnectorEnv, financeConnectorSave, financeConnectorValues } from "./finance-connectors.mjs";
 import { applyTokenHandoff, createTokenHandoff } from "./finance-token-handoff.mjs";
 import { financeClientEnv } from "./finance-client-context.mjs";
+import { duckdbRuntimeEnv } from "./finance-duckdb-runtime.mjs";
 import { financeActorEnv, financeLocalActor as readLocalActor, signActorDecision } from "./finance-actor.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -46,12 +47,9 @@ async function call(tool, args = {}, clientId, extraEnv = {}) {
   const command = sidecarCommand();
   const serverPath = process.env.YORAITO_FINANCE_MCP_SERVER?.trim()
     || path.join(process.resourcesPath, "finance-mcp", "server.mjs");
-  const duckdbRuntime = path.join(path.dirname(serverPath), "duckdb-runtime");
-  const duckdbModule = path.join(duckdbRuntime, "node_modules", "@duckdb", "node-api", "lib", "index.js");
   const env = {
     ...(await financeEnv(clientId)),
-    NODE_PATH: [duckdbRuntime, process.env.NODE_PATH].filter(Boolean).join(path.delimiter),
-    YORAITO_DUCKDB_MODULE_PATH: duckdbModule,
+    ...duckdbRuntimeEnv(serverPath),
   };
   // A provider that replaces its refresh token when used (QuickBooks) hands the new one back through here.
   const handoff = createTokenHandoff(path.dirname(env.YORAITO_CONNECTOR_FILE ?? path.join(app.getPath("userData"), "finance", "connectors.enc")));
