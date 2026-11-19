@@ -60,13 +60,14 @@ export const connectorDefinitions: ConnectorDefinition[] = [
     ],
   },
   {
-    id: "tally", label: "Tally", description: "Read Tally masters and vouchers, and import approved optional vouchers.",
+    id: "tally", label: "Tally", description: "Read Tally masters, inventory and vouchers, and import approved optional vouchers: through yoraito-core's Tally connector, or offline from exported XML files.",
     fields: [
       { key: "mode", label: "Mode", kind: "select", options: ["http", "file"], required: true },
       { key: "url", label: "XML gateway URL", kind: "url", placeholder: "http://127.0.0.1:9000" },
       { key: "company", label: "Company", kind: "text", required: true },
       { key: "xmlDir", label: "Exported XML folder", kind: "text" },
       { key: "outboxDir", label: "Voucher outbox folder", kind: "text" },
+      { key: "command", label: "Connector command (http mode)", kind: "text", placeholder: "yoraito-tally-mcp" },
     ],
   },
   {
@@ -147,7 +148,7 @@ const envMap: Record<ConnectorId, Record<string, string>> = {
   avalara: { accountId: "ACCOUNT_ID", licenseKey: "LICENSE_KEY", companyCode: "COMPANY_CODE", environment: "ENVIRONMENT", apiBaseUrl: "API_BASE_URL" },
   google: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
   microsoft: { tenantId: "TENANT_ID", clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
-  tally: { mode: "MODE", url: "URL", company: "COMPANY", xmlDir: "XML_DIR", outboxDir: "OUTBOX_DIR" },
+  tally: { mode: "MODE", url: "URL", company: "COMPANY", xmlDir: "XML_DIR", outboxDir: "OUTBOX_DIR", command: "MCP_COMMAND" },
 };
 
 export function connectorConfiguredFromEnv(id: ConnectorId, environment: Record<string, string | undefined> = process.env): boolean {

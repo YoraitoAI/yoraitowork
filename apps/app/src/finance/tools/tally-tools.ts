@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { readTallyCollection, tallyConfigFromEnv, writeTallyVoucher } from "../connectors/tally/client";
+import { readTallyCollection, TALLY_COLLECTIONS, tallyConfigFromEnv, writeTallyVoucher } from "../connectors/tally/client";
 import { defineFinanceTool } from "./registry";
 
 const lineSchema = z.object({
@@ -23,14 +23,16 @@ const voucherSchema = z.object({
 const tallyRead = defineFinanceTool({
   name: "connector.tally.read",
   title: "Read from Tally",
-  description: "Read a Tally collection through the configured HTTP/XML gateway or an exported XML folder. Read-only. Collections: companies, groups, ledgers, stock-items, stock-groups, batches, godowns, price-levels, sales-orders, purchase-orders, vouchers, day-book.",
+  description: "Read a Tally collection: through yoraito-core's Tally connector (yoraito-tally-mcp) in http mode, or from a folder of exported XML in file mode. Read-only. Collections: companies, groups, ledgers, stock-items (with aliases such as item codes), stock-groups, godowns, batches (http: give items, the stock item names; one row per batch and godown, with expiry), vouchers and day-book (http: give from and to), sales-orders, purchase-orders, price-levels (file mode only for now).",
   category: "statements",
   sideEffect: "network",
   exposure: "internal",
   inputSchema: z.object({
-    collection: z.enum(["companies", "groups", "ledgers", "stock-items", "stock-groups", "batches", "godowns", "price-levels", "sales-orders", "purchase-orders", "vouchers", "day-book"]),
+    collection: z.enum(TALLY_COLLECTIONS),
     from: z.string().optional(),
     to: z.string().optional(),
+    /** Batches: the stock items to read, by name as stock-items shows them. */
+    items: z.array(z.string().min(1)).optional(),
   }),
   outputSchema: z.object({
     collection: z.string(),
@@ -67,7 +69,7 @@ const tallyHealth = defineFinanceTool({
 const tallyWrite = defineFinanceTool({
   name: "connector.tally.write",
   title: "Import a Tally voucher",
-  description: "Import one approved optional voucher into Tally. This is a write: every flow step using it must carry an approval gate. Uses an idempotency key and reads the voucher back in HTTP mode when readBack is true.",
+  description: "Import one approved optional voucher into Tally: through yoraito-core's Tally connector in http mode, or as import XML in the outbox folder in file mode. This is a write: every flow step using it must carry an approval gate. Line amounts follow Tally's import convention (negative is a debit). Uses an idempotency key and reads the voucher back in http mode when readBack is true.",
   category: "workflow",
   sideEffect: "write",
   exposure: "internal",

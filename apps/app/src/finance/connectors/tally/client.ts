@@ -1,3 +1,18 @@
+/**
+ * TallyPrime from YoraitoWork, in two modes:
+ *
+ * - **http** (default): through yoraito-core's Tally connector. YoraitoWork starts its `yoraito-tally-mcp` server (or
+ *   the command in YORAITO_TALLY_MCP_COMMAND) and calls the tally_* tools, so TallyPrime's quirks (UTF-16, collections
+ *   that work and report names that do not, formulas in CHILDOF, import reply counters) are handled once, in core.
+ * - **file**: offline fallback, unchanged. Reads collections exported as XML from a folder and writes approved
+ *   vouchers as Tally import XML to an outbox, for a person to import in TallyPrime.
+ *
+ * YoraitoWork keeps what is its own in both modes: the idempotency key that stops an approved voucher being posted
+ * twice, and the shape flows see.
+ */
+
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+
 export type TallyMode = "http" | "file";
 
 export type TallyConfig = {
@@ -7,6 +22,9 @@ export type TallyConfig = {
   xmlDir?: string;
   outboxDir?: string;
   timeoutMs: number;
+  /** http mode: the command that starts the tally_* MCP server, and its arguments. */
+  command?: string;
+  args?: string[];
 };
 
 export type TallyRecord = Record<string, unknown>;
@@ -20,6 +38,7 @@ export type TallyReadResult = {
 
 export type TallyVoucherLine = {
   ledger: string;
+  /** Tally's import convention, unchanged: a negative amount is a debit, a positive one a credit. */
   amount: number;
   isDeemedPositive?: boolean;
   narration?: string;
@@ -137,28 +156,44 @@ export function tallyConfigFromEnv(environment: Record<string, string | undefine
       throw new Error("Tally is configured off this computer. Set YORAITO_TALLY_ALLOW_LAN=true only if the Tally gateway is on your trusted network.");
     }
   }
+  let args: string[] = [];
+  const rawArgs = environment.YORAITO_TALLY_MCP_ARGS?.trim();
+  if (rawArgs) {
+    try { args = JSON.parse(rawArgs); } catch { throw new Error("YORAITO_TALLY_MCP_ARGS must be a JSON array of strings."); }
+    if (!Array.isArray(args) || !args.every((arg) => typeof arg === "string")) throw new Error("YORAITO_TALLY_MCP_ARGS must be a JSON array of strings.");
+  }
   return {
     mode,
     url,
     company,
     ...(environment.YORAITO_TALLY_XML_DIR?.trim() ? { xmlDir: environment.YORAITO_TALLY_XML_DIR.trim() } : {}),
     ...(environment.YORAITO_TALLY_OUTBOX_DIR?.trim() ? { outboxDir: environment.YORAITO_TALLY_OUTBOX_DIR.trim() } : {}),
-    timeoutMs: Number(environment.YORAITO_TALLY_TIMEOUT_MS ?? 20_000),
+    // Starting the connector and a month of vouchers take longer than one direct request did.
+    timeoutMs: Number(environment.YORAITO_TALLY_TIMEOUT_MS ?? 120_000),
+    command: environment.YORAITO_TALLY_MCP_COMMAND?.trim() || "yoraito-tally-mcp",
+    args,
   };
 }
 
+/**
+ * @deprecated The report a collection used to be requested by over HTTP. TallyPrime 7.2 answers every one of these
+ * with "Unknown Request, cannot be processed", so http mode now reads through yoraito-core. Kept for callers; file mode
+ * still names its files by collection.
+ */
 export function tallyCollectionReport(collection: string): string {
   const report = COLLECTION_ALIASES[collection];
   if (!report) throw new Error(`Unknown Tally collection: ${collection}. Use one of ${Object.keys(COLLECTION_ALIASES).join(", ")}.`);
   return report;
 }
 
+/** @deprecated See tallyCollectionReport: http reads go through yoraito-core's tally_* tools. */
 export function buildTallyExportRequest(input: { collection: string; company: string; from?: string; to?: string }): string {
   const from = input.from ? `<SVFROMDATE TYPE="Date">${escapeXml(input.from)}</SVFROMDATE>` : "";
   const to = input.to ? `<SVTODATE TYPE="Date">${escapeXml(input.to)}</SVTODATE>` : "";
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER><BODY><EXPORTDATA><REQUESTDESC><REPORTNAME>${escapeXml(tallyCollectionReport(input.collection))}</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${escapeXml(input.company)}</SVCURRENTCOMPANY>${from}${to}</STATICVARIABLES></REQUESTDESC></EXPORTDATA></BODY></ENVELOPE>`;
 }
 
+/** The Tally import XML of one voucher: what file mode writes to the outbox. */
 export function buildTallyVoucherImport(input: { company: string; voucher: TallyVoucher; idempotencyKey: string }): string {
   const lines = input.voucher.lines.map((line) => `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${escapeXml(line.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${line.isDeemedPositive ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${line.amount.toFixed(2)}</AMOUNT>${line.narration ? `<NARRATION>${escapeXml(line.narration)}</NARRATION>` : ""}</ALLLEDGERENTRIES.LIST>`).join("");
   const optional = input.voucher.optional === false ? "" : `<ISOPTIONAL>Yes</ISOPTIONAL>`;
@@ -190,7 +225,7 @@ export async function parseTallyResponse(xml: string, collection: string): Promi
   return { collection, company: "", records: flattenTallyObjects(parser.parse(xml), collection), raw: xml };
 }
 
-export async function readTallyCollection(input: { collection: string; from?: string; to?: string; config?: TallyConfig }): Promise<TallyReadResult> {
+export async function readTallyCollection(input: { collection: string; from?: string; to?: string; items?: string[]; config?: TallyConfig }): Promise<TallyReadResult> {
   const config = input.config ?? tallyConfigFromEnv();
   if (config.mode === "file") {
     const { readFile } = await import("node:fs/promises");
@@ -200,15 +235,7 @@ export async function readTallyCollection(input: { collection: string; from?: st
     const xml = await readFile(join(config.xmlDir, name), "utf8");
     return { ...(await parseTallyResponse(xml, input.collection)), company: config.company };
   }
-  const xml = buildTallyExportRequest({ collection: input.collection, company: config.company, from: input.from, to: input.to });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), config.timeoutMs);
-  try {
-    const response = await fetch(config.url, { method: "POST", headers: { "Content-Type": "text/xml" }, body: xml, signal: controller.signal });
-    const text = await response.text();
-    if (!response.ok) throw new Error(`Tally returned HTTP ${response.status}.`);
-    return { ...(await parseTallyResponse(text, input.collection)), company: config.company };
-  } finally { clearTimeout(timer); }
+  return readThroughCore(input, config);
 }
 
 export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempotencyKey?: string; config?: TallyConfig }): Promise<TallyWriteResult> {
@@ -235,30 +262,142 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
     await writeFile(idempotencyFile, JSON.stringify(posted, null, 2), { mode: 0o600 });
     return result;
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+  const remember = async (result: TallyWriteResult) => {
+    posted[key] = result;
+    try { await mkdir(idempotencyDir, { recursive: true }); await writeFile(idempotencyFile, JSON.stringify(posted, null, 2), { mode: 0o600 }); } catch { /* receipt still returned */ }
+  };
+  const voucher = input.voucher;
+  let reply: Record<string, unknown>;
   try {
-    const response = await fetch(config.url, { method: "POST", headers: { "Content-Type": "text/xml" }, body: xml, signal: controller.signal });
-    const text = await response.text();
-    if (!response.ok) throw new Error(`Tally returned HTTP ${response.status}.`);
-    const remember = async (result: TallyWriteResult) => {
-      posted[key] = result;
-      try { await mkdir(idempotencyDir, { recursive: true }); await writeFile(idempotencyFile, JSON.stringify(posted, null, 2), { mode: 0o600 }); } catch { /* receipt still returned */ }
-    };
-    // Decide from Tally's counters, not from words in the reply: a successful import says <ERRORS>0</ERRORS>.
-    const reply = parseTallyImportReply(text);
-    if (!reply) {
-      // Tally answered without counters, so the voucher may or may not be in Tally. Keep the key so a retry does not post it twice.
-      await remember({ ok: false, duplicate: false, idempotencyKey: key, mode: "http", response: text, confirmed: false });
-      throw new Error(`Tally's reply does not say whether voucher ${key} was posted, so it will not be sent again under this key. Check Tally's Day Book, or read the vouchers back, before posting it under a new key. Reply: ${text.slice(0, 300)}`);
+    reply = await callTallyTool("tally_import_voucher", {
+      company: config.company,
+      voucher: {
+        date: voucher.date,
+        voucher_type: voucher.voucherType,
+        narration: voucher.narration,
+        reference: voucher.reference ?? key,
+        ...(voucher.partyLedger ? { party_ledger: voucher.partyLedger } : {}),
+        optional: voucher.optional !== false,
+        // Tally's convention, as before: a negative amount is a debit.
+        lines: voucher.lines.map((line) => ({
+          ledger: line.ledger,
+          amount: Math.abs(line.amount),
+          is_deemed_positive: line.isDeemedPositive ?? line.amount < 0,
+          ...(line.narration ? { narration: line.narration } : {}),
+        })),
+      },
+    }, config);
+  } catch (error) {
+    // A refusal (or a voucher that does not balance) posted nothing, so the key stays free for a corrected retry.
+    throw new Error(`Tally rejected the voucher: ${(error instanceof Error ? error.message : String(error)).replace(/^TallyPrime refused the voucher: /, "")}`);
+  }
+  if (reply.confirmed === false) {
+    // Tally answered without counters, so the voucher may or may not be in Tally. Keep the key so a retry does not post it twice.
+    await remember({ ok: false, duplicate: false, idempotencyKey: key, mode: "http", confirmed: false });
+    throw new Error(`Tally's reply does not say whether voucher ${key} was posted, so it will not be sent again under this key. Check Tally's Day Book, or read the vouchers back, before posting it under a new key.`);
+  }
+  const result: TallyWriteResult = {
+    ok: true, duplicate: false, idempotencyKey: key, mode: "http", confirmed: true,
+    created: Number(reply.created ?? 0), altered: Number(reply.altered ?? 0),
+    ...(typeof reply.voucher_id === "string" && reply.voucher_id ? { voucherId: reply.voucher_id } : {}),
+  };
+  await remember(result);
+  return result;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// http mode: yoraito-core's tally_* tools
+
+export const TALLY_COLLECTIONS = ["companies", "groups", "ledgers", "stock-items", "stock-groups", "batches", "godowns", "price-levels", "sales-orders", "purchase-orders", "vouchers", "day-book"] as const;
+export type TallyCollection = (typeof TALLY_COLLECTIONS)[number];
+
+/** Masters read through tally_collection, with the fields asked for. */
+const MASTERS: Partial<Record<TallyCollection, { type: string; fields: string[] }>> = {
+  groups: { type: "Group", fields: ["Parent", "PrimaryGroup", "IsRevenue", "IsDeemedPositive"] },
+  ledgers: { type: "Ledger", fields: ["Parent", "OpeningBalance", "ClosingBalance", "GSTRegistrationType", "PartyGSTIN"] },
+  "stock-groups": { type: "StockGroup", fields: ["Parent"] },
+};
+
+type Connect = (config: TallyConfig) => Promise<Client>;
+let connectOverride: Connect | undefined;
+
+/** Tests and embedders: use this connection instead of starting the server command. Pass undefined to reset. */
+export function setTallyConnection(connect: Connect | undefined): void {
+  connectOverride = connect;
+}
+
+async function startServer(config: TallyConfig): Promise<Client> {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
+  const parsed = new URL(config.url);
+  const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  const command = config.command || "yoraito-tally-mcp";
+  const transport = new StdioClientTransport({
+    command,
+    args: config.args ?? [],
+    env: {
+      ...environment,
+      YORAITO_TALLY_COMPANY: config.company,
+      YORAITO_TALLY_HOST: parsed.hostname.replace(/^\[|\]$/g, ""),
+      YORAITO_TALLY_PORT: parsed.port || "9000",
+    },
+    stderr: "ignore",
+  });
+  const client = new Client({ name: "yoraitowork", version: "1" });
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    throw new Error(`Could not start the Tally connector (${command}). Install yoraito-core with its mcp extra so that yoraito-tally-mcp is on the PATH, set YORAITO_TALLY_MCP_COMMAND, or use file mode. ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return client;
+}
+
+/** Call one tally_* tool and return its JSON result; a tool error becomes an Error with the connector's message. */
+export async function callTallyTool(name: string, args: Record<string, unknown>, config: TallyConfig = tallyConfigFromEnv()): Promise<Record<string, unknown>> {
+  const client = await (connectOverride ?? startServer)(config);
+  try {
+    const result = await client.callTool({ name, arguments: args }, undefined, { timeout: config.timeoutMs });
+    const content = Array.isArray(result.content) ? result.content : [];
+    const text = content.map((part) => (part && typeof part === "object" && "text" in part ? String(part.text) : "")).join("");
+    if (result.isError) throw new Error(text.replace(/^Error executing tool \S+: /, "") || `${name} failed.`);
+    const structured = (result as { structuredContent?: Record<string, unknown> }).structuredContent;
+    if (structured && typeof structured === "object") return (structured.result as Record<string, unknown> | undefined) ?? structured;
+    return JSON.parse(text) as Record<string, unknown>;
+  } finally {
+    if (!connectOverride) await client.close().catch(() => undefined);
+  }
+}
+
+async function readThroughCore(input: { collection: string; from?: string; to?: string; items?: string[] }, config: TallyConfig): Promise<TallyReadResult> {
+  const collection = input.collection as TallyCollection;
+  const done = (records: unknown) => ({ collection, company: config.company, records: (Array.isArray(records) ? records : []) as TallyRecord[] });
+  const period = () => {
+    if (!input.from || !input.to) throw new Error(`Reading ${collection} needs a period: give from and to (YYYY-MM-DD).`);
+    return { start: input.from, end: input.to };
+  };
+  switch (collection) {
+    case "companies": return done((await callTallyTool("tally_companies", {}, config)).companies);
+    case "godowns": return done((await callTallyTool("tally_godowns", { company: config.company }, config)).godowns);
+    case "stock-items": return done((await callTallyTool("tally_stock_items", { company: config.company }, config)).stock_items);
+    case "batches": {
+      if (!input.items?.length) throw new Error("Reading batches needs the stock items: give items (names as stock-items shows them).");
+      return done((await callTallyTool("tally_batches", { items: input.items, company: config.company }, config)).batches);
     }
-    const refusal = tallyImportRefusal(reply);
-    if (refusal) throw new Error(`Tally rejected the voucher: ${refusal}`);
-    const result: TallyWriteResult = {
-      ok: true, duplicate: false, idempotencyKey: key, mode: "http", response: text, confirmed: true,
-      created: reply.created, altered: reply.altered, ...(reply.voucherId ? { voucherId: reply.voucherId } : {}),
-    };
-    await remember(result);
-    return result;
-  } finally { clearTimeout(timer); }
+    case "vouchers":
+    case "day-book":
+      return done((await callTallyTool("tally_vouchers", { ...period(), company: config.company }, config)).vouchers);
+    case "sales-orders":
+    case "purchase-orders": {
+      const kind = collection === "sales-orders" ? /sales order/i : /purchase order/i;
+      const vouchers = (await callTallyTool("tally_vouchers", { ...period(), company: config.company }, config)).vouchers;
+      return done((Array.isArray(vouchers) ? vouchers : []).filter((voucher) => kind.test(String((voucher as TallyRecord).voucher_type ?? ""))));
+    }
+    case "price-levels":
+      throw new Error("Price levels are not read in http mode yet: yoraito-core's Tally connector does not export them. File mode reads price-levels.xml.");
+    default: {
+      const master = MASTERS[collection];
+      if (!master) throw new Error(`Unknown Tally collection: ${input.collection}. Use one of ${TALLY_COLLECTIONS.join(", ")}.`);
+      return done((await callTallyTool("tally_collection", { object_type: master.type, fields: master.fields, company: config.company }, config)).records);
+    }
+  }
 }
