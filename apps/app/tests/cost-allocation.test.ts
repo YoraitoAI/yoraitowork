@@ -93,6 +93,32 @@ describe("costing.allocate", () => {
     expect(formulas.filter((formula) => formula.startsWith("Checks!") && formula.includes("'PO-1'!")).length).toBeGreaterThan(0);
   });
 
+  test("amounts show with thousands separators and two decimals, shares as percentages, quantities as entered", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-allocate-"));
+    try {
+      const path = join(dir, "allocation.xlsx");
+      await allocateCostsTool.run({ path, ...request });
+      const workbook = await openXlsxWorkbook(new Uint8Array(readFileSync(path)));
+      const cellsOf = async (name: string) => (await workbook.readSheet(workbook.sheets.find((sheet) => sheet.name === name)!)).cells;
+      const po1 = await cellsOf("PO-1");
+      const formatAt = (formula: RegExp) => po1.find((cell) => cell.formula && formula.test(cell.formula))?.numberFormat;
+      expect(formatAt(/^IF\(C\d+=0,0,E\d+\/C\d+\)$/)).toBe("0.0000%"); // the share
+      expect(formatAt(/^C\d+\*D\d+$/)).toBe("#,##0.00"); // a pool part
+      expect(formatAt(/^SUM\(E\d+:E\d+\)$/)).toBe("#,##0.00"); // a pool total
+      const header = po1.find((cell) => cell.displayedValue === "Quantity")!;
+      const below = (offset: number, column = header.column) => po1.find((cell) => cell.row === header.row + offset && cell.column === column);
+      expect(below(1)?.numberFormat).toBeUndefined(); // quantity
+      const total = po1.find((cell) => cell.row === header.row && cell.displayedValue === "Total cost")!;
+      expect(below(1, total.column)?.numberFormat).toBe("#,##0.00");
+      expect(below(1, total.column + 1)?.numberFormat).toBe("#,##0.00"); // cost per unit
+      const checks = await cellsOf("Checks");
+      const remaining = checks.find((cell) => cell.formula && /^C\d+-D\d+-E\d+$/.test(cell.formula));
+      expect(remaining?.numberFormat).toBe("#,##0.00");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("quantity basis, lines outside any group, and a missing figure to check against", async () => {
     const { out } = await run({
       basis: "quantity",
