@@ -70,9 +70,15 @@ export function createFlowTools(
     async run(input) {
       const errors = validateNewFlow(input.flow, registry);
       if (errors.length) throw new Error(errors.join("\n"));
-      const hash = await hashFlow(input.flow);
       const latest = await flowStore.get(input.flow.id);
-      const version = latest && latest.frozenHash !== hash ? Math.max(input.flow.version, latest.version + 1) : input.flow.version;
+      // The version is part of what is hashed, so the frozen hash is taken after the version is set. Hashing first
+      // stored, for every new version, the hash of the flow as given, and the runner then refused it as changed.
+      // Unchanged since the latest version (also when that version was saved with such a hash): keep its number.
+      // Changed: a new version, as before.
+      const unchanged = latest !== null && (latest.frozenHash === await hashFlow({ ...input.flow, version: latest.version })
+        || latest.frozenHash === await hashFlow(input.flow));
+      const version = !latest ? input.flow.version : unchanged ? latest.version : Math.max(input.flow.version, latest.version + 1);
+      const hash = await hashFlow({ ...input.flow, version });
       const frozen: FlowDefinition = { ...input.flow, version, frozenHash: hash };
       await flowStore.save(frozen);
       await draftStore.delete(frozen.id);

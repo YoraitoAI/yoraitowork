@@ -380,6 +380,22 @@ describe("flow versioning", () => {
     expect(stored).toHaveLength(1);
     expect(stored[0]?.version).toBe(2);
   });
+
+  test("the new version's frozen hash is the hash of what was saved, so it can run", async () => {
+    const registry = createFinanceToolRegistry();
+    const first = flow();
+    await registry.call("finance.flow.freeze", { flow: first });
+    const changed = { ...first, name: "Test revenue working (changed)" };
+    const two = await registry.call("finance.flow.freeze", { flow: changed }) as { version: number; hash: string };
+    const stored = await registry.call("finance.flow.get", { id: first.id }) as FlowDefinition;
+    expect(stored.version).toBe(2);
+    expect(stored.frozenHash).toBe(await hashFlow(stored));
+    expect(two.hash).toBe(stored.frozenHash);
+    // Freezing the same flow again keeps the version and the hash.
+    const again = await registry.call("finance.flow.freeze", { flow: changed }) as { version: number; hash: string };
+    expect(again.version).toBe(2);
+    expect(again.hash).toBe(two.hash);
+  });
 });
 
 import { documentExtractTool } from "../src/finance/operations";
