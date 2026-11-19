@@ -59,6 +59,17 @@ try {
       console.log(`copied ${packageRoot} -> ${target}`);
     } catch { /* not present on this host */ }
   }
+  // The platform binding is a dependency of node-bindings, not of node-api, so under pnpm only node-bindings can
+  // resolve it; without this, Windows and Linux builds had no duckdb.node beside the sidecar. Only this host's
+  // binding is copied: this folder goes into the installer, and DuckDB loads nothing else.
+  try {
+    const name = `@duckdb/node-bindings-${process.platform}-${process.arch}`;
+    const bindingsRequire = createRequire(apiRequire.resolve("@duckdb/node-bindings/package.json"));
+    const packageRoot = dirname(bindingsRequire.resolve(`${name}/package.json`));
+    const target = join(appRoot, "dist-finance-mcp", "node_modules", name);
+    cpSync(packageRoot, target, { recursive: true, dereference: true });
+    console.log(`copied ${packageRoot} -> ${target}`);
+  } catch { /* no binding for this host */ }
 } catch { /* DuckDB not installed */ }
 
 try {

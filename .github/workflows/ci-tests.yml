@@ -180,6 +180,8 @@ jobs:
         run: pnpm --filter @openwork/calendar test
       - name: Test that a streaming reply keeps its place in the chat
         run: pnpm --filter @openwork/app exec bun --conditions=development test --isolate ./tests/reply-keeps-its-place.test.ts
+      - name: Test the desktop finance helpers (client storage, DuckDB runtime)
+        run: node --test apps/desktop/electron/finance-clients.test.mjs apps/desktop/electron/finance-duckdb-runtime.test.mjs
       - name: Test desktop and cloud computer access and interruption
         run: |
           pnpm --filter @openwork/computer-use build
