@@ -3,7 +3,13 @@ import { z } from "zod";
 import { writeXlsxWorkbook, type XlsxCellInput } from "@openwork/workbook";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
 
-const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+// Text is always written as text, even when it starts with "=". A formula has to be asked for as { formula }, and
+// formulas that reach outside the workbook (DDE, WEBSERVICE, other workbooks) are refused by the writer.
+const formulaCellSchema = z.object({
+  formula: z.string().min(1),
+  value: z.union([z.number(), z.string(), z.boolean()]).optional(),
+}).strict();
+const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null(), formulaCellSchema]);
 
 async function writeBytes(path: string, bytes: Uint8Array): Promise<{ sha256: string; bytes: number }> {
   const { mkdir, writeFile } = await import("node:fs/promises");
@@ -20,7 +26,7 @@ async function writeBytes(path: string, bytes: Uint8Array): Promise<{ sha256: st
 export const workbookWriteTool = defineFinanceTool({
   name: "workbook.write",
   title: "Write an XLSX workbook",
-  description: "Write typed values, optional formulas, and multiple sheets to a local .xlsx artifact. Returns the content hash.",
+  description: "Write typed values, optional formulas, and multiple sheets to a local .xlsx artifact. A formula cell is { formula: \"SUM(B2:B9)\" } (no leading =), with an optional cached value that previews show until Excel recalculates; plain text is never treated as a formula. Returns the content hash.",
   category: "artifact",
   sideEffect: "artifact",
   inputSchema: z.object({

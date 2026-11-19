@@ -17,7 +17,7 @@ const OPERATIONS = `Available operations:
 - document.extract {path, format?: "text"|"pdf", maxChars?} -> {text, chars, sha256}
 - data.inspect {snapshotId} -> manifest
 - data.contract {snapshotId, table, columns:[{name,type?}], allowExtraColumns?} -> schema gate
-- workbook.write {path, sheets:[{name, header?: boolean, rows}]}
+- workbook.write {path, sheets:[{name, header?: boolean, rows}]} (a cell may be {formula:"SUM(B2:B9)", value?}; text is never a formula)
 - workbook.template {templatePath, path, cells:[{sheet, cell, value?, formula?, source?}]}
 - check.equals {label, actual, expected, tolerance?}
 - check.trial_balance {report: <data of a finance.quickbooks.trial_balance step>, label?, tolerance?} -> fails unless debits equal credits

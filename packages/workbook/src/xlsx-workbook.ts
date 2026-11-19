@@ -86,8 +86,13 @@ export type XlsxWorkbook = {
   readSheet(sheet: XlsxSheetInfo, options?: { cellLimit?: number }): Promise<XlsxSheetData>;
 };
 
-/** A formula written on request, without the leading "=", e.g. `SUM(B2:B9)`. */
-export type XlsxFormulaInput = { formula: string };
+/**
+ * A formula written on request, without the leading "=", e.g. `SUM(B2:B9)`.
+ * `value` is the result as the writer computed it. It is stored as the cell's
+ * cached value, so readers that do not recalculate (this package, previews)
+ * show the number instead of an empty cell; Excel recalculates on open.
+ */
+export type XlsxFormulaInput = { formula: string; value?: number | string | boolean };
 
 /**
  * Strings are always written as text, even when they start with "=", so data
@@ -616,6 +621,19 @@ function sanitizeSheetName(name: string | undefined, position: number, taken: Se
   return candidate;
 }
 
+function formulaCellXml(reference: string, value: XlsxFormulaInput, style: string): string {
+  const formula = `<f>${escapeXml(formulaBody(value, reference))}</f>`;
+  const cached = value.value;
+  if (cached === undefined) return `<c r="${reference}"${style}>${formula}</c>`;
+  if (typeof cached === "number") {
+    if (!Number.isFinite(cached)) return `<c r="${reference}" t="e"${style}>${formula}<v>#NUM!</v></c>`;
+    return `<c r="${reference}"${style}>${formula}<v>${cached}</v></c>`;
+  }
+  if (typeof cached === "boolean") return `<c r="${reference}" t="b"${style}>${formula}<v>${cached ? 1 : 0}</v></c>`;
+  if (cached.length > CELL_TEXT_MAX_CHARS) throw new Error(`Cell ${reference} holds ${cached.length} characters of text; Excel allows ${CELL_TEXT_MAX_CHARS}. Shorten it or split it across cells.`);
+  return `<c r="${reference}" t="str"${style}>${formula}<v>${escapeXml(cached)}</v></c>`;
+}
+
 function cellXml(reference: string, value: XlsxCellInput, styleIndex: number): string {
   const style = styleIndex > 0 ? ` s="${styleIndex}"` : "";
   if (value === null || value === "") return "";
@@ -624,7 +642,7 @@ function cellXml(reference: string, value: XlsxCellInput, styleIndex: number): s
     return `<c r="${reference}"${style}><v>${value}</v></c>`;
   }
   if (typeof value === "boolean") return `<c r="${reference}" t="b"${style}><v>${value ? 1 : 0}</v></c>`;
-  if (isFormulaInput(value)) return `<c r="${reference}"${style}><f>${escapeXml(formulaBody(value, reference))}</f></c>`;
+  if (isFormulaInput(value)) return formulaCellXml(reference, value, style);
   if (value.length > CELL_TEXT_MAX_CHARS) throw new Error(`Cell ${reference} holds ${value.length} characters of text; Excel allows ${CELL_TEXT_MAX_CHARS}. Shorten it or split it across cells.`);
   const preserve = /^\s|\s$|\n/.test(value) ? ' xml:space="preserve"' : "";
   return `<c r="${reference}" t="inlineStr"${style}><is><t${preserve}>${escapeXml(value)}</t></is></c>`;
