@@ -1,0 +1,777 @@
+{
+  "name": "Indian customs bill of entry (ICEGATE assessed copy)",
+  "identify": {
+    "lines": [
+      "BILL OF ENTRY",
+      "Port Code\\b.*BE No\\b.*BE Date\\b.*BE Type"
+    ],
+    "message": "This is not an ICEGATE bill of entry: no page carries the \"Port Code / BE No / BE Date / BE Type\" header."
+  },
+  "header": [
+    {
+      "kind": "below",
+      "line": "Port Code\\b.*BE No\\b.*BE Date\\b.*BE Type",
+      "fields": [
+        {
+          "field": "portCode",
+          "index": 0
+        },
+        {
+          "field": "beNo",
+          "match": "^\\d{6,8}$"
+        },
+        {
+          "field": "beDate",
+          "match": "^\\d{2}/\\d{2}/\\d{4}$"
+        },
+        {
+          "field": "beType",
+          "index": -1,
+          "match": "^[A-Z]$"
+        }
+      ]
+    },
+    {
+      "kind": "after",
+      "label": [
+        "IEC/Br"
+      ],
+      "fields": [
+        {
+          "field": "iec",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "kind": "after",
+      "label": [
+        "GSTIN/TYPE"
+      ],
+      "fields": [
+        {
+          "field": "gstin",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "kind": "after",
+      "label": [
+        "CB",
+        "CODE"
+      ],
+      "fields": [
+        {
+          "field": "customsBrokerCode",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "kind": "after",
+      "label": [
+        "Nos"
+      ],
+      "fields": [
+        {
+          "field": "counts.invoices",
+          "index": 0,
+          "type": "integer"
+        },
+        {
+          "field": "counts.items",
+          "index": 1,
+          "type": "integer"
+        },
+        {
+          "field": "counts.containers",
+          "index": 2,
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "kind": "after",
+      "label": [
+        "PKG"
+      ],
+      "fields": [
+        {
+          "field": "packages",
+          "index": 0,
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "kind": "after",
+      "label": [
+        "G.WT",
+        "(KGS)"
+      ],
+      "fields": [
+        {
+          "field": "grossWeightKg",
+          "index": 0,
+          "type": "number"
+        }
+      ]
+    }
+  ],
+  "distinct": {
+    "field": "beNo",
+    "message": "The file holds more than one bill of entry ({values}). Split it and read each one."
+  },
+  "defaults": {
+    "beType": "",
+    "counts": {},
+    "summary": {},
+    "airwayBill": {},
+    "warehouse": {},
+    "challans": [],
+    "exchangeRates": [],
+    "invoiceList": [],
+    "invoices": [],
+    "items": []
+  },
+  "pages": [
+    {
+      "title": "PART - I - BILL OF ENTRY SUMMARY",
+      "readers": [
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.BCD\\b.*TOT\\.ASS",
+          "into": "summary",
+          "columns": {
+            "BCD": {
+              "field": "bcd",
+              "type": "number"
+            },
+            "SWS": {
+              "field": "sws",
+              "type": "number"
+            },
+            "IGST": {
+              "field": "igst",
+              "type": "number"
+            },
+            "TOT.ASS VAL": {
+              "field": "totalAssessableValue",
+              "type": "number"
+            }
+          }
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b9\\.SG\\b.*TOTAL DUTY",
+          "into": "summary",
+          "columns": {
+            "HEALTH": {
+              "field": "healthCess",
+              "type": "number"
+            },
+            "TOTAL DUTY": {
+              "field": "totalDuty",
+              "type": "number"
+            },
+            "INT": {
+              "field": "interest",
+              "type": "number"
+            },
+            "PNLTY": {
+              "field": "penalty",
+              "type": "number"
+            },
+            "FINE": {
+              "field": "fine",
+              "type": "number"
+            },
+            "TOT. AMOUNT": {
+              "field": "totalAmount",
+              "type": "number"
+            }
+          }
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.IGM NO\\b",
+          "into": "airwayBill",
+          "columns": {
+            "IGM NO": {
+              "field": "igmNo",
+              "blank": [
+                "0"
+              ]
+            },
+            "IGM DATE": {
+              "field": "igmDate",
+              "blank": [
+                "0"
+              ]
+            },
+            "INW DATE": {
+              "field": "inwardDate",
+              "blank": [
+                "0"
+              ]
+            },
+            "MAWB NO": {
+              "field": "mawbNo",
+              "blank": [
+                "0"
+              ]
+            },
+            "DATE": {
+              "field": "mawbDate",
+              "blank": [
+                "0"
+              ]
+            },
+            "HAWB NO": {
+              "field": "hawbNo",
+              "blank": [
+                "0"
+              ]
+            },
+            "DATE#2": {
+              "field": "hawbDate",
+              "blank": [
+                "0"
+              ]
+            }
+          }
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.BOND NO\\.",
+          "side": {
+            "split": "SR NO",
+            "take": "left"
+          },
+          "into": "bond",
+          "ifAny": true,
+          "columns": {
+            "BOND NO.": "bondNo",
+            "PORT": "port",
+            "BOND CD": "bondCode",
+            "DEBT AMT": {
+              "field": "debitAmount",
+              "type": "number"
+            }
+          }
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.BOND NO\\.",
+          "side": {
+            "split": "SR NO",
+            "take": "right"
+          },
+          "list": "challans",
+          "stopAtHeading": true,
+          "until": "\\bWBE NO\\b",
+          "require": [
+            "serial",
+            "challanNo"
+          ],
+          "columns": {
+            "SR NO": {
+              "field": "serial",
+              "type": "integer"
+            },
+            "CHALLAN NO": "challanNo",
+            "PAID ON": "paidOn",
+            "AMOUNT(RS.)": {
+              "field": "amount",
+              "type": "number"
+            }
+          }
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.WBE NO\\.",
+          "side": {
+            "split": "S.NO",
+            "take": "left"
+          },
+          "into": "warehouse",
+          "columns": {
+            "WBE NO.": "wbeNo",
+            "DATE": "wbeDate",
+            "WBE SITE": "wbeSite",
+            "WH CODE": "warehouseCode"
+          }
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.WBE NO\\.",
+          "side": {
+            "split": "S.NO",
+            "take": "right"
+          },
+          "list": "invoiceList",
+          "until": "\\b1\\.SNO\\b.*LCL",
+          "require": [
+            "serial",
+            "invoiceNo"
+          ],
+          "columns": {
+            "S.NO": {
+              "field": "serial",
+              "type": "integer"
+            },
+            "INVOICE NO": "invoiceNo",
+            "INV. AMT": {
+              "field": "amount",
+              "type": "number"
+            },
+            "CUR": "currency"
+          }
+        },
+        {
+          "kind": "words",
+          "pattern": "^([A-Z]{3})=([\\d.]+)INR$",
+          "list": "exchangeRates",
+          "fields": {
+            "currency": {
+              "group": 1
+            },
+            "inr": {
+              "group": 2,
+              "type": "number"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "PART - II - INVOICE",
+      "record": {
+        "list": "invoices",
+        "key": "serial",
+        "keyFromTitle": "\\(Invoice (\\d+) \\d+ ?\\)",
+        "require": [
+          "invoiceNo"
+        ],
+        "name": "an invoice",
+        "sortBy": "serial"
+      },
+      "readers": [
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.S\\.NO\\b.*\\b2\\.INVOICE NO",
+          "row": 1,
+          "columns": {
+            "S.NO": {
+              "field": "serial",
+              "type": "integer"
+            },
+            "INVOICE NO. & DT.": "invoiceNo",
+            "PURCHASE ORDER NO & DT": {
+              "field": "purchaseOrder",
+              "append": true
+            }
+          }
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.S\\.NO\\b.*\\b2\\.INVOICE NO",
+          "row": 2,
+          "columns": {
+            "INVOICE NO. & DT.": "invoiceDate",
+            "PURCHASE ORDER NO & DT": {
+              "field": "purchaseOrder",
+              "append": true
+            }
+          }
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b1\\.INV VALUE\\b",
+          "columns": {
+            "INV VALUE": {
+              "field": "invoiceValue",
+              "type": "number"
+            },
+            "FREIGHT": {
+              "field": "freight",
+              "type": "number"
+            },
+            "INSURANCE": "insurance"
+          }
+        },
+        {
+          "kind": "after",
+          "label": [
+            "14.Cur"
+          ],
+          "fields": [
+            {
+              "field": "currency",
+              "index": 0
+            }
+          ]
+        },
+        {
+          "kind": "after",
+          "label": [
+            "15.Term"
+          ],
+          "fields": [
+            {
+              "field": "terms",
+              "index": 0
+            }
+          ]
+        },
+        {
+          "kind": "grid",
+          "heading": "\\b13\\.MISC CHARGE\\b.*\\b14\\.ASS",
+          "columns": {
+            "MISC CHARGE": {
+              "field": "miscCharge",
+              "type": "number"
+            },
+            "ASS. VALUE": {
+              "field": "assessableValue",
+              "type": "number"
+            }
+          }
+        },
+        {
+          "kind": "rows",
+          "heading": "\\b1\\.S NO\\.\\s.*\\b2\\.CTH\\b",
+          "list": "items",
+          "startWhen": {
+            "S NO.": "^\\d+$",
+            "CTH": "^\\d{8}$"
+          },
+          "text": {
+            "field": "description",
+            "afterValueOf": "CTH",
+            "before": "UNIT PRICE",
+            "within": 25
+          },
+          "stop": "GLOSSARY|PART - ",
+          "columns": {
+            "S NO.": {
+              "field": "serial",
+              "type": "integer"
+            },
+            "CTH": "cth",
+            "UNIT PRICE": {
+              "field": "unitPrice",
+              "type": "number"
+            },
+            "QUANTITY": {
+              "field": "quantity",
+              "type": "number"
+            },
+            "UQC": "unit",
+            "AMOUNT": {
+              "field": "amount",
+              "type": "number"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "PART - III - DUTIES",
+      "readers": [
+        {
+          "kind": "blocks",
+          "start": "^1\\.INVSNO\\b",
+          "list": "items",
+          "name": "duty block",
+          "require": [
+            "invoiceSerial",
+            "itemSerial"
+          ],
+          "readers": [
+            {
+              "kind": "rows",
+              "heading": "^1\\.INVSNO\\b",
+              "startWhen": {
+                "INVSNO": "^\\d+$",
+                "ITEMSN": "^\\d+$"
+              },
+              "text": {
+                "field": "description",
+                "afterValueOf": "CETH",
+                "before": "FS",
+                "within": 25
+              },
+              "stop": "^11\\.UPI\\b",
+              "columns": {
+                "INVSNO": {
+                  "field": "invoiceSerial",
+                  "type": "integer"
+                },
+                "ITEMSN": {
+                  "field": "itemSerial",
+                  "type": "integer"
+                },
+                "CTH": {
+                  "field": "cth",
+                  "match": "^\\d{8}$"
+                }
+              }
+            },
+            {
+              "kind": "grid",
+              "heading": "^11\\.UPI\\b",
+              "columns": {
+                "UPI": {
+                  "field": "unitPrice",
+                  "type": "number"
+                },
+                "C.QTY": {
+                  "field": "quantity",
+                  "type": "number"
+                },
+                "C.UQC": "unit"
+              }
+            },
+            {
+              "kind": "grid",
+              "heading": "\\b29\\.ASSESS VALUE\\b",
+              "columns": {
+                "ASSESS VALUE": {
+                  "field": "assessableValue",
+                  "type": "number"
+                },
+                "TOTAL DUTY": {
+                  "field": "totalDuty",
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "kind": "labeledGrid",
+              "heading": "^DUTY\\s+\\d+\\.",
+              "stop": "^DUTY\\b",
+              "list": "duties",
+              "nameField": "head",
+              "keepIf": [
+                "notification",
+                "rate",
+                "amount",
+                "dutyForgone"
+              ],
+              "rows": [
+                {
+                  "label": "^Notn No\\.?$",
+                  "field": "notification"
+                },
+                {
+                  "label": "^Notn SNo\\.?$",
+                  "field": "notificationSerial"
+                },
+                {
+                  "label": "^Rate$",
+                  "field": "rate",
+                  "type": "number"
+                },
+                {
+                  "label": "^Amount$",
+                  "field": "amount",
+                  "type": "number"
+                },
+                {
+                  "label": "^Duty Fg$",
+                  "field": "dutyForgone",
+                  "type": "number"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "derive": [
+    {
+      "set": "kind",
+      "map": {
+        "from": "beType",
+        "values": {
+          "W": "warehousing",
+          "X": "ex-bond",
+          "H": "home consumption"
+        },
+        "default": "other"
+      }
+    },
+    {
+      "each": "items",
+      "set": "bcd",
+      "sum": "duties[head=BCD].amount",
+      "round": 2
+    },
+    {
+      "each": "items",
+      "set": "sws",
+      "sum": "duties[head=SWS].amount",
+      "round": 2
+    },
+    {
+      "each": "items",
+      "set": "igst",
+      "sum": "duties[head=IGST].amount",
+      "round": 2
+    },
+    {
+      "each": "items",
+      "set": "healthCess",
+      "sum": "duties[head=CHCESS].amount",
+      "round": 2
+    },
+    {
+      "set": "totals.assessableValue",
+      "sum": "items[].assessableValue",
+      "round": 2
+    },
+    {
+      "set": "totals.totalDuty",
+      "sum": "items[].totalDuty",
+      "round": 2
+    },
+    {
+      "set": "totals.bcd",
+      "sum": "items[].bcd",
+      "round": 2
+    },
+    {
+      "set": "totals.sws",
+      "sum": "items[].sws",
+      "round": 2
+    },
+    {
+      "set": "totals.igst",
+      "sum": "items[].igst",
+      "round": 2
+    },
+    {
+      "set": "totals.healthCess",
+      "sum": "items[].healthCess",
+      "round": 2
+    }
+  ],
+  "checks": [
+    {
+      "each": "items",
+      "near": [
+        "sum(duties[].amount)",
+        "totalDuty"
+      ],
+      "tolerance": 0.5,
+      "message": "Invoice {invoiceSerial} item {itemSerial}: the duty heads add up to {a}, but the item's total duty is {b}."
+    },
+    {
+      "each": "items",
+      "present": "assessableValue",
+      "message": "Invoice {invoiceSerial} item {itemSerial}: no assessable value was read."
+    },
+    {
+      "present": "summary.totalAssessableValue",
+      "message": "The duty summary (1.BCD ... 18.TOT.ASS VAL) was not found."
+    },
+    {
+      "equal": [
+        "count(items)",
+        "counts.items"
+      ],
+      "when": [
+        "counts.items"
+      ],
+      "message": "The header says {b} items, but {a} duty blocks were read."
+    },
+    {
+      "equal": [
+        "count(invoices)",
+        "counts.invoices"
+      ],
+      "when": [
+        "counts.invoices"
+      ],
+      "message": "The header says {b} invoices, but {a} were read."
+    },
+    {
+      "near": [
+        "totals.assessableValue",
+        "summary.totalAssessableValue"
+      ],
+      "tolerance": "max(1, count(items))",
+      "message": "The items' assessable values add up to {a}, but the summary shows {b}."
+    },
+    {
+      "near": [
+        "totals.totalDuty",
+        "summary.totalDuty"
+      ],
+      "tolerance": "max(1, count(items))",
+      "message": "The items' duty adds up to {a}, but the summary shows {b}."
+    },
+    {
+      "near": [
+        "totals.bcd",
+        "summary.bcd"
+      ],
+      "tolerance": "max(1, count(items))",
+      "message": "The items' BCD adds up to {a}, but the summary shows {b}."
+    },
+    {
+      "each": "items",
+      "find": {
+        "list": "$.invoices",
+        "match": {
+          "serial": "invoiceSerial"
+        },
+        "as": "invoice"
+      },
+      "missing": "Duty for invoice {invoiceSerial} item {itemSerial} has no matching invoice in part II.",
+      "then": [
+        {
+          "find": {
+            "list": "invoice.items",
+            "match": {
+              "serial": "itemSerial"
+            },
+            "as": "line"
+          },
+          "missing": "Duty for invoice {invoiceSerial} item {itemSerial} has no matching item on invoice {invoice.invoiceNo}.",
+          "then": [
+            {
+              "equal": [
+                "line.quantity",
+                "quantity"
+              ],
+              "message": "Invoice {invoiceSerial} item {itemSerial}: part II shows quantity {a}, part III {b}."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "each": "invoiceList",
+      "find": {
+        "list": "$.invoices",
+        "match": {
+          "serial": "serial"
+        },
+        "as": "invoice"
+      },
+      "then": [
+        {
+          "equal": [
+            "invoice.invoiceNo",
+            "invoiceNo"
+          ],
+          "message": "Invoice {serial} is {invoiceNo} on page 1 but {invoice.invoiceNo} in part II."
+        }
+      ]
+    }
+  ]
+}

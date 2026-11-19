@@ -32,7 +32,9 @@ describe("finance tool registry", () => {
       "document.classify",
       "document.extract",
       "document.extract_batch",
+      "document.layout",
       "document.ocr",
+      "document.read_layout",
       "document.split",
       "finance.analysis.concentration",
       "finance.analysis.quality_of_earnings",
@@ -115,7 +117,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(108);
+    expect(financeTools.list()).toHaveLength(110);
     expect(financeTools.mcpTools()).toHaveLength(61);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
