@@ -1,6 +1,7 @@
 export { artifactOperations, artifactWriteTool, checkEqualsTool, workbookWriteTool } from "./artifact";
 export { querySqlTool, sqlOperations } from "./sql";
 export { documentExtractTool, documentOperations } from "./document";
+export { billOfEntryOperations, billOfEntryReadTool, parseBillOfEntry, type BillOfEntry } from "./bill-of-entry";
 export { decisionApplyTool, decisionGetTool, decisionListTool, decisionOperations, decisionRecordTool, decisionSaveTool } from "./decision";
 export { browserActionsTool, browserOperations, browserRunTool } from "./browser";
 export { workbookTemplateOperations, workbookTemplateTool } from "./workbook-template";

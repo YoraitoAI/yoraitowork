@@ -6,7 +6,7 @@ export const EXPLORATION_OPERATIONS = [
   "table.read", "table.map", "table.filter", "table.dedupe", "table.group", "table.join", "table.to_rows",
   "query.sql", "query.duckdb",
   "data.snapshot", "data.inspect", "data.snapshots", "data.ingest", "data.records", "data.parquet", "data.contract",
-  "artifact.write", "workbook.write", "workbook.template", "document.extract",
+  "artifact.write", "workbook.write", "workbook.template", "document.extract", "document.bill_of_entry",
 ] as const;
 const ALLOWED: ReadonlySet<string> = new Set(EXPLORATION_OPERATIONS);
 const OPERATION_LIST = EXPLORATION_OPERATIONS.join(", ");
