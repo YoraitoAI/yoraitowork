@@ -62,14 +62,14 @@ function dmy(date: string): string {
   return `${day}/${month}/${year}`;
 }
 
-function bankRows(rows: BaseRow[], format: "debit-credit" | "amount" | "hdfc"): string[][] {
+function bankRows(rows: BaseRow[], format: "debit-credit" | "amount" | "split-dmy"): string[][] {
   return rows.map((row) => {
     if (format === "amount") {
       return [row.date, row.description, String(row.amount), row.reference];
     }
     const debit = row.amount < 0 ? String(Math.abs(row.amount)) : "";
     const credit = row.amount > 0 ? String(row.amount) : "";
-    if (format === "hdfc") {
+    if (format === "split-dmy") {
       return [dmy(row.date), row.description, debit, credit, row.reference];
     }
     return [row.date, row.description, debit, credit, row.reference];
@@ -89,7 +89,7 @@ function ledgerRows(rows: BaseRow[], format: "debit-credit" | "amount"): string[
 
 const BANK_HEADERS = ["Date", "Description", "Debit", "Credit", "Reference"];
 const LEDGER_HEADERS = ["Date", "Description", "Account", "Debit", "Credit", "Reference"];
-const HDFC_HEADERS = ["Date", "Narration", "Withdrawal Amt.", "Deposit Amt.", "Chq/Ref No."];
+const SPLIT_HEADERS = ["Date", "Narration", "Withdrawal Amt.", "Deposit Amt.", "Chq/Ref No."];
 const AMOUNT_BANK_HEADERS = ["Date", "Description", "Amount", "Reference"];
 const AMOUNT_LEDGER_HEADERS = ["Date", "Description", "Reference", "Amount"];
 
@@ -166,10 +166,10 @@ export function createBankRecScenario(kind: BankRecScenarioKind = "clean"): Bank
       const dmySettings = { ...settings, dateFormat: "DMY" as const };
       return {
         id: "bank-rec-dmy",
-        title: "HDFC-style DMY statement",
+        title: "Day-first statement",
         description: "DD/MM/YYYY dates, withdrawal/deposit columns, ₹ amounts.",
         settings: dmySettings,
-        bank: table(HDFC_HEADERS, bankRows(base, "hdfc").map((row) => [
+        bank: table(SPLIT_HEADERS, bankRows(base, "split-dmy").map((row) => [
           row[0]!, row[1]!, row[2] ? `₹${row[2]}` : "", row[3] ? `₹${row[3]}` : "", row[4]!,
         ])),
         ledger: table(LEDGER_HEADERS, ledgerRows(base, "debit-credit")),

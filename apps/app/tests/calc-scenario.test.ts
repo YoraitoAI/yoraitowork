@@ -23,6 +23,6 @@ describe("createCalcScenario", () => {
     const first = createCalcScenario("match");
     const second = createCalcScenario("match");
     first.workbook.name = "mutated";
-    expect(second.workbook.name).toBe("HDFC September trial balance");
+    expect(second.workbook.name).toBe("Example Co September trial balance");
   });
 });

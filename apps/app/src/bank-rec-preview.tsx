@@ -26,7 +26,7 @@ const SCENARIOS: { kind: BankRecScenarioKind; label: string }[] = [
   { kind: "duplicate", label: "Duplicate" },
   { kind: "amount_mismatch", label: "Amount gap" },
   { kind: "ambiguous", label: "Ambiguous" },
-  { kind: "dmy", label: "HDFC DMY" },
+  { kind: "dmy", label: "Day-first" },
   { kind: "amount_column", label: "Signed amount" },
   { kind: "tsv", label: "TSV" },
 ];
