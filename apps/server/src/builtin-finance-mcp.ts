@@ -55,6 +55,8 @@ export const FINANCE_SERVER_ENV_KEYS = [
   "YORAITO_ACTOR_ID",
   "YORAITO_ACTOR_NAME",
   "YORAITO_ACTOR_ROLES",
+  // Where the installer put the Tally connector. Set by the desktop itself, never by a user setting.
+  "YORAITO_TALLY_BUNDLED_COMMAND",
 ] as const;
 
 function financeServerEnvironment(env: Env): Record<string, string> {

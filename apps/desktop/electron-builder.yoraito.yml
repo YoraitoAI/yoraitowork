@@ -6,6 +6,8 @@ extraMetadata:
 publish: null
 # Merged after the base extraResources (electron-builder concatenates arrays when extending).
 extraResources:
+  - from: resources/tally-connector
+    to: tally-connector
   - from: resources/finance-mcp
     to: finance-mcp
   - from: resources/finance-mcp/duckdb-runtime
