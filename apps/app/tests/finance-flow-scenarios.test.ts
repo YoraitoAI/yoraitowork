@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createFinanceToolRegistry } from "../src/finance/tools";
-import { flowScenarioInputs, journalApprovalFlowScenario, payrollFlowScenario, revenueFlowScenario } from "../src/finance/flows/scenario";
+import { flowScenarioInputs, journalApprovalFlowScenario, payrollFlowScenario, revenueFlowScenario } from "../test-support/flow-scenarios";
 import { hashFlow, runFlow } from "../src/finance/flows";
 import { MemoryFlowApprovalStore } from "../src/finance/flows/approvals";
 import { MemoryFlowRunStateStore } from "../src/finance/flows/store";
