@@ -63,6 +63,14 @@ describe("flow run panel", () => {
       expect(container.textContent).toContain("verified");
       expect(container.textContent).toContain("run_panel");
       expect(container.textContent).toContain("Status ok");
+      // The ledger verdict stays visible; only the hashes and step receipts sit under Technical details.
+      const ledger = container.querySelector("[data-flow-ledger-line]");
+      expect(ledger?.textContent).toContain("Ledger verified");
+      expect(ledger?.closest("[data-flow-technical]")).toBeNull();
+      // Whether a result was recomputed or reused is visible without opening the hashes.
+      const summary = container.querySelector("[data-flow-step-summary]");
+      expect(summary?.textContent).toContain("2 steps, 0 from cache");
+      expect(summary?.closest("[data-flow-technical]")).toBeNull();
       expect(container.textContent).not.toContain("Your flows");
 
       const open = [...container.querySelectorAll("button")].find((button) => button.textContent === "Open");
