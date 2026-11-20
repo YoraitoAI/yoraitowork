@@ -47,6 +47,7 @@ export {
   type XlsxWorkbook,
   type XlsxWriteResult,
 } from "./xlsx-workbook.js";
+export { patchXlsxCells, type XlsxCellEdit } from "./xlsx-patch.js";
 export {
   DOCX_MIME,
   MAX_OFFICE_TEXT_CHARS,
