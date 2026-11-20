@@ -186,6 +186,25 @@ describe("costing.allocate", () => {
     expect(messages.some((message: string) => message.includes("negative basis"))).toBe(true);
   });
 
+  test("lines that add to more than a cent away from the total once rounded are reported, with the gap", async () => {
+    const even = (count: number) => ({
+      basis: "quantity",
+      heads: [{ id: "handling", label: "Handling", from: "pool" }],
+      sources: [],
+      documents: [{
+        name: "Shipment",
+        pools: [{ head: "handling", parts: [{ label: "Handling", amount: 100 }] }],
+        groups: [],
+        lines: Array.from({ length: count }, () => ({ quantity: 1 })),
+      }],
+    });
+    // 100 over 7 lines: 14.2857 each shows as 14.29, and seven of those add to 100.03.
+    const seven = (await run(even(7))).out.issues.map((issue: any) => issue.message);
+    expect(seven.some((message: string) => /Handling: the lines, each rounded to the cent, add up to 100\.03, which is 0\.03 more than the total of 100\.00/.test(message))).toBe(true);
+    // 100 over 3 lines is a cent out at most, which is not reported.
+    expect((await run(even(3))).out.issues).toEqual([]);
+  });
+
   test("a request whose bases are all in order raises none of these issues", async () => {
     const { out } = await run(request);
     expect(out.issues.filter((issue: any) => /none of it is allocated|no unit price|negative basis/.test(issue.message))).toEqual([]);

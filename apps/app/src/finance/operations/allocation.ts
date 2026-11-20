@@ -403,6 +403,15 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
     amounts: Object.fromEntries(heads.map((head) => [head.id, computed.reduce((sum, entry) => sum + entry.amounts[head.id]!, 0)])),
     totalCost: computed.reduce((sum, entry) => sum + entry.total, 0),
   };
+  // The amounts are kept exact and shown to the cent. Added up as shown, the lines can differ from the total; when
+  // they are more than a cent apart, say so by how much, so nobody finds the gap in the books later.
+  const apart = (label: string, shown: number[], total: number) => {
+    const sum = shown.reduce((acc, value) => acc + money(value), 0);
+    const gap = Math.round((sum - money(total)) * 100) / 100;
+    if (Math.abs(gap) > 0.01) issue(`${label}: the lines, each rounded to the cent, add up to ${fmt(sum)}, which is ${fmt(Math.abs(gap))} ${gap > 0 ? "more" : "less"} than the total of ${fmt(total)}.`);
+  };
+  for (const head of lineHeads) apart(head.label ?? head.id, computed.map((entry) => entry.amounts[head.id]!), totals.amounts[head.id]!);
+  apart("Total cost", computed.map((entry) => entry.total), totals.totalCost);
   set(lineTotal, [
     "Total", ...lineColumns.map(() => null), sumL("quantity", totals.quantity), null, sumL("purchase", totals.purchaseValue),
     ...(basisKind === "value" ? [] : [sumL("basis", totalBasis)]),
