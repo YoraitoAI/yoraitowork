@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createFinanceToolRegistry } from "../src/finance/tools";
-import { classifyDocumentText, OCR_MAX_FILE_BYTES, OCR_MAX_PAGE_PIXELS, pageScale, quarterTurn, type Raster } from "../src/finance/ocr";
+import { classifyDocumentText, OCR_MAX_FILE_BYTES, OCR_MAX_PAGE_PIXELS, pageScale, quarterTurn, resolveOcrLanguage, type Raster } from "../src/finance/ocr";
 
 type OcrOut = { text: string; confidence: number; pages: Array<{ page: number; rotation?: number }>; warnings: string[] };
 
@@ -94,6 +94,21 @@ describe("local document OCR", () => {
       const registry = createFinanceToolRegistry();
       await expect(registry.call("document.ocr", { path })).rejects.toThrow(/101.0 MB, over the 100 MB limit/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a language that is not shipped is refused with the ones that are, before the file is read", async () => {
+    const registry = createFinanceToolRegistry();
+    // The file does not exist: the language is checked first, so this is the error, not a missing-file error.
+    await expect(registry.call("document.ocr", { path: "/no/such/file.pdf", language: "hin" })).rejects.toThrow(/OCR language "hin" is not available in this install. Available: eng./);
+    expect(resolveOcrLanguage()).toBe("eng");
+    expect(resolveOcrLanguage(" ENG ")).toBe("eng");
+    expect(() => resolveOcrLanguage("../eng")).toThrow("is not available");
+  });
+
+  test("the language read in is reported", async () => {
+    const registry = createFinanceToolRegistry();
+    const out = await registry.call("document.ocr", { path: "test-fixtures/documents/simple.pdf", language: "eng" }) as { language: string };
+    expect(out.language).toBe("eng");
   });
 
   test("quarterTurn moves every pixel exactly", () => {
