@@ -93,13 +93,20 @@ const tallyWrite = defineFinanceTool({
   }),
   async run(input) {
     const result = await writeTallyVoucher({ voucher: input.voucher, idempotencyKey: input.idempotencyKey });
-    if (result.mode === "file" || !input.readBack) return { ...result };
+    if (result.mode === "file") return { ...result };
+    if (!input.readBack) {
+      // A voucher an earlier reply did not confirm is not done: a flow that only looks for an error must not take it for posted.
+      if (result.confirmed === false) throw new Error(`Voucher ${result.idempotencyKey} is not confirmed in Tally: an earlier reply did not say it was posted. Run it again with readBack on to settle it, or check Tally's Day Book.`);
+      return { ...result };
+    }
+    // The voucher carries this reference in Tally (the caller's own, or the idempotency key when none was given).
+    const reference = input.voucher.reference ?? result.idempotencyKey;
     const readBack = await readTallyCollection({ collection: "vouchers", from: input.voucher.date, to: input.voucher.date });
-    const matched = readBack.records.some((record) => JSON.stringify(record).includes(result.idempotencyKey));
+    const matched = readBack.records.some((record) => String((record as Record<string, unknown>).reference ?? "") === reference);
     if (!matched) {
       throw new Error(result.confirmed === false
         ? `An earlier reply from Tally did not confirm voucher ${result.idempotencyKey}, and reading the vouchers back did not find it. Check Tally's Day Book; post it under a new key only if it is missing.`
-        : `Tally accepted the voucher but reading it back did not find reference ${result.idempotencyKey}. Treat this as unconfirmed.`);
+        : `Tally accepted the voucher but reading it back did not find reference ${reference}. Treat this as unconfirmed.`);
     }
     // The voucher is in Tally: reading it back settles an earlier reply that did not say so.
     return { ...result, ok: true, readBackMatched: true };

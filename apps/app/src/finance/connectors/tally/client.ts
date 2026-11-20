@@ -68,7 +68,14 @@ export type TallyWriteResult = {
   voucherId?: string;
   /** False when Tally answered without saying whether the voucher was posted; the key is kept so it is not sent twice. */
   confirmed?: boolean;
+  /** False when the key could not be saved, so a retry under it could post the voucher again. Absent when it was saved. */
+  recorded?: boolean;
 };
+
+/** The connector could not be started, so nothing was sent to Tally. */
+export class TallyConnectError extends Error {}
+/** The connector answered the request with an error of its own (a refusal, or input it would not send). */
+export class TallyToolError extends Error {}
 
 /** Tally's answer to an Import Data request: the counters in its RESPONSE (or IMPORTRESULT) block and any LINEERROR text. */
 export type TallyImportReply = {
@@ -262,9 +269,24 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
     await writeFile(idempotencyFile, JSON.stringify(posted, null, 2), { mode: 0o600 });
     return result;
   }
-  const remember = async (result: TallyWriteResult) => {
-    posted[key] = result;
-    try { await mkdir(idempotencyDir, { recursive: true }); await writeFile(idempotencyFile, JSON.stringify(posted, null, 2), { mode: 0o600 }); } catch { /* receipt still returned */ }
+  // Save the key. Re-read the file first so a write made since the start of this call is not lost, and write through a
+  // temporary file so a crash cannot leave half a file. Returns false when it could not be saved.
+  const remember = async (result: TallyWriteResult): Promise<boolean> => {
+    try {
+      const { rename } = await import("node:fs/promises");
+      let latest: Record<string, TallyWriteResult> = {};
+      try { latest = JSON.parse(await readFile(idempotencyFile, "utf8")); } catch { /* none yet */ }
+      latest[key] = result;
+      posted = latest;
+      await mkdir(idempotencyDir, { recursive: true });
+      const temporary = `${idempotencyFile}.${process.pid}.tmp`;
+      await writeFile(temporary, JSON.stringify(latest, null, 2), { mode: 0o600 });
+      await rename(temporary, idempotencyFile);
+      return true;
+    } catch {
+      posted[key] = result;
+      return false;
+    }
   };
   const voucher = input.voucher;
   let reply: Record<string, unknown>;
@@ -288,21 +310,41 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
       },
     }, config);
   } catch (error) {
-    // A refusal (or a voucher that does not balance) posted nothing, so the key stays free for a corrected retry.
-    throw new Error(`Tally rejected the voucher: ${(error instanceof Error ? error.message : String(error)).replace(/^TallyPrime refused the voucher: /, "")}`);
+    const reason = error instanceof Error ? error.message : String(error);
+    // Nothing reached Tally (the connector would not start), or the connector answered with an error of its own: a refusal,
+    // or a voucher that does not balance. Either way nothing was posted, so the key stays free for a corrected retry.
+    if (error instanceof TallyConnectError || error instanceof TallyToolError) {
+      throw new Error(`Tally rejected the voucher: ${reason.replace(/^TallyPrime refused the voucher: /, "")}`);
+    }
+    // Anything else (a timeout, a closed connection, a reply that could not be read) happened after the request was sent,
+    // so the voucher may be in Tally. Keep the key so a retry does not post it twice.
+    const saved = await remember({ ok: false, duplicate: false, idempotencyKey: key, mode: "http", confirmed: false });
+    throw new Error(unconfirmedMessage(key, saved, `No answer from Tally (${reason}).`));
   }
-  if (reply.confirmed === false) {
-    // Tally answered without counters, so the voucher may or may not be in Tally. Keep the key so a retry does not post it twice.
-    await remember({ ok: false, duplicate: false, idempotencyKey: key, mode: "http", confirmed: false });
-    throw new Error(`Tally's reply does not say whether voucher ${key} was posted, so it will not be sent again under this key. Check Tally's Day Book, or read the vouchers back, before posting it under a new key.`);
+  const created = Number(reply.created ?? 0);
+  const altered = Number(reply.altered ?? 0);
+  if (reply.confirmed !== true) {
+    // Tally answered without counters, or the connector did not say it was confirmed: the voucher may or may not be in Tally.
+    const saved = await remember({ ok: false, duplicate: false, idempotencyKey: key, mode: "http", confirmed: false });
+    throw new Error(unconfirmedMessage(key, saved, "Tally's reply does not say whether it was posted."));
+  }
+  if (!(created + altered > 0)) {
+    // A confirmed reply that counted nothing created or altered: Tally posted nothing, so the key stays free.
+    throw new Error(`Tally rejected the voucher: Tally posted nothing (created ${created}, altered ${altered}).`);
   }
   const result: TallyWriteResult = {
     ok: true, duplicate: false, idempotencyKey: key, mode: "http", confirmed: true,
-    created: Number(reply.created ?? 0), altered: Number(reply.altered ?? 0),
+    created, altered,
     ...(typeof reply.voucher_id === "string" && reply.voucher_id ? { voucherId: reply.voucher_id } : {}),
   };
-  await remember(result);
+  if (!(await remember(result))) result.recorded = false;
   return result;
+}
+
+function unconfirmedMessage(key: string, saved: boolean, why: string): string {
+  return saved
+    ? `${why} Voucher ${key} may be in Tally, so it will not be sent again under this key. Check Tally's Day Book, or read the vouchers back, before posting it under a new key.`
+    : `${why} Voucher ${key} may be in Tally, and the key could not be saved, so a retry under it could post the voucher a second time. Check Tally's Day Book before retrying.`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -326,28 +368,38 @@ export function setTallyConnection(connect: Connect | undefined): void {
   connectOverride = connect;
 }
 
+/**
+ * The environment the Tally connector process starts with: this process's, minus every YoraitoWork setting that is not
+ * Tally's. Other connectors' credentials and the token hand-off key live in YORAITO_* variables, and the Tally connector
+ * has no use for them. Pass the real process environment as `source`.
+ */
+export function tallyConnectorEnvironment(source: Record<string, string | undefined>, config: TallyConfig): Record<string, string> {
+  const parsed = new URL(config.url);
+  const kept = Object.entries(source).filter((entry): entry is [string, string] =>
+    typeof entry[1] === "string" && (!/^YORAITO_/i.test(entry[0]) || /^YORAITO_TALLY_/i.test(entry[0])));
+  return {
+    ...Object.fromEntries(kept),
+    YORAITO_TALLY_COMPANY: config.company,
+    YORAITO_TALLY_HOST: parsed.hostname.replace(/^\[|\]$/g, ""),
+    YORAITO_TALLY_PORT: parsed.port || "9000",
+  };
+}
+
 async function startServer(config: TallyConfig): Promise<Client> {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
-  const parsed = new URL(config.url);
-  const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
   const command = config.command || "yoraito-tally-mcp";
   const transport = new StdioClientTransport({
     command,
     args: config.args ?? [],
-    env: {
-      ...environment,
-      YORAITO_TALLY_COMPANY: config.company,
-      YORAITO_TALLY_HOST: parsed.hostname.replace(/^\[|\]$/g, ""),
-      YORAITO_TALLY_PORT: parsed.port || "9000",
-    },
+    env: tallyConnectorEnvironment(process.env, config),
     stderr: "ignore",
   });
   const client = new Client({ name: "yoraitowork", version: "1" });
   try {
     await client.connect(transport);
   } catch (error) {
-    throw new Error(`Could not start the Tally connector (${command}). Install yoraito-core with its mcp extra so that yoraito-tally-mcp is on the PATH, set YORAITO_TALLY_MCP_COMMAND, or use file mode. ${error instanceof Error ? error.message : String(error)}`);
+    throw new TallyConnectError(`Could not start the Tally connector (${command}). Install yoraito-core with its mcp extra so that yoraito-tally-mcp is on the PATH, set YORAITO_TALLY_MCP_COMMAND, or use file mode. ${error instanceof Error ? error.message : String(error)}`);
   }
   return client;
 }
@@ -359,7 +411,7 @@ export async function callTallyTool(name: string, args: Record<string, unknown>,
     const result = await client.callTool({ name, arguments: args }, undefined, { timeout: config.timeoutMs });
     const content = Array.isArray(result.content) ? result.content : [];
     const text = content.map((part) => (part && typeof part === "object" && "text" in part ? String(part.text) : "")).join("");
-    if (result.isError) throw new Error(text.replace(/^Error executing tool \S+: /, "") || `${name} failed.`);
+    if (result.isError) throw new TallyToolError(text.replace(/^Error executing tool \S+: /, "") || `${name} failed.`);
     const structured = (result as { structuredContent?: Record<string, unknown> }).structuredContent;
     if (structured && typeof structured === "object") return (structured.result as Record<string, unknown> | undefined) ?? structured;
     return JSON.parse(text) as Record<string, unknown>;
