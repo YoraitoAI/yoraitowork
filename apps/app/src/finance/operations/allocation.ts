@@ -30,7 +30,7 @@ const headSchema = z.object({
   of: z.array(z.string()).optional(),
   /** Part of the total cost (default true). A head that is only shown, or only summed, is not costed. */
   costed: z.boolean().optional(),
-  /** Shown on the line table (default true). A head shown only per group (IGST, say) sets false; it cannot be costed. */
+  /** Shown on the line table (default true). A head shown only per group (a tax, say) sets false; it cannot be costed. */
   inLines: z.boolean().optional(),
 });
 const columnSchema = z.object({ field: z.string().min(1), label: z.string().min(1) });
