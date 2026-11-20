@@ -396,6 +396,21 @@ describe("flow versioning", () => {
     expect(again.version).toBe(2);
     expect(again.hash).toBe(two.hash);
   });
+
+  test("the hash shown by draft is the hash freeze stores, for a new flow and for a changed one", async () => {
+    const registry = createFinanceToolRegistry();
+    const first = flow();
+    const draftOne = await registry.call("finance.flow.draft", { flow: first, save: false }) as { hash: string };
+    const one = await registry.call("finance.flow.freeze", { flow: first }) as { hash: string };
+    expect(draftOne.hash).toBe(one.hash);
+
+    // The same flow resubmitted at version 1 is saved as version 2 once it differs; draft has to predict that.
+    const changed = { ...first, name: "Test revenue working (changed)" };
+    const draftTwo = await registry.call("finance.flow.draft", { flow: changed, save: false }) as { hash: string };
+    const two = await registry.call("finance.flow.freeze", { flow: changed }) as { version: number; hash: string };
+    expect(two.version).toBe(2);
+    expect(draftTwo.hash).toBe(two.hash);
+  });
 });
 
 import { documentExtractTool } from "../src/finance/operations";
