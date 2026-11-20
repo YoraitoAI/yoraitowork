@@ -336,6 +336,114 @@ describe("finance flows page: session side panel", () => {
   });
 });
 
+describe("finance flows page: a run you start opens for you", () => {
+  const bridge = (onRun: () => Promise<unknown>) => ({
+    invokeDesktop: async (command: string) => {
+      if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowRuns", "financeConnectorList", "financeFlowApprovals"].includes(command)) return [];
+      if (command === "financeFlowList") return [{ id: "close-report", name: "Close report", version: 1, pack: "close", frozenHash: "a".repeat(64), inputSlots: [] }];
+      if (command === "financeFlowRunStored") return onRun();
+      if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
+      if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
+      if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
+      return null;
+    },
+  });
+  const manifest = { runId: "run_new", flowId: "close-report", flowVersion: 1, finishedAt: "2026-11-01T00:00:00.000Z", runHash: "c".repeat(64), status: "ok" };
+  const clickRun = async (container: HTMLElement) => {
+    const run = [...container.querySelectorAll("button")].find((button) => button.textContent === "Run");
+    expect(run).toBeTruthy();
+    await act(async () => { run?.dispatchEvent(new MouseEvent("click", { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 10)); });
+  };
+  const reset = () => { usePanelTabStore.getState().clearSession("ses_own_run"); useUiStateStore.getState().setSidePanelState("ses_own_run", null); };
+
+  test("the run opens in the side panel and the Open run button stays as a fallback", async () => {
+    reset();
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = bridge(async () => ({ status: "ok", manifest }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => { root.render(<FinanceFlowsPage simple sessionId="ses_own_run" workspaceRoot="/tmp/workspace" />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      await clickRun(container);
+      expect(usePanelTabStore.getState().sessions.ses_own_run?.tabs.find((entry) => entry.type === "flow-run")).toMatchObject({ runId: "run_new" });
+      expect(useUiStateStore.getState().sidePanelState.ses_own_run).toBe("panel");
+      expect(container.querySelector("[data-flow-open-run]")).toBeTruthy();
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove(); reset();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+
+  test("a failed run opens too, and running again focuses its tab instead of adding a second", async () => {
+    reset();
+    const failed = { ...manifest, status: "failed", error: "Totals do not match" };
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = bridge(async () => ({ status: "failed", manifest: failed }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => { root.render(<FinanceFlowsPage simple sessionId="ses_own_run" workspaceRoot="/tmp/workspace" />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      await clickRun(container);
+      await clickRun(container);
+      const tabs = usePanelTabStore.getState().sessions.ses_own_run?.tabs.filter((entry) => entry.type === "flow-run") ?? [];
+      expect(tabs).toHaveLength(1);
+      expect(tabs[0]).toMatchObject({ runId: "run_new", status: "failed" });
+      expect(useUiStateStore.getState().sidePanelState.ses_own_run).toBe("panel");
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove(); reset();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+
+  test("with no chat session the run shows inline, and its ids and hashes sit under Technical details", async () => {
+    const withSteps = { ...manifest, steps: [{ stepId: "a", op: "table.read", mode: "executed", inputHash: "1".repeat(64), outputHash: "2".repeat(64) }, { stepId: "b", op: "table.group", mode: "cached", inputHash: "1".repeat(64), outputHash: "3".repeat(64) }] };
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = bridge(async () => ({ status: "ok", manifest: withSteps }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => { root.render(<FinanceFlowsPage simple workspaceRoot="/tmp/workspace" />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      await clickRun(container);
+      const detail = container.querySelector("[data-flow-run-detail]");
+      expect(detail).toBeTruthy();
+      expect(detail?.querySelector("[data-flow-run-summary]")?.textContent).toContain("2 steps, 1 from cache");
+      const technical = detail?.querySelector("[data-flow-technical]");
+      expect(technical).toBeTruthy();
+      // The run id and its hash are not shown above Technical details.
+      const visible = (detail?.textContent ?? "").replace(technical?.textContent ?? "", "");
+      expect(visible).not.toContain("run_new");
+      expect(visible).not.toContain("c".repeat(16));
+      expect(technical?.textContent).toContain("run_new");
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+
+  test("a run that finishes after the person left the page is not opened for them", async () => {
+    reset();
+    let finish: (value: unknown) => void = () => undefined;
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = bridge(() => new Promise((resolve) => { finish = resolve; }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => { root.render(<FinanceFlowsPage simple sessionId="ses_own_run" workspaceRoot="/tmp/workspace" />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      await clickRun(container);
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+      await act(async () => { finish({ status: "ok", manifest }); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(usePanelTabStore.getState().sessions.ses_own_run?.tabs.find((entry) => entry.type === "flow-run")).toBeUndefined();
+      expect(useUiStateStore.getState().sidePanelState.ses_own_run ?? null).toBeNull();
+    } finally {
+      container.remove(); reset();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+});
+
 describe("finance flows page: approved, ready to resume", () => {
   const mount = async (runs: unknown[]) => {
     (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {

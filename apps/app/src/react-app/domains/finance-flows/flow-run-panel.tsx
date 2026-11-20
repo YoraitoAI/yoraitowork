@@ -23,7 +23,7 @@ type RunManifest = {
   flowId: string;
   flowVersion: number;
   runHash: string;
-  status?: "ok" | "failed";
+  status?: "ok" | "failed" | "paused";
   error?: string;
   finishedAt?: string;
   inputShape?: Record<string, string[]>;
@@ -36,6 +36,12 @@ type RunManifest = {
     columnLineage: Array<{ result: string; sources: Array<{ table: string; column: string }> }>;
   }>;
 };
+
+/** One line on how much was recomputed: a reused result is trusted differently from a fresh one. */
+export function stepSummary(steps: RunStep[]): string {
+  const cached = steps.filter((step) => step.mode === "cached").length;
+  return `${steps.length} step${steps.length === 1 ? "" : "s"}, ${cached} from cache`;
+}
 
 type Evidence = {
   run?: RunManifest | null;
@@ -121,9 +127,12 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
               {run.status === "failed" ? <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[var(--yoraito-green-ink)]" />}
               <div className="min-w-0">
                 <div className="text-sm font-medium">{run.flowId} <span className="text-muted-foreground">v{run.flowVersion}</span></div>
-                                {run.error ? <div className="mt-1 text-xs text-destructive">{run.error}</div> : null}
+                {run.error ? <div className="mt-1 text-xs text-destructive">{run.error}</div> : null}
               </div>
             </div>
+
+            <p className="text-xs text-muted-foreground" data-flow-step-summary>{stepSummary(run.steps ?? [])}{run.finishedAt ? ` · finished ${new Date(run.finishedAt).toLocaleString()}` : ""}</p>
+            {evidence ? <p className="text-xs text-muted-foreground" data-flow-ledger-line>Ledger {evidence.verified ? "verified" : "not verified"} · {evidence.ledger?.length ?? 0} events</p> : null}
 
             <Section title="Inputs">
               {Object.keys(run.inputShape ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded inputs.</p> : (
