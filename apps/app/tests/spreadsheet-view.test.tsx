@@ -36,13 +36,13 @@ async function pack(): Promise<ArrayBuffer> {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-async function mount(content: { kind: "binary"; data: ArrayBuffer } | { kind: "text"; data: string }, name: string) {
+async function mount(content: { kind: "binary"; data: ArrayBuffer } | { kind: "text"; data: string }, name: string, onOpenExternally?: () => void) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
-    root.render(<QueryClientProvider client={client}><ArtifactSpreadsheetEditor name={name} content={content} onSave={() => undefined} /></QueryClientProvider>);
+    root.render(<QueryClientProvider client={client}><ArtifactSpreadsheetEditor name={name} content={content} onSave={() => undefined} onOpenExternally={onOpenExternally} /></QueryClientProvider>);
   });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1500)); });
   return { container, unmount: async () => { await act(async () => { root.unmount(); }); container.remove(); } };
@@ -50,13 +50,18 @@ async function mount(content: { kind: "binary"; data: ArrayBuffer } | { kind: "t
 
 describe("spreadsheet view", () => {
   test("a workbook with several sheets shows sheet tabs, is read-only, and switches sheets", async () => {
-    const view = await mount({ kind: "binary", data: await pack() }, "pack.xlsx");
+    let opened = 0;
+    const view = await mount({ kind: "binary", data: await pack() }, "pack.xlsx", () => { opened += 1; });
     try {
       const tabs = [...view.container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
       expect(tabs.length).toBeGreaterThan(2);
       expect(tabs).toContain("Balances");
       expect(tabs).toContain("Results");
-      expect(view.container.textContent).toContain("Read-only (several sheets)");
+      // It says why, and offers the way out.
+      expect(view.container.querySelector("[data-sheet-readonly]")?.textContent).toMatch(/has [0-9]+ sheets, and saving here would drop all but one/);
+      const external = [...view.container.querySelectorAll("button")].find((button) => button.textContent === "Open in spreadsheet app");
+      await act(async () => { external?.click(); });
+      expect(opened).toBe(1);
       expect(view.container.querySelector("input")?.hasAttribute("readonly")).toBe(true);
 
       const results = [...view.container.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Results") as HTMLElement;
