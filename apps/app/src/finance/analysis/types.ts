@@ -40,6 +40,8 @@ export const ratioAnalysisInputSchema = z.object({
 
 export const ratioAnalysisOutputSchema = z.object({
   periods: z.record(z.string(), z.record(z.string(), z.number())),
+  /** Per period, the inputs the ratios read that were not given. Absent when every input was given. */
+  missing_inputs: z.record(z.string(), z.array(z.string())).optional(),
   insights: z.array(z.string()),
 });
 
