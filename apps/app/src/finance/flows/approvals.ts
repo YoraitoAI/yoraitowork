@@ -2,7 +2,7 @@ import { sha256 } from "../hash";
 import type { FlowApproval } from "./schema";
 
 export interface FlowApprovalStore {
-  create(input: { runId: string; stepId: string; action: string; summary: string; payload: Record<string, unknown>; proposedBy: string }): Promise<FlowApproval>;
+  create(input: { runId: string; stepId: string; action: string; summary: string; payload: Record<string, unknown>; proposedBy: string; flow?: { id: string; version: number; hash: string } }): Promise<FlowApproval>;
   get(id: string): Promise<FlowApproval | null>;
   approve(id: string, approver: string, at?: string): Promise<FlowApproval>;
   list(runId?: string): Promise<FlowApproval[]>;
@@ -18,7 +18,7 @@ export class FlowApprovalError extends Error {
 export class MemoryFlowApprovalStore implements FlowApprovalStore {
   protected readonly approvals = new Map<string, FlowApproval>();
 
-  async create(input: { runId: string; stepId: string; action: string; summary: string; payload: Record<string, unknown>; proposedBy: string }): Promise<FlowApproval> {
+  async create(input: { runId: string; stepId: string; action: string; summary: string; payload: Record<string, unknown>; proposedBy: string; flow?: { id: string; version: number; hash: string } }): Promise<FlowApproval> {
     const approval: FlowApproval = {
       id: `fap_${crypto.randomUUID()}`,
       runId: input.runId,
@@ -27,6 +27,7 @@ export class MemoryFlowApprovalStore implements FlowApprovalStore {
       summary: input.summary,
       payload: structuredClone(input.payload),
       payloadHash: await sha256(input.payload),
+      ...(input.flow ? { flow: { ...input.flow } } : {}),
       status: "pending",
       proposedBy: input.proposedBy,
       proposedAt: new Date().toISOString(),

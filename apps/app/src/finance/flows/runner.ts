@@ -479,6 +479,7 @@ export async function runFlow(
           summary: step.approval?.summary ?? `${step.id} requires approval before it can run.`,
           payload: (input && typeof input === "object" && !Array.isArray(input) ? input : { value: input }) as Record<string, unknown>,
           proposedBy: "agent",
+          flow: { id: state.flow.id, version: state.flow.version, hash: state.flowHash },
         });
         state.nextIndex = index;
         state.steps = Object.fromEntries(steps);
@@ -576,6 +577,10 @@ export async function resumeFlow(
   const approval = await options.approvals.get(approvalId);
   if (!approval) return { status: "failed", manifest: null, error: `Unknown approval: ${approvalId}` };
   if (approval.status !== "approved") return { status: "paused", manifest: null, paused: { reason: "approval_required", message: "The approval is not approved.", approvalId } };
+  // An approval that records the flow it was given for only counts for that exact flow.
+  if (approval.flow && approval.flow.hash !== state.flowHash) {
+    return { status: "failed", manifest: null, error: `Approval ${approvalId} was given for flow ${approval.flow.id} version ${approval.flow.version} (${approval.flow.hash.slice(0, 12)}), not for this run's flow (${state.flowHash.slice(0, 12)}).` };
+  }
   return runFlow(state.flow, state.inputs, { ...options, resume: { state, approval } });
 }
 
