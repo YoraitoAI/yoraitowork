@@ -137,6 +137,47 @@ describe("costing.allocate", () => {
     expect(out.issues.map((issue: any) => issue.message)).toEqual(["A line points at group nope, which is not in the document; it carries no group amounts."]);
   });
 
+  test("cost that has no basis to be spread over is reported as not allocated, never shown as zero", async () => {
+    // Weights of zero: the freight pool and the group duty have nothing to be spread by.
+    const zeroBasis = {
+      ...request,
+      documents: [{
+        name: "PO-Z",
+        pools: [{ head: "insurance", parts: [{ label: "Policy", amount: 30 }] }],
+        groups: [{ key: "chairs", label: "Chairs", amounts: { duty: 120, surcharge: 0, vat: 0 } }],
+        lines: [{ group: "chairs", quantity: 10, unitPrice: 20, fields: { sku: "CH-RED", weightKg: 0 } }],
+      }],
+      sources: [],
+    };
+    const { out } = await run(zeroBasis);
+    const messages = out.issues.map((issue: any) => issue.message);
+    expect(messages.some((message: string) => /Insurance: .*30\.00.* none of it is allocated/.test(message))).toBe(true);
+    expect(messages.some((message: string) => /Chairs: .*120\.00 of Duty .* none of it is allocated/.test(message))).toBe(true);
+  });
+
+  test("a line with no unit price under a value basis, and a negative basis, are reported", async () => {
+    const valueBasis = {
+      ...request,
+      basis: "value",
+      sources: [],
+      documents: [{
+        name: "PO-V",
+        pools: [{ head: "insurance", parts: [{ label: "Policy", amount: 30 }] }],
+        groups: [],
+        lines: [{ quantity: 10, fields: { sku: "A" } }, { quantity: 5, unitPrice: -4, fields: { sku: "B" } }],
+      }],
+    };
+    const { out } = await run(valueBasis);
+    const messages = out.issues.map((issue: any) => issue.message);
+    expect(messages.some((message: string) => message.includes("has no unit price"))).toBe(true);
+    expect(messages.some((message: string) => message.includes("negative basis"))).toBe(true);
+  });
+
+  test("a request whose bases are all in order raises none of these issues", async () => {
+    const { out } = await run(request);
+    expect(out.issues.filter((issue: any) => /none of it is allocated|no unit price|negative basis/.test(issue.message))).toEqual([]);
+  });
+
   test("refuses requests that cannot be allocated as written", async () => {
     await expect(run({ ...request, heads: [...request.heads, { id: "duty", label: "x", from: "group" }] })).rejects.toThrow("Head duty is listed twice.");
     await expect(run({ ...request, heads: [{ id: "vat", label: "VAT", from: "group", inLines: false }] })).rejects.toThrow(/cannot be costed/);
