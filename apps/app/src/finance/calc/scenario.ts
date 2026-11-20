@@ -25,8 +25,8 @@ export const CALC_ROWS = [
 function createWorkbook(kind: CalcScenarioKind): WorkbookModel {
   const cachedDebit = kind === "stale" ? 1_200_000 : kind === "missing" ? undefined : 1_240_500;
   return {
-    id: "wb_hdfc_2026_09",
-    name: "HDFC September trial balance",
+    id: "wb_example_2026_09",
+    name: "Example Co September trial balance",
     sheets: [
       {
         name: "TB",

@@ -110,7 +110,7 @@ describe("parseStatement", () => {
     expect(ledger.rows[0]?.amount).toBe(125000);
   });
 
-  test("parses an HDFC-style DMY statement with ₹ and withdrawal/deposit", () => {
+  test("parses an day-first statement with ₹ and withdrawal/deposit", () => {
     const scenario = createBankRecScenario("dmy");
     const bank = parseStatement("bank", scenario.bank, scenario.settings);
     expect(bank.rows).toHaveLength(8);
