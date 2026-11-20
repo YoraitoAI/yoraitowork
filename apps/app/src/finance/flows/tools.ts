@@ -40,6 +40,17 @@ async function checkApprovalSignatures(
   return results.every(Boolean) ? "verified" : "invalid";
 }
 
+// The version a freeze would save and the hash it would store. The version is part of what is hashed, so the hash
+// is taken after the version is set. finance.flow.draft uses the same function, so the hash it shows for review is
+// the hash freeze stores. Unchanged since the latest version (also when that version was saved with such a hash):
+// keep its number. Changed: a new version.
+async function plannedFreeze(flow: FlowDefinition, latest: FlowDefinition | null): Promise<{ version: number; hash: string }> {
+  const unchanged = latest !== null && (latest.frozenHash === await hashFlow({ ...flow, version: latest.version })
+    || latest.frozenHash === await hashFlow(flow));
+  const version = !latest ? flow.version : unchanged ? latest.version : Math.max(flow.version, latest.version + 1);
+  return { version, hash: await hashFlow({ ...flow, version }) };
+}
+
 export function createFlowTools(
   registry: FinanceToolRegistry,
   options: {
@@ -71,14 +82,7 @@ export function createFlowTools(
       const errors = validateNewFlow(input.flow, registry);
       if (errors.length) throw new Error(errors.join("\n"));
       const latest = await flowStore.get(input.flow.id);
-      // The version is part of what is hashed, so the frozen hash is taken after the version is set. Hashing first
-      // stored, for every new version, the hash of the flow as given, and the runner then refused it as changed.
-      // Unchanged since the latest version (also when that version was saved with such a hash): keep its number.
-      // Changed: a new version, as before.
-      const unchanged = latest !== null && (latest.frozenHash === await hashFlow({ ...input.flow, version: latest.version })
-        || latest.frozenHash === await hashFlow(input.flow));
-      const version = !latest ? input.flow.version : unchanged ? latest.version : Math.max(input.flow.version, latest.version + 1);
-      const hash = await hashFlow({ ...input.flow, version });
+      const { version, hash } = await plannedFreeze(input.flow, latest);
       const frozen: FlowDefinition = { ...input.flow, version, frozenHash: hash };
       await flowStore.save(frozen);
       await draftStore.delete(frozen.id);
@@ -103,7 +107,7 @@ export function createFlowTools(
     async run(input) {
       const errors = validateNewFlow(input.flow, registry);
       if (errors.length === 0 && input.save !== false) await draftStore.save(input.flow);
-      return { ok: errors.length === 0, errors, hash: await hashFlow(input.flow) };
+      return { ok: errors.length === 0, errors, hash: (await plannedFreeze(input.flow, await flowStore.get(input.flow.id))).hash };
     },
   });
 
