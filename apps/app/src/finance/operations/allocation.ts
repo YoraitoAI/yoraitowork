@@ -138,6 +138,18 @@ type Built = {
   headTotalCell: Map<string, { cell: string; amount: number }>;
 };
 
+/** Why a document name cannot be an Excel sheet name as written, or null. The workbook writer would otherwise change it, and the Checks formulas would point at a sheet that does not exist. */
+function sheetNameProblem(name: string): string | null {
+  if (!name.trim()) return "it is empty";
+  if (name.length > 31) return `it is ${name.length} characters and a sheet name holds 31`;
+  const forbidden = /[\u0000-\u001f\u007f\[\]:*?\/\\]/.exec(name);
+  if (forbidden) return `it contains "${forbidden[0]}", which a sheet name cannot`;
+  if (/^'|'$/.test(name)) return "it starts or ends with an apostrophe";
+  if (name !== name.replace(/\s+/g, " ").trim()) return "it has leading, trailing or repeated spaces";
+  if (/^(history|checks)$/i.test(name)) return `"${name}" is a name the workbook reserves`;
+  return null;
+}
+
 function validate(request: AllocationRequest): void {
   const ids = new Set<string>();
   for (const head of request.heads) {
@@ -154,6 +166,8 @@ function validate(request: AllocationRequest): void {
   }
   const names = new Set<string>();
   for (const doc of request.documents) {
+    const sheetProblem = sheetNameProblem(doc.name);
+    if (sheetProblem) throw new Error(`Document name "${doc.name}" cannot be a sheet name: ${sheetProblem}. The Checks sheet refers to each document by this name, so it has to be usable as written.`);
     if (names.has(doc.name.toLowerCase())) throw new Error(`Document ${doc.name} is listed twice.`);
     names.add(doc.name.toLowerCase());
     for (const pool of doc.pools ?? []) {

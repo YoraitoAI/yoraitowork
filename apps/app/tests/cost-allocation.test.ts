@@ -137,6 +137,19 @@ describe("costing.allocate", () => {
     expect(out.issues.map((issue: any) => issue.message)).toEqual(["A line points at group nope, which is not in the document; it carries no group amounts."]);
   });
 
+  test("a document name that cannot be a sheet name is refused with the reason, not renamed behind the Checks formulas", async () => {
+    const rename = (name: string) => ({ ...request, documents: [{ ...request.documents[1]!, name }] });
+    await expect(run(rename("2026/09-X"))).rejects.toThrow('contains "/"');
+    await expect(run(rename("A".repeat(32)))).rejects.toThrow("32 characters and a sheet name holds 31");
+    await expect(run(rename("Checks"))).rejects.toThrow("reserves");
+    await expect(run(rename("'quoted"))).rejects.toThrow("apostrophe");
+    await expect(run(rename(" padded"))).rejects.toThrow("leading, trailing or repeated spaces");
+    // A name that is fine as written still works, and the Checks sheet points at exactly that sheet.
+    const { sheets, formulas } = await run(rename("PO 2026-09 X"));
+    expect(sheets).toContain("PO 2026-09 X");
+    expect(formulas.some((formula) => formula.startsWith("Checks!") && formula.includes("'PO 2026-09 X'!"))).toBe(true);
+  });
+
   test("cost that has no basis to be spread over is reported as not allocated, never shown as zero", async () => {
     // Weights of zero: the freight pool and the group duty have nothing to be spread by.
     const zeroBasis = {
