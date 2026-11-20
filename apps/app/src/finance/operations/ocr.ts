@@ -17,9 +17,12 @@ const documentOcr = defineFinanceTool({
     path: z.string().min(1),
     maxPages: z.number().int().positive().max(200).optional(),
     scale: z.number().positive().max(6).optional(),
+    /** The language to read in. Only languages shipped with the app are accepted (the default is English); the error lists them. */
+    language: z.string().min(1).optional(),
   }),
   outputSchema: z.object({
     path: z.string(),
+    language: z.string(),
     text: z.string(),
     confidence: z.number(),
     engine: z.string(),

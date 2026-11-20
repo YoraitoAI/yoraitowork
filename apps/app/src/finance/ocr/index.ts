@@ -1,6 +1,6 @@
 /** `rotation`: the clockwise quarter-turn (0, 90, 180 or 270 degrees) the page was read at; set when it was not read upright. */
 export type OcrPage = { page: number; text: string; confidence: number; rotation?: number };
-export type OcrResult = { text: string; confidence: number; engine: string; pages: OcrPage[]; warnings: string[]; sha256: string };
+export type OcrResult = { text: string; confidence: number; engine: string; language: string; pages: OcrPage[]; warnings: string[]; sha256: string };
 
 type TesseractModule = typeof import("tesseract.js");
 
@@ -9,8 +9,24 @@ async function requireFromHere() {
   return createRequire(import.meta.url);
 }
 
-export function ocrEngineAvailability(): { engine: "tesseract.js"; available: true; language: "eng" } {
-  return { engine: "tesseract.js", available: true, language: "eng" };
+/**
+ * The languages whose recognition data ships with the app, one `@tesseract.js-data/<code>` package each. Adding a language is
+ * adding its package, listing it here and in the installer copy (scripts/copy-finance-assets.mjs).
+ */
+export const OCR_LANGUAGES: readonly string[] = ["eng"];
+export const DEFAULT_OCR_LANGUAGE = "eng";
+
+/** The language to read in: the one asked for, or English. One that is not shipped is refused with the ones that are, never read as English. */
+export function resolveOcrLanguage(requested?: string): string {
+  const language = (requested ?? DEFAULT_OCR_LANGUAGE).trim().toLowerCase();
+  if (!OCR_LANGUAGES.includes(language)) {
+    throw new Error(`OCR language "${requested}" is not available in this install. Available: ${OCR_LANGUAGES.join(", ")}.`);
+  }
+  return language;
+}
+
+export function ocrEngineAvailability(): { engine: "tesseract.js"; available: true; language: string; languages: readonly string[] } {
+  return { engine: "tesseract.js", available: true, language: DEFAULT_OCR_LANGUAGE, languages: OCR_LANGUAGES };
 }
 
 async function pdfiumWasmBinary(): Promise<ArrayBuffer | undefined> {
@@ -38,15 +54,15 @@ async function tesseractCorePath(require: NodeJS.Require): Promise<string> {
   }
 }
 
-async function createOcrWorker() {
+async function createOcrWorker(language: string) {
   const require = await requireFromHere();
   const tesseract = require("tesseract.js") as TesseractModule;
-  const data = require("@tesseract.js-data/eng") as { langPath: string };
+  const data = require(`@tesseract.js-data/${language}`) as { langPath: string };
   const corePath = await tesseractCorePath(require);
   const { join } = await import("node:path");
   const { tmpdir } = await import("node:os");
   const cachePath = process.env.YORAITO_OCR_CACHE_DIR?.trim() || join(tmpdir(), "yoraito-ocr-cache");
-  return tesseract.createWorker("eng", 1, {
+  return tesseract.createWorker(language, 1, {
     corePath,
     langPath: data.langPath,
     gzip: true,
@@ -149,7 +165,9 @@ function turnedWarning(pages: Array<{ page: number; rotation?: number }>): strin
   return `${turned.length === 1 ? "Page" : "Pages"} ${turned.map((page) => `${page.page} (${page.rotation}°)`).join(", ")} ${turned.length === 1 ? "was" : "were"} sideways or upside down and ${turned.length === 1 ? "was" : "were"} read turned clockwise as shown.`;
 }
 
-export async function ocrFile(input: { path: string; maxPages?: number; scale?: number; notes?: string[] }): Promise<OcrResult> {
+export async function ocrFile(input: { path: string; maxPages?: number; scale?: number; language?: string; notes?: string[] }): Promise<OcrResult> {
+  // Checked first, before the file is read: a language that is not shipped costs nothing to refuse.
+  const language = resolveOcrLanguage(input.language);
   const { readFile } = await import("node:fs/promises");
   const { createHash } = await import("node:crypto");
   const { stat } = await import("node:fs/promises");
@@ -162,13 +180,13 @@ export async function ocrFile(input: { path: string; maxPages?: number; scale?: 
   const lower = input.path.toLowerCase();
   const warnings = [...(input.notes ?? [])];
   // One engine for the whole file: starting a worker loads the engine and the language data, which used to happen for every page.
-  const worker = await createOcrWorker();
+  const worker = await createOcrWorker(language);
   const recognize: Recognizer = async (image) => {
     const result = await worker.recognize(image as unknown as Parameters<typeof worker.recognize>[0]);
     return { text: result.data.text.trim(), confidence: Number(result.data.confidence ?? 0) };
   };
   try {
-    return await ocrWith(recognize, bytes, lower, sha256, warnings, input);
+    return { ...(await ocrWith(recognize, bytes, lower, sha256, warnings, input)), language };
   } finally {
     await worker.terminate().catch(() => undefined);
   }
@@ -176,7 +194,7 @@ export async function ocrFile(input: { path: string; maxPages?: number; scale?: 
 
 async function ocrWith(
   recognize: Recognizer, bytes: Uint8Array, lower: string, sha256: string, warnings: string[], input: { maxPages?: number; scale?: number },
-): Promise<OcrResult> {
+): Promise<Omit<OcrResult, "language">> {
   if (lower.endsWith(".pdf")) {
     const { PDFiumLibrary } = await import("@hyzyla/pdfium");
     const wasmBinary = await pdfiumWasmBinary();
