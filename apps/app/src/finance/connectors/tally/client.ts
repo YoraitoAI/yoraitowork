@@ -251,8 +251,10 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
   const key = input.idempotencyKey?.trim() || createHash("sha256").update(JSON.stringify(input.voucher)).digest("hex");
   const { mkdir, readFile, writeFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
-  const { tmpdir } = await import("node:os");
-  const idempotencyDir = config.outboxDir ?? process.env.YORAITO_TALLY_IDEMPOTENCY_DIR ?? config.xmlDir ?? tmpdir();
+  // The record of what was already posted has to outlive a restart and a temp-folder clean-up, or a retry posts the
+  // voucher again. With no folder configured the write is refused rather than kept somewhere that can be cleared.
+  const idempotencyDir = config.outboxDir ?? process.env.YORAITO_TALLY_IDEMPOTENCY_DIR ?? config.xmlDir;
+  if (!idempotencyDir) throw new Error("No folder is set for the record of posted vouchers, so nothing was sent to Tally. Set YORAITO_TALLY_IDEMPOTENCY_DIR (the desktop app sets it for each client).");
   const idempotencyFile = join(idempotencyDir, "posted.json");
   let posted: Record<string, TallyWriteResult> = {};
   try { posted = JSON.parse(await readFile(idempotencyFile, "utf8")); } catch { /* first write */ }
@@ -385,10 +387,39 @@ export function tallyConnectorEnvironment(source: Record<string, string | undefi
   };
 }
 
+const BUNDLED_CONNECTOR = "yoraito-tally-mcp";
+
+/**
+ * The program the Tally connector starts. The bundled connector is always allowed. Any other program, a custom
+ * connector, has to be named by its full path and be on the approved list, YORAITO_TALLY_ALLOWED_COMMANDS (a JSON
+ * array of full paths). A name that is not on the list is refused with the reason and never started. The list has
+ * to be written by whoever administers the install, not by the same place that holds the connection settings;
+ * otherwise a changed connection setting could approve itself.
+ */
+export function resolveTallyCommand(command: string | undefined, environment: Record<string, string | undefined> = process.env): string {
+  const wanted = command?.trim() || BUNDLED_CONNECTOR;
+  if (wanted === BUNDLED_CONNECTOR) return wanted;
+  const same = (a: string, b: string) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+  const normal = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!/^(?:[a-zA-Z]:[\\/]|\/)/.test(wanted)) {
+    throw new TallyConnectError(`The Tally connector command "${wanted}" is not a full path. A custom connector must be given by its full path and listed in YORAITO_TALLY_ALLOWED_COMMANDS; leave the command empty to use the bundled ${BUNDLED_CONNECTOR}.`);
+  }
+  let allowed: unknown = [];
+  const raw = environment.YORAITO_TALLY_ALLOWED_COMMANDS?.trim();
+  if (raw) {
+    try { allowed = JSON.parse(raw); } catch { throw new TallyConnectError("YORAITO_TALLY_ALLOWED_COMMANDS must be a JSON array of full paths."); }
+  }
+  if (!Array.isArray(allowed) || !allowed.every((entry) => typeof entry === "string")) throw new TallyConnectError("YORAITO_TALLY_ALLOWED_COMMANDS must be a JSON array of full paths.");
+  if (!(allowed as string[]).some((entry) => same(normal(entry), normal(wanted)))) {
+    throw new TallyConnectError(`The Tally connector command "${wanted}" is not on the approved list, so it was not started. Add its full path to YORAITO_TALLY_ALLOWED_COMMANDS, or leave the command empty to use the bundled ${BUNDLED_CONNECTOR}.`);
+  }
+  return wanted;
+}
+
 async function startServer(config: TallyConfig): Promise<Client> {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
-  const command = config.command || "yoraito-tally-mcp";
+  const command = resolveTallyCommand(config.command);
   const transport = new StdioClientTransport({
     command,
     args: config.args ?? [],
