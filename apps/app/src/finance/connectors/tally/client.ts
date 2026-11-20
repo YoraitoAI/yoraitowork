@@ -398,9 +398,12 @@ const BUNDLED_CONNECTOR = "yoraito-tally-mcp";
  */
 export function resolveTallyCommand(command: string | undefined, environment: Record<string, string | undefined> = process.env): string {
   const wanted = command?.trim() || BUNDLED_CONNECTOR;
-  if (wanted === BUNDLED_CONNECTOR) return wanted;
+  // The installer ships the connector and the app records where (YORAITO_TALLY_BUNDLED_COMMAND); a development run has none and uses the PATH.
+  const bundled = environment.YORAITO_TALLY_BUNDLED_COMMAND?.trim();
+  if (wanted === BUNDLED_CONNECTOR) return bundled || wanted;
   const same = (a: string, b: string) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
   const normal = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (bundled && same(normal(bundled), normal(wanted))) return wanted;
   if (!/^(?:[a-zA-Z]:[\\/]|\/)/.test(wanted)) {
     throw new TallyConnectError(`The Tally connector command "${wanted}" is not a full path. A custom connector must be given by its full path and listed in YORAITO_TALLY_ALLOWED_COMMANDS; leave the command empty to use the bundled ${BUNDLED_CONNECTOR}.`);
   }
@@ -430,7 +433,7 @@ async function startServer(config: TallyConfig): Promise<Client> {
   try {
     await client.connect(transport);
   } catch (error) {
-    throw new TallyConnectError(`Could not start the Tally connector (${command}). Install yoraito-core with its mcp extra so that yoraito-tally-mcp is on the PATH, set YORAITO_TALLY_MCP_COMMAND, or use file mode. ${error instanceof Error ? error.message : String(error)}`);
+    throw new TallyConnectError(`Could not start the Tally connector (${command}). This install has no bundled connector: install yoraito-core with its mcp extra so that yoraito-tally-mcp is on the PATH, set YORAITO_TALLY_MCP_COMMAND, or use file mode. ${error instanceof Error ? error.message : String(error)}`);
   }
   return client;
 }

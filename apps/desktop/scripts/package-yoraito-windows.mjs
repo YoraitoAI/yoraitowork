@@ -71,12 +71,36 @@ function stageWindowsDuckdb() {
   if (!existsSync(staged)) throw new Error("Windows DuckDB binding was not staged into finance-mcp.");
 }
 
+/**
+ * The Tally connector (yoraito-core's yoraito-tally-mcp, built as a standalone program) ships beside the app so a
+ * normal install can connect to TallyPrime without environment variables. YORAITO_TALLY_CONNECTOR_DIR names the
+ * folder that holds yoraito-tally-mcp.exe and everything it needs. Without it the installer is built with no connector
+ * (loudly), or the build stops when YORAITO_REQUIRE_TALLY_CONNECTOR=1, which a release build should set.
+ */
+function stageTallyConnector() {
+  const staged = join(desktopRoot, "resources", "tally-connector");
+  rmSync(staged, { recursive: true, force: true });
+  mkdirSync(staged, { recursive: true });
+  const source = process.env.YORAITO_TALLY_CONNECTOR_DIR?.trim();
+  const program = source ? join(source, "yoraito-tally-mcp.exe") : "";
+  if (source && existsSync(program)) {
+    cpSync(source, staged, { recursive: true, dereference: true });
+    console.log(`Tally connector staged from ${source}`);
+    return;
+  }
+  const reason = source ? `${program} does not exist` : "YORAITO_TALLY_CONNECTOR_DIR is not set";
+  if (process.env.YORAITO_REQUIRE_TALLY_CONNECTOR === "1") throw new Error(`No Tally connector to ship: ${reason}.`);
+  writeFileSync(join(staged, "README.txt"), "This build has no Tally connector. Build it from yoraito-core and set YORAITO_TALLY_CONNECTOR_DIR."+String.fromCharCode(10));
+  console.warn(`WARNING: this installer has no Tally connector (${reason}). TallyPrime will not connect without one on the PATH.`);
+}
+
 run(process.execPath, [resolve(repoRoot, "scripts/check-no-ee.mjs")], { cwd: repoRoot });
 run(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["--filter", "@openwork/desktop", "build:electron:yoraito"], {
   cwd: repoRoot,
   env: { ...process.env, TARGET: target },
 });
 stageWindowsDuckdb();
+stageTallyConnector();
 
 mkdirSync(output, { recursive: true });
 const builderTarget = isWindows ? "nsis" : "zip";

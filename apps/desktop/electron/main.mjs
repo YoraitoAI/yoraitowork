@@ -100,6 +100,7 @@ import { attachFloatingViewWindow, floatingViewWindowOptions } from "./floating-
 import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.mjs";
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import { installYoraitoNetworkPolicy } from "./yoraito-network-policy.mjs";
+import { bundledTallyCommand } from "./tally-connector.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
 import { startSourceWatcher } from "./source-watcher.mjs";
 import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-demo.mjs";
@@ -427,6 +428,9 @@ if (DESKTOP_DISTRIBUTION.flavor === "yoraito") {
   // Keep the whole standalone app self-contained: no shared OpenWork server
   // registry, desktop bootstrap, engine database, or OpenCode config.
   Object.assign(process.env, yoraitoIsolationEnv(userDataPath));
+  // The Tally connector that ships with the installer. Set here, by the app, so it needs no approved-list entry.
+  const bundledTally = app.isPackaged ? bundledTallyCommand(process.resourcesPath) : null;
+  if (bundledTally) process.env.YORAITO_TALLY_BUNDLED_COMMAND = bundledTally;
 }
 const desktopStartupLog = createStartupLog({ directory: path.join(userDataPath, "logs") });
 const endAppReady = startupPhase("app.ready");

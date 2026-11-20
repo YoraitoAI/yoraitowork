@@ -192,6 +192,17 @@ describe("Tally through yoraito-core's connector", () => {
     expect(() => resolveTallyCommand(custom, { YORAITO_TALLY_ALLOWED_COMMANDS: "{}" })).toThrow("must be a JSON array of full paths");
   });
 
+  test("an install that ships the connector uses it without any approved list", () => {
+    const shipped = process.platform === "win32" ? "C:/Apps/Work/resources/tally-connector/yoraito-tally-mcp.exe" : "/opt/work/resources/tally-connector/yoraito-tally-mcp";
+    const env = { YORAITO_TALLY_BUNDLED_COMMAND: shipped };
+    // Left empty, or saved as the default name: the shipped program, no environment variables needed.
+    expect(resolveTallyCommand(undefined, env)).toBe(shipped);
+    expect(resolveTallyCommand("yoraito-tally-mcp", env)).toBe(shipped);
+    // Saved as its own full path: accepted. Any other program still needs the approved list.
+    expect(resolveTallyCommand(shipped, env)).toBe(shipped);
+    expect(() => resolveTallyCommand(process.platform === "win32" ? "C:/tools/other.exe" : "/opt/other", env)).toThrow("is not on the approved list");
+  });
+
   test("with no folder for the record of posted vouchers nothing is sent", async () => {
     const { imports } = await fakeConnector({ confirmed: true });
     delete process.env.YORAITO_TALLY_IDEMPOTENCY_DIR;
