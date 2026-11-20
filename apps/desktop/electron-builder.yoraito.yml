@@ -10,6 +10,12 @@ extraResources:
     to: finance-mcp
   - from: resources/finance-mcp/duckdb-runtime
     to: finance-mcp/duckdb-runtime
+  # electron-builder leaves a node_modules folder out of the copy above, so the OCR packages (tesseract.js, its core, its
+  # language data and their dependencies) never reached the installer. Name the folder itself and keep everything in it.
+  - from: resources/finance-mcp/node_modules
+    to: finance-mcp/node_modules
+    filter:
+      - "**/*"
 mac:
   icon: resources/icons/yoraito.icns
 linux:

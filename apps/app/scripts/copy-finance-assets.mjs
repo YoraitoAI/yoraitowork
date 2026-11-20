@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,28 +14,33 @@ console.log(`copied ${source} -> ${destination}`);
 // tesseract.js's own location, which also picks the versions it was installed with (never a stray node_modules above the repo).
 const appRequire = createRequire(import.meta.url);
 const tesseractRequire = createRequire(appRequire.resolve("tesseract.js/package.json"));
-const ocrPackages = [
-  { name: "tesseract.js", from: [appRequire], required: true },
-  { name: "@tesseract.js-data/eng", from: [appRequire], required: true },
-  { name: "tesseract.js-core", from: [tesseractRequire, appRequire], required: true },
-  ...["bmp-js", "idb-keyval", "is-url", "node-fetch", "opencollective-postinstall", "regenerator-runtime", "wasm-feature-detect", "zlibjs"]
-    .map((name) => ({ name, from: [tesseractRequire, appRequire], required: false })),
-];
-for (const { name, from, required } of ocrPackages) {
-  let packageRoot;
-  for (const resolver of from) {
-    try { packageRoot = dirname(resolver.resolve(`${name}/package.json`)); break; } catch { /* try the next location */ }
+// The engine, its core and the language data must be there; everything else is the engine's own runtime dependency tree,
+// copied whole so a dependency added by an upgrade (or one this list forgot, like node-fetch's whatwg-url) is not missing.
+const required = new Set(["tesseract.js", "@tesseract.js-data/eng", "tesseract.js-core"]);
+const copied = new Set();
+function copyOcrPackage(name, resolvers) {
+  if (copied.has(name)) return;
+  let packageJson;
+  for (const resolver of resolvers) {
+    try { packageJson = resolver.resolve(`${name}/package.json`); break; } catch { /* try the next location */ }
   }
-  if (!packageRoot) {
+  if (!packageJson) {
     // A missing engine, core or language file would ship an app whose OCR fails on first use: stop the build instead.
-    if (required) throw new Error(`OCR package ${name} could not be found, so the sidecar would ship without working OCR.`);
+    if (required.has(name)) throw new Error(`OCR package ${name} could not be found, so the sidecar would ship without working OCR.`);
     console.warn(`OCR package ${name} not found; skipped`);
-    continue;
+    return;
   }
+  copied.add(name);
+  const packageRoot = dirname(packageJson);
   const target = join(appRoot, "dist-finance-mcp", "node_modules", name);
   cpSync(packageRoot, target, { recursive: true, dereference: true });
   console.log(`copied ${packageRoot} -> ${target}`);
+  // Its runtime dependencies resolve from where it was installed (under pnpm, not from this app).
+  const own = createRequire(packageJson);
+  const dependencies = Object.keys(JSON.parse(readFileSync(packageJson, "utf8")).dependencies ?? {});
+  for (const dependency of dependencies) copyOcrPackage(dependency, [own, ...resolvers]);
 }
+for (const name of required) copyOcrPackage(name, name === "tesseract.js-core" ? [tesseractRequire, appRequire] : [appRequire]);
 // Keep DuckDB's native bindings resolvable beside the standalone sidecar.
 for (const name of ["@duckdb/node-api", "@duckdb/node-bindings", "@duckdb/node-bindings-darwin-arm64", "@duckdb/node-bindings-darwin-x64"]) {
   try {
