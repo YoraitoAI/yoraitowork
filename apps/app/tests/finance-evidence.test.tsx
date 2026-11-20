@@ -77,3 +77,48 @@ describe("finance evidence card", () => {
     expect(html).toContain('data-status="blocked"');
   });
 });
+
+describe("finance evidence card: any tabular result is a table, whatever the tool", () => {
+  const html = (output: unknown, toolName = "yoraito-finance_query_duckdb") =>
+    renderToStaticMarkup(<FinanceEvidenceCard part={part({ toolName, output: JSON.stringify(output) })} />);
+
+  test("a query result (columns and records) shows its rows, first column as the label", () => {
+    const out = html({ columns: ["region", "units", "sales"], rows: [{ region: "North", units: 12, sales: 340.5 }, { region: "South", units: 7, sales: 90 }], truncated: false });
+    expect(out).toContain('data-testid="finance-evidence-statement"');
+    expect(out).toContain("North");
+    expect(out).toContain("340.50");
+    expect(out).toContain("2 rows");
+  });
+
+  test("a table result (headers and records) reads the same way, with other column names", () => {
+    const out = html({ headers: ["sku", "stock"], rows: [{ sku: "A-1", stock: 3 }, { sku: "B-2", stock: null }] }, "yoraito-finance_table_read");
+    expect(out).toContain('data-testid="finance-evidence-statement"');
+    expect(out).toContain("A-1");
+  });
+
+  test("records without declared columns take them from the first record", () => {
+    const out = html({ rows: [{ account: "1000", balance: 5 }] });
+    expect(out).toContain('data-testid="finance-evidence-statement"');
+    expect(out).toContain("1 row");
+  });
+
+  test("a cut-off result and hidden columns are said, not hidden", () => {
+    const wide = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`c${i}`, i]));
+    const out = html({ rows: [wide], truncated: true });
+    expect(out).toContain("cut off");
+    expect(out).toContain("3 more columns are in the technical details");
+  });
+
+  test("a result that already is a statement keeps its own labels and styles", () => {
+    const out = html({ title: "Cost summary", columns: ["Amount"], rows: [{ label: "Materials", values: [10], style: "normal" }, { label: "Total", values: [10], style: "total" }] }, "yoraito-finance_report_anything");
+    expect(out).toContain("Materials");
+    expect(out).toContain("Total");
+  });
+
+  test("results that are not tables are left to the other readings", () => {
+    expect(html({ rows: [{ only: 1 }] })).not.toContain('data-testid="finance-evidence-statement"');
+    expect(html({ rows: ["a", "b"] })).not.toContain('data-testid="finance-evidence-statement"');
+    expect(html({ rows: [] })).not.toContain('data-testid="finance-evidence-statement"');
+    expect(html({ cash_conversion_cycle: 47, dso: 44 })).toContain("Cash Conversion Cycle");
+  });
+});
