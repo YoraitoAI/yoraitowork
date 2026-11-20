@@ -1,37 +1,14 @@
 import { chatLocalModel, type LocalModelConfig } from "../local-model/client";
+import type { FinanceToolDescriptor } from "../tools/registry";
+import { operationCatalog } from "./author-catalog";
 import { validateNewFlow } from "./runner";
 import { flowDefinitionSchema, type FlowDefinition } from "./schema";
 
-const OPERATIONS = `Available operations:
-- table.read {content, headerRow?} -> table {headers, rows}
-- table.map {table, mapping: {sourceColumn: semanticName}}
-- table.filter {table, column, equals?}
-- table.dedupe {table, key}
-- table.group {table, by: [column], aggregates: [{column, op:"sum"|"count"|"avg", as}]}
-- table.to_rows {table} -> rows array
-- data.ingest {sources:[{path,table?,label?}], entity?, period?, snapshotId?} -> snapshot + Parquet
-- data.snapshot {sourceFiles:[{path,label?}], entity?, period?, snapshotId?} -> immutable snapshot
-- data.parquet {snapshotId, file, table} -> Parquet table
-- query.duckdb {snapshotId, sql} -> rows with lineage
-- data.records {tables:[{table,records,filename?}], entity?, period?} -> snapshot + Parquet
-- document.extract {path, format?: "text"|"pdf", maxChars?} -> {text, chars, sha256}
-- document.layout {path, pages?} -> words with x positions per line (to write a layout spec)
-- document.read_layout {path, spec} -> {data, warnings}: a fixed-layout PDF form read by a layout spec (data, not code)
-- costing.allocate {path, basis?: "value"|"quantity"|{field}, heads:[{id, label, from:"group"|"pool"|"sum", of?, costed?, inLines?}], sources?:[{id, label, amounts, allocatedBefore?}], documents:[{name, shares?:[{source, of, amount}], pools?:[{head, parts:[{label, amount} or {label, source, head}]}], groups?:[{key, quantity?, amounts}], lines:[{group?, quantity, unitPrice?, fields?}], checks?}]} -> per-line costs, formula workbook, checks, issues (any cost allocation; rules are data)
-- data.inspect {snapshotId} -> manifest
-- data.contract {snapshotId, table, columns:[{name,type?}], allowExtraColumns?} -> schema gate
-- workbook.write {path, sheets:[{name, header?: boolean, rows}]} (a cell may be {formula:"SUM(B2:B9)", value?}; text is never a formula)
-- workbook.template {templatePath, path, cells:[{sheet, cell, value?, formula?, source?}]}
-- check.equals {label, actual, expected, tolerance?}
-- check.trial_balance {report: <data of a finance.quickbooks.trial_balance step>, label?, tolerance?} -> fails unless debits equal credits
-- artifact.write {path, content, encoding?: "utf8"|"base64"}
-- report.pack {path, title, items, cells, lineage?, evidence?}
-- report.statements {path (.xlsx or .pdf), format?: "xlsx"|"pdf", title, entity, period, basis?, preparedBy?, statements:[{title, columns:[text], rows:[{label, values:[number], style?:"normal"|"heading"|"subtotal"|"total", indent?}]} or {title?, quickbooks: <data of a finance.quickbooks report step>, sheetName?}]} -> formatted Excel pack (default) or PDF
-Use only these operations. A flow is data; do not invent client-specific operation names.`;
-
-const SYSTEM = `You draft Yoraito finance flows. Return ONLY one JSON object, no markdown.
+const systemPrompt = (catalog: string) => `You draft Yoraito finance flows. Return ONLY one JSON object, no markdown.
 Schema: {"schemaVersion":1,"id":"slug","name":"name","version":1,"createdAt":"ISO date","inputSlots":[{"name":"snake_case","label":"Human label","required":true}],"steps":[{"id":"snake_case","op":"operation","needs":["prior step id"],"input":{}}],"outputs":[{"name":"name","from":"steps.stepId"}]}
-${OPERATIONS}
+Available operations (input fields; "?" marks an optional one; -> the keys it returns):
+${catalog}
+Use only these operations. A flow is data; do not invent client-specific operation names.
 Rules:
 - Inputs are referenced as {{inputs.name}}.
 - Every input slot must be used by at least one step.
@@ -50,7 +27,7 @@ Example document flow: {"schemaVersion":1,"id":"doc","name":"Doc","version":1,"c
 - Keep flows small: 2-6 steps.`;
 
 export async function draftFlowWithLocalModel(
-  input: { description: string; config: LocalModelConfig; inputs?: string[]; tools: { get(name: string): unknown } },
+  input: { description: string; config: LocalModelConfig; inputs?: string[]; tools: { get(name: string): unknown; list(): FinanceToolDescriptor[] } },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ flow: FlowDefinition; raw: string }> {
   const reply = await chatLocalModel({
@@ -59,7 +36,7 @@ export async function draftFlowWithLocalModel(
     timeoutMs: input.config.timeoutMs ?? 180_000,
     maxTokens: input.config.maxTokens ?? 2_000,
   }, [
-    { role: "system", content: SYSTEM },
+    { role: "system", content: systemPrompt(operationCatalog(input.tools.list())) },
     {
       role: "user",
       content: `Draft a flow for this finance task. Available inputs: ${(input.inputs ?? []).join(", ") || "infer them"}.\n\nTask: ${input.description}`,
