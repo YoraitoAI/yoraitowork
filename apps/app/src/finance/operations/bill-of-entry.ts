@@ -130,7 +130,7 @@ export function parseBillOfEntry(pages: PdfPageLines[]): { billOfEntry: BillOfEn
 export const billOfEntryReadTool = defineFinanceTool({
   name: "document.bill_of_entry",
   title: "Read a customs bill of entry",
-  description: "Read an Indian customs bill of entry PDF printed from ICEGATE (into-bond W, ex-bond X or home consumption H): BE number, date and type, airway bill and IGM, the warehousing BE an ex-bond clears from, challans, exchange rates, every invoice and item, and per item the assessable value and duty by head (BCD, SWS, IGST, health cess). Values are read by position on the form; totals are checked against the printed summary and any mismatch is returned as a warning. Scanned copies are not read.",
+  description: "DEPRECATED: use document.read_layout with the layout spec (layouts/icegate-bill-of-entry.json), which returns the same data; this tool will be removed. Read an Indian customs bill of entry PDF printed from ICEGATE (into-bond W, ex-bond X or home consumption H): BE number, date and type, airway bill and IGM, the warehousing BE an ex-bond clears from, challans, exchange rates, every invoice and item, and per item the assessable value and duty by head (BCD, SWS, IGST, health cess). Values are read by position on the form; totals are checked against the printed summary and any mismatch is returned as a warning. Scanned copies are not read.",
   category: "data",
   sideEffect: "read",
   inputSchema: z.object({ path: z.string().min(1) }),

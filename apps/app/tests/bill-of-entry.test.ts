@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { degrees, PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 
-import { billOfEntryReadTool, type BillOfEntry } from "../src/finance/operations";
+import icegateSpec from "../src/finance/layouts/icegate-bill-of-entry.json";
+import { billOfEntryReadTool, documentReadLayoutTool, type BillOfEntry } from "../src/finance/operations";
 
 // A synthetic bill of entry laid out like the ICEGATE assessed copy: labels and values at the positions the real form
 // prints them. Every number, name and code here is made up.
@@ -211,4 +212,24 @@ describe("document.bill_of_entry", () => {
     doc.addPage([612, 792]).drawText("Tax invoice 123", { x: 50, y: 700, size: 12, font });
     await expect(read(await doc.save())).rejects.toThrow(/not an ICEGATE bill of entry/);
   });
+});
+
+describe("the generic layout reader covers the same bills", () => {
+  // document.bill_of_entry is a typed wrapper over document.read_layout and one spec file. This proves the generic
+  // path alone returns the same data, so the wrapper can be retired without losing anything.
+  for (const [name, make] of [["ex-bond", exBond], ["warehousing", inBond]] as const) {
+    test(`document.read_layout with the spec returns what document.bill_of_entry returns: ${name}`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "yoraito-be-"));
+      try {
+        const path = join(dir, "be.pdf");
+        writeFileSync(path, await make());
+        const typed = await billOfEntryReadTool.run({ path }) as Read;
+        const generic = await documentReadLayoutTool.run({ path, spec: icegateSpec as never }) as { data: unknown; warnings: string[] };
+        expect(generic.warnings).toEqual(typed.warnings);
+        expect(generic.data).toMatchObject(JSON.parse(JSON.stringify(typed.billOfEntry)));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });
