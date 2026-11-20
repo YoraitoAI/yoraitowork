@@ -1,4 +1,4 @@
-import { cellInputFromText, openXlsxWorkbook, sheetGridRows, writeXlsxWorkbook } from "@openwork/workbook";
+import { cellInputFromText, columnLetters, openXlsxWorkbook, patchXlsxCells, sheetGridRows, writeXlsxWorkbook, type XlsxCellEdit } from "@openwork/workbook";
 
 import type { Data } from "./open-target";
 
@@ -162,5 +162,31 @@ export async function serializeSpreadsheet(name: string, rows: SpreadsheetRows):
     { name: "Sheet1", header: false, rows: rows.map((row) => row.map((value) => cellInputFromText(String(value ?? "")))) },
   ]);
 
+  return { kind: "binary", data: toArrayBuffer(bytes) };
+}
+
+/**
+ * Saves the edited grid back into the file it came from. A workbook is changed cell by cell in place, so the formulas,
+ * styles, number formats, column widths and other sheets that the grid does not show are kept; only the cells the person
+ * changed are written, as values (text is never turned into a formula). Delimited files are rewritten as text.
+ *
+ * `baseRows` is the grid as it was loaded and `sheetName` the sheet that was edited.
+ */
+export async function saveSpreadsheet(input: { name: string; content: Data; rows: SpreadsheetRows; baseRows: SpreadsheetRows; sheetName?: string }): Promise<Data> {
+  const ext = extension(input.name);
+  if (ext !== "xlsx" || input.content.kind !== "binary" || !input.sheetName) return serializeSpreadsheet(input.name, input.rows);
+
+  const edits: XlsxCellEdit[] = [];
+  const height = Math.max(input.rows.length, input.baseRows.length);
+  for (let row = 0; row < height; row += 1) {
+    const width = Math.max(input.rows[row]?.length ?? 0, input.baseRows[row]?.length ?? 0);
+    for (let column = 0; column < width; column += 1) {
+      const next = String(input.rows[row]?.[column] ?? "");
+      if (next === String(input.baseRows[row]?.[column] ?? "")) continue;
+      edits.push({ sheet: input.sheetName, cell: `${columnLetters(column + 1)}${row + 1}`, value: cellInputFromText(next) as XlsxCellEdit["value"] });
+    }
+  }
+  if (edits.length === 0) return input.content;
+  const { bytes } = await patchXlsxCells(workbookBytes(input.content), edits);
   return { kind: "binary", data: toArrayBuffer(bytes) };
 }

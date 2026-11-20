@@ -1,10 +1,10 @@
 /** @jsxImportSource react */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { parseSpreadsheet, serializeSpreadsheet, workbookSheetNames, type SpreadsheetRows } from "./artifact-spreadsheet-model";
+import { parseSpreadsheet, saveSpreadsheet, workbookSheetNames, type SpreadsheetRows } from "./artifact-spreadsheet-model";
 import { cn } from "@/lib/utils";
 import type { Data } from "./open-target";
 
@@ -33,6 +33,7 @@ interface UseSpreadsheetProps {
   name: string;
   content: Data;
   sheet: number;
+  sheetName?: string;
   onSave: (payload: Data) => void | Promise<void>;
 }
 
@@ -51,7 +52,7 @@ function columnLetters(index: number): string {
 const NUMERIC_CELL = /^\(?-?[\d,]+(\.\d+)?\)?%?$/;
 const isNumericCell = (value: string) => value.trim() !== "" && NUMERIC_CELL.test(value.trim());
 
-function useSpreadsheet({ name, content, sheet, onSave }: UseSpreadsheetProps) {
+function useSpreadsheet({ name, content, sheet, sheetName, onSave }: UseSpreadsheetProps) {
   const { data, error, isLoading } = useQuery({
     queryKey: ["artifact-spreadsheet", name, content, sheet] as const,
     queryFn: async () => normalizeShape(await parseSpreadsheet({ name, content, sheet })),
@@ -73,9 +74,14 @@ function useSpreadsheet({ name, content, sheet, onSave }: UseSpreadsheetProps) {
     setBaseRows(cloneRows(data));
   }, [data]);
 
+  // The file as last saved. The next save patches that, not the copy the page loaded, or a second save would undo the first.
+  const saved = useRef<Data | null>(null);
+  useEffect(() => { saved.current = null; }, [content]);
+
   const { mutate: save, isPending: isSaving } = useMutation({
     mutationFn: async () => {
-      const serialized = await serializeSpreadsheet(name, rows);
+      const serialized = await saveSpreadsheet({ name, content: saved.current ?? content, rows, baseRows, sheetName });
+      saved.current = serialized;
 
       await onSave(serialized);
     },
@@ -121,7 +127,7 @@ export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps)
   // Saving writes one sheet back, so a workbook with several sheets is read-only rather than losing the others.
   const multiSheet = names.length > 1;
   const readOnly = Boolean(props.readOnly) || multiSheet;
-  const { rows, error, isLoading, updateCell, addRow, addColumn, discard, isDirty, save, isSaving } = useSpreadsheet({ ...props, sheet });
+  const { rows, error, isLoading, updateCell, addRow, addColumn, discard, isDirty, save, isSaving } = useSpreadsheet({ ...props, sheet, sheetName: names[sheet] });
   const saving = props.saving || isSaving;
 
   if (isLoading) {
