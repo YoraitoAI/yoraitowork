@@ -49,11 +49,11 @@ const DEFAULT_SCENARIO: BrandScenario = {
   ],
   run: {
     period: "2026-09",
-    entity: "HDFC",
+    entity: "Example Bank",
     title: "Bank reconciliation",
     status: "in_review",
     steps: [
-      { title: "Read statement", detail: "HDFC-Sep.csv · 1,204 rows" },
+      { title: "Read statement", detail: "statement-sep.csv · 1,204 rows" },
       { title: "Matched to ledger", detail: "1,136 matched · 68 exceptions" },
       { title: "Proposed journals", detail: "3 entries · 2 approved · 1 needs review" },
     ],
@@ -98,7 +98,7 @@ export function createBrandFailureScenario(
     run: {
       status: "blocked",
       steps: [
-        { title: "Read statement", detail: "HDFC-Oct.csv · header changed" },
+        { title: "Read statement", detail: "statement-oct.csv · header changed" },
         { title: "Mapping needed", detail: "1 column renamed · user confirmation required" },
         { title: "No posting", detail: "0 journals proposed · 0 rows written" },
       ],

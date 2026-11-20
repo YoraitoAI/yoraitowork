@@ -141,7 +141,7 @@ export function PilotPreview() {
 
         <div className="mt-10 max-w-3xl">
           <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--yoraito-gold-ink)]">
-            design partner pilot · v0
+            Pilot · v0
           </p>
           <h1 className="mt-3 text-[34px] leading-tight font-semibold tracking-[-0.02em]">
             Walk through five tasks. Leave a trail.
