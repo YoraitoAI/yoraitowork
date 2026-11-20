@@ -144,6 +144,8 @@ export const layoutSpecSchema = z.object({
   /** Starting values, so a part that is not printed still comes out as {} or []. */
   defaults: z.record(z.string(), z.unknown()).optional(),
   pages: z.array(pageRuleSchema),
+  /** Pages the layout knowingly does not read (a cover or instructions page): a page matching one of these patterns is not reported as unread. */
+  ignorePages: z.array(z.string().min(1)).optional(),
   derive: z.array(deriveSchema).optional(),
   checks: z.array(checkSchema).optional(),
 });
@@ -196,10 +198,13 @@ function findLine(lines: PdfLine[], pattern: RegExp, from = 0, to = lines.length
 
 function toNumber(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
-  const cleaned = value.replace(/,/g, "");
+  // Accounting notation: (250.00) is -250.00.
+  const bracketed = /^\(\s*(.+?)\s*\)$/.exec(value.trim());
+  const cleaned = (bracketed ? bracketed[1]! : value).replace(/,/g, "");
   if (!/^-?\d*\.?\d+$/.test(cleaned)) return undefined;
   const number = Number(cleaned);
-  return Number.isFinite(number) ? number : undefined;
+  if (!Number.isFinite(number)) return undefined;
+  return bracketed ? -Math.abs(number) : number;
 }
 
 function typed(value: string | undefined, type: z.infer<typeof fieldType> | undefined): string | number | undefined {
@@ -254,22 +259,32 @@ function listAt(data: Data, path: string): Data[] {
 
 type Ctx = { page: number; warnings: string[]; mode: "set" | "first" };
 
+/** A warning that names the page it came from; the same message on the same page is reported once. */
+function pageWarn(ctx: Ctx): (message: string) => void {
+  return (message) => {
+    const full = `Page ${ctx.page}: ${message}`;
+    if (!ctx.warnings.includes(full)) ctx.warnings.push(full);
+  };
+}
+
 function fieldOf(spec: LayoutFieldSpec): Exclude<LayoutFieldSpec, string> {
   return typeof spec === "string" ? { field: spec } : spec;
 }
 
-function columnValues(columns: Record<string, LayoutFieldSpec>, values: Map<string, { text: string }>, into: Data, mode: "set" | "first") {
+/** `warn` is given when a value that cannot be read should be reported; probing reads pass nothing. */
+function columnValues(columns: Record<string, LayoutFieldSpec>, values: Map<string, { text: string }>, into: Data, mode: "set" | "first", warn?: (message: string) => void) {
   for (const [label, raw] of Object.entries(columns)) {
     const spec = fieldOf(raw);
     const text = values.get(label.toUpperCase())?.text;
     if (text === undefined || spec.blank?.includes(text)) continue;
     if (spec.match && !new RegExp(spec.match).test(text)) continue;
     const value = typed(text, spec.type);
+    if (value === undefined && (spec.type === "number" || spec.type === "integer")) warn?.(`${label.toLowerCase()} reads "${text}", which is not ${spec.type === "integer" ? "a whole number" : "a number"}, so ${spec.field} was not read.`);
     setPath(into, spec.field, value, spec.append ? "append" : mode);
   }
 }
 
-function pickWords(words: string[], picks: z.infer<typeof pickSpec>[], into: Data, mode: "set" | "first") {
+function pickWords(words: string[], picks: z.infer<typeof pickSpec>[], into: Data, mode: "set" | "first", warn?: (message: string) => void) {
   for (const pick of picks) {
     const pattern = pick.match ? new RegExp(pick.match) : undefined;
     let text: string | undefined;
@@ -277,7 +292,9 @@ function pickWords(words: string[], picks: z.infer<typeof pickSpec>[], into: Dat
       text = words[pick.index < 0 ? words.length + pick.index : pick.index];
       if (text !== undefined && pattern && !pattern.test(text)) text = undefined;
     } else if (pattern) text = words.find((word) => pattern.test(word));
-    setPath(into, pick.field, typed(text, pick.type), mode);
+    const value = typed(text, pick.type);
+    if (text !== undefined && value === undefined && (pick.type === "number" || pick.type === "integer")) warn?.(`"${text}" is not ${pick.type === "integer" ? "a whole number" : "a number"}, so ${pick.field} was not read.`);
+    setPath(into, pick.field, value, mode);
   }
 }
 
@@ -301,7 +318,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
         const words = line.words.map((word) => word.text);
         for (let at = 0; at + reader.label.length <= words.length; at += 1) {
           if (reader.label.every((part, offset) => words[at + offset] === part)) {
-            pickWords(words.slice(at + reader.label.length), reader.fields, target, ctx.mode);
+            pickWords(words.slice(at + reader.label.length), reader.fields, target, ctx.mode, pageWarn(ctx));
             return;
           }
         }
@@ -310,7 +327,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
     }
     case "below": {
       const at = findLine(lines, new RegExp(reader.line));
-      if (at >= 0) pickWords(lines[at + 1]?.words.map((word) => word.text) ?? [], reader.fields, target, ctx.mode);
+      if (at >= 0) pickWords(lines[at + 1]?.words.map((word) => word.text) ?? [], reader.fields, target, ctx.mode, pageWarn(ctx));
       return;
     }
     case "grid": {
@@ -328,7 +345,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
         const values = underHeadings(columns, words);
         if (reader.list) {
           const record: Data = {};
-          columnValues(reader.columns, values, record, "set");
+          columnValues(reader.columns, values, record, "set", pageWarn(ctx));
           if (Object.keys(record).length && hasAll(record, reader.require)) listAt(target, reader.list).push(record);
           continue;
         }
@@ -340,7 +357,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
           into = (getPath(target, reader.into) as Data | undefined) ?? {};
           setPath(target, reader.into, into);
         }
-        columnValues(reader.columns, values, into, ctx.mode);
+        columnValues(reader.columns, values, into, ctx.mode, pageWarn(ctx));
       }
       return;
     }
@@ -383,7 +400,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
         if (startWhen.every(([label, pattern]) => pattern.test(values.get(label)?.text ?? ""))) {
           if (!reader.list && current) break; // one record: only the first row
           const record: Data = {};
-          columnValues(reader.columns, values, record, "set");
+          columnValues(reader.columns, values, record, "set", pageWarn(ctx));
           if (text) record[text.field] = textWords.map((word) => word.text).join(" ");
           if (reader.list) {
             listAt(target, reader.list).push(record);
@@ -512,7 +529,14 @@ function runCheck(check: Check, scope: Data, root: Data, warnings: string[]): vo
     const [left, right] = "near" in check ? check.near : check.equal;
     const a = evaluate(left, item, root);
     const b = evaluate(right, item, root);
-    if ((check.when ?? [left, right]).some((path) => evaluate(path, item, root) === undefined)) continue;
+    // A check with its own `when` is optional by design and is skipped quietly when those values are absent. Otherwise a
+    // missing value means the check could not run, which is not the same as passing, so say so.
+    if (check.when) {
+      if (check.when.some((path) => evaluate(path, item, root) === undefined)) continue;
+    } else {
+      const missing = [left, right].filter((path) => evaluate(path, item, root) === undefined);
+      if (missing.length) { warnings.push(`A check was not run because ${missing.join(" and ")} could not be read.`); continue; }
+    }
     if (a === undefined || b === undefined) continue;
     const failed = "near" in check
       ? Math.abs(Number(a) - Number(b)) > Number(evaluate(check.tolerance ?? 0, item, root) ?? 0)
@@ -528,6 +552,12 @@ export function readLayoutForm(pages: PdfPageLines[], spec: LayoutSpec): { data:
   const warnings: string[] = [];
   const blank = pages.filter((page) => page.lines.length === 0).map((page) => page.page);
   if (blank.length) warnings.push(`Page${blank.length === 1 ? "" : "s"} ${blank.join(", ")} ${blank.length === 1 ? "has" : "have"} no text layer and ${blank.length === 1 ? "was" : "were"} not read.`);
+  for (const page of pages) {
+    const straight = page.lines.reduce((sum, line) => sum + line.words.reduce((count, word) => count + word.text.length, 0), 0);
+    if (page.turnedChars && page.turnedChars >= Math.max(straight, 1) && page.lines.length >= 0) {
+      warnings.push(`Page ${page.page}: most of its text (${page.turnedChars} characters) is drawn turned and is skipped as watermark text, so the page may be sideways. Turn it upright and read it again.`);
+    }
+  }
   const allLines = pages.flatMap((page) => page.lines);
   if (!spec.identify.lines.every((pattern) => findLine(allLines, new RegExp(pattern)) >= 0)) throw new Error(spec.identify.message);
 
@@ -551,7 +581,12 @@ export function readLayoutForm(pages: PdfPageLines[], spec: LayoutSpec): { data:
   const records = new Map<string, Map<string, Data>>();
   for (const page of pages) {
     const rule = spec.pages.find((candidate) => findLine(page.lines, new RegExp(candidate.title)) >= 0);
-    if (!rule) continue;
+    if (!rule) {
+      // A page that is not one the layout reads is reported, unless the layout says it is knowingly left out.
+      const ignored = (spec.ignorePages ?? []).some((pattern) => findLine(page.lines, new RegExp(pattern)) >= 0);
+      if (page.lines.length && !ignored) warnings.push(`Page ${page.page} matched none of the layout's pages and was not read.`);
+      continue;
+    }
     const ctx: Ctx = { page: page.page, warnings, mode: "set" };
     if (!rule.record) {
       for (const reader of rule.readers) runReader(reader, page.lines, data, ctx);

@@ -8,7 +8,11 @@ export type PdfWord = { text: string; x0: number; x1: number; y: number; size: n
 /** One printed line: words sharing a baseline, left to right. */
 export type PdfLine = { y: number; words: PdfWord[] };
 /** A page's lines from the top of the page down (PDF y grows upwards). */
-export type PdfPageLines = { page: number; width: number; height: number; lines: PdfLine[] };
+export type PdfPageLines = {
+  page: number; width: number; height: number; lines: PdfLine[];
+  /** Characters skipped because they are drawn turned (watermarks, side labels); a page that is mostly turned text has few lines. */
+  turnedChars?: number;
+};
 
 type PdfiumModule = {
   _FPDFText_LoadPage(page: number): number;
@@ -37,10 +41,11 @@ export async function loadPdfiumLibrary() {
 /** Characters closer than this share a baseline (in points). */
 const SAME_BASELINE = 2.5;
 
-function pageWords(module: PdfiumModule, pagePointer: number): PdfWord[] {
+function pageWords(module: PdfiumModule, pagePointer: number): { words: PdfWord[]; turnedChars: number } {
   const textPage = module._FPDFText_LoadPage(pagePointer);
   const buffer = module._malloc(32);
   const words: PdfWord[] = [];
+  let turnedChars = 0;
   try {
     const count = module._FPDFText_CountChars(textPage);
     let current: PdfWord | null = null;
@@ -49,7 +54,7 @@ function pageWords(module: PdfiumModule, pagePointer: number): PdfWord[] {
       const char = String.fromCodePoint(code);
       if (code < 32 || /\s/.test(char)) { current = null; continue; }
       // Watermarks ("ASSESSED COPY") and side labels are drawn turned; they are not part of any row.
-      if (Math.abs(module._FPDFText_GetCharAngle(textPage, index)) > 0.01) { current = null; continue; }
+      if (Math.abs(module._FPDFText_GetCharAngle(textPage, index)) > 0.01) { current = null; turnedChars += 1; continue; }
       if (!module._FPDFText_GetCharBox(textPage, index, buffer, buffer + 8, buffer + 16, buffer + 24)) { current = null; continue; }
       const left = module.HEAPF64[buffer / 8]!;
       const right = module.HEAPF64[buffer / 8 + 1]!;
@@ -68,7 +73,7 @@ function pageWords(module: PdfiumModule, pagePointer: number): PdfWord[] {
     module._free(buffer);
     module._FPDFText_ClosePage(textPage);
   }
-  return words;
+  return { words, turnedChars };
 }
 
 export function groupLines(words: PdfWord[]): PdfLine[] {
@@ -91,7 +96,8 @@ export async function readPdfLines(bytes: Uint8Array): Promise<PdfPageLines[]> {
     return [...document.pages()].map((page, index) => {
       const internals = page as unknown as { module: PdfiumModule; pageIdx: number };
       const { originalWidth, originalHeight } = page.getOriginalSize();
-      return { page: index + 1, width: originalWidth, height: originalHeight, lines: groupLines(pageWords(internals.module, internals.pageIdx)) };
+      const { words, turnedChars } = pageWords(internals.module, internals.pageIdx);
+      return { page: index + 1, width: originalWidth, height: originalHeight, lines: groupLines(words), ...(turnedChars ? { turnedChars } : {}) };
     });
   } finally {
     document.destroy();
