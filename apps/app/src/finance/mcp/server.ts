@@ -11,7 +11,7 @@ import { FileSourceSyncStore } from "../sources";
 const SERVER = { name: "yoraito-finance", version: "0.1.0" } as const;
 
 /**
- * The same registry the UI, flows, and copilot use, exposed as MCP tools.
+ * The same registry the UI and flows use, exposed as MCP tools.
  * Read tools are safe by default; write tools must carry a propose/approve label.
  */
 export function createFinanceMcpServer(): McpServer {
