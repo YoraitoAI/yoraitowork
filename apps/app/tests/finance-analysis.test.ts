@@ -41,6 +41,18 @@ const period = {
 };
 
 describe("finance analysis", () => {
+  test("inputs that were not given are listed, not passed off as zeros", () => {
+    const result = ratioAnalysis({ Q1: { revenue: 100, net_income: 10 } });
+    expect(result.missing_inputs?.Q1).toContain("total_assets");
+    expect(result.missing_inputs?.Q1).not.toContain("revenue");
+    expect(result.insights.join(" ")).toContain("Q1: not given");
+  });
+
+  test("a period with every input given has no missing_inputs", () => {
+    const full = Object.fromEntries(["current_assets", "current_liabilities", "inventory", "cash", "revenue", "gross_profit", "operating_income", "net_income", "total_assets", "total_equity", "total_debt", "interest_expense", "accounts_receivable", "accounts_payable", "cogs"].map((k) => [k, 1]));
+    expect(ratioAnalysis({ P: full }).missing_inputs).toBeUndefined();
+  });
+
   test("ratios are deterministic", () => {
     const result = ratioAnalysis({ FY26: period });
     expect(result.periods.FY26?.current_ratio).toBe(2);

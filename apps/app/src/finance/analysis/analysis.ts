@@ -15,9 +15,15 @@ function round(value: number, digits = 2): number {
   return Math.round(safe(value) * 10 ** digits) / 10 ** digits;
 }
 
+/** The inputs the ratios read. A ratio whose inputs are absent comes out as 0, so absent inputs are listed rather than left looking like real zeros. */
+const RATIO_INPUTS = ["current_assets", "current_liabilities", "inventory", "cash", "revenue", "gross_profit", "operating_income", "net_income", "total_assets", "total_equity", "total_debt", "interest_expense", "accounts_receivable", "accounts_payable", "cogs"] as const;
+
 export function ratioAnalysis(periods: Record<string, FinancialPeriod>) {
   const result: Record<string, Record<string, number>> = {};
+  const missingInputs: Record<string, string[]> = {};
   for (const [name, period] of Object.entries(periods)) {
+    const missing = RATIO_INPUTS.filter((key) => period[key] === undefined);
+    if (missing.length) missingInputs[name] = [...missing];
     const currentAssets = period.current_assets ?? 0;
     const currentLiabilities = period.current_liabilities ?? 0;
     const inventory = period.inventory ?? 0;
@@ -54,7 +60,9 @@ export function ratioAnalysis(periods: Record<string, FinancialPeriod>) {
       payable_days: round(cogs ? (payables / cogs) * days : 0, 0),
     };
   }
-  return { periods: result, insights: ["Ratios calculated across liquidity, profitability, leverage, and efficiency."] };
+  const insights = ["Ratios calculated across liquidity, profitability, leverage, and efficiency."];
+  for (const [name, missing] of Object.entries(missingInputs)) insights.push(`${name}: not given ${missing.join(", ")}; ratios that need them show 0, not a measured value.`);
+  return { periods: result, insights, ...(Object.keys(missingInputs).length ? { missing_inputs: missingInputs } : {}) };
 }
 
 export function workingCapital(input: WorkingCapitalInput) {
