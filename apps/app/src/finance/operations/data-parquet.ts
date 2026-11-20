@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
-import { parseDelimited } from "../bank-rec/parse";
+import { parseDelimited } from "../data/delimited";
 import { duckdbModuleSpecifier } from "./duckdb-module";
 import { decodeText, isUtf8, notUtf8Message } from "./text-encoding";
 

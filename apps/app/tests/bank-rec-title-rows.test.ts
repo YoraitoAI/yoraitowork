@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { writeXlsxWorkbook } from "@openwork/workbook";
 
+import { DEFAULT_BANK_REC_SETTINGS } from "../src/finance/bank-rec/types";
 import { detectHeaderRow, parseDelimited, parseStatement, parseXlsx, runBankReconciliation } from "../src/finance/bank-rec";
 
 type Cell = string | number;
@@ -123,7 +124,7 @@ describe("CSV statements with an account-details preamble", () => {
   test("the header is found far below the top, and the 'Withdrawl' spelling is read as the debit column", () => {
     const table = parseDelimited(csv);
     expect(table.headers.slice(0, 2)).toEqual(["Transaction Date", "Transaction Details"]);
-    const parsed = parseStatement("bank", table);
+    const parsed = parseStatement("bank", table, { ...DEFAULT_BANK_REC_SETTINGS, dateFormat: "DMY" });
     expect(parsed.rows.map((row) => row.amount)).toEqual([-1500, 2000]);
   });
 

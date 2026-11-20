@@ -10,6 +10,7 @@ import {
   type XlsxCell,
 } from "@openwork/workbook";
 
+import { parseDelimited as splitTable, splitDelimited } from "../data/delimited";
 import {
   DEFAULT_BANK_REC_SETTINGS,
   type BankRecSettings,
@@ -112,9 +113,9 @@ export function withinOneEdit(a: string, b: string): boolean {
  *    brought-forward line always looks like this);
  *  - wording, for statements without a balance column: the description names an opening/closing/carried line.
  */
-function isBalanceLine(amount: number | null, description: string, balanceCell: string | undefined): boolean {
+function isBalanceLine(amount: number | null, description: string, balanceCell: string | undefined, decimal: "." | "," = "."): boolean {
   const noMovement = amount === 0;
-  if (noMovement && balanceCell !== undefined && parseAmount(balanceCell) !== null) return true;
+  if (noMovement && balanceCell !== undefined && parseAmount(balanceCell, decimal) !== null) return true;
   return (amount === null || amount === 0) && BALANCE_LINE.test(normalizeHeader(description));
 }
 
@@ -133,64 +134,17 @@ export function mapStatementColumns(kind: "bank" | "ledger", headers: string[]):
   };
 }
 
-/** RFC-4180-ish CSV/TSV parser: quotes, escaped quotes, CRLF, blank lines. */
+/**
+ * CSV/TSV for the bank reconciliation screen: with no heading row given, it finds the row by bank vocabulary. The data
+ * operations use `data/delimited` instead, which never guesses.
+ */
 export function parseDelimited(input: string, delimiter?: string, headerRow?: number, preserveEmptyRows = false): ParsedTable {
-  const text = input.replace(/^\uFEFF/, "");
-  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
-  const chosen =
-    delimiter ??
-    (firstLine.includes("\t") ? "\t" : firstLine.split(";").length > firstLine.split(",").length ? ";" : ",");
-
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index]!;
-    if (quoted) {
-      if (char === '"') {
-        if (text[index + 1] === '"') {
-          field += '"';
-          index += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        field += char;
-      }
-      continue;
-    }
-    if (char === '"') {
-      quoted = true;
-      continue;
-    }
-    if (char === chosen) {
-      row.push(field);
-      field = "";
-      continue;
-    }
-    if (char === "\n") {
-      row.push(field);
-      if (preserveEmptyRows || row.some((cell) => cell.trim() !== "")) rows.push(row);
-      row = [];
-      field = "";
-      continue;
-    }
-    if (char === "\r") continue;
-    field += char;
-  }
-  row.push(field);
-  if (preserveEmptyRows || row.some((cell) => cell.trim() !== "")) rows.push(row);
-
+  if (headerRow !== undefined) return splitTable(input, delimiter, headerRow, preserveEmptyRows);
+  const rows = splitDelimited(input, delimiter, preserveEmptyRows);
   if (rows.length === 0) return { headers: [], rows: [] };
-  // No row given: find the heading row, as parseXlsx does. Real bank CSVs open with account details above the headings.
-  const headerIndex = headerRow === undefined
-    ? detectHeaderRow(rows)
-    : Number.isInteger(headerRow) && headerRow >= 0 ? Math.min(headerRow, rows.length - 1) : 0;
-  const headers = rows[headerIndex] ?? [];
+  const headerIndex = detectHeaderRow(rows);
   return {
-    headers: headers.map((header) => header.trim()),
+    headers: (rows[headerIndex] ?? []).map((header) => header.trim()),
     rows: rows.slice(headerIndex + 1).map((line) => line.map((cell) => cell.trim())),
   };
 }
@@ -234,19 +188,22 @@ export async function parseXlsx(bytes: Uint8Array): Promise<ParsedTable> {
   return { headers: headers.map((header) => header.trim()), rows: rows.slice(headerIndex + 1) };
 }
 
-export function stripCurrency(value: string): string {
-  return value
-    .replace(/\u00a0/g, " ")
-    .replace(/[₹$€£¥]/g, "")
-    .replace(/\b(?:INR|USD|EUR|GBP|AED)\b/gi, "")
-    .replace(/,/g, "")
+/** Currency marks and thousands separators removed. `decimal` is the decimal mark of the file; the other of "." and "," groups thousands. */
+export function stripCurrency(value: string, decimal: "." | "," = "."): string {
+  const grouping = decimal === "." ? /,/g : /\./g;
+  const stripped = value
+    .replace(/ /g, " ")
+    .replace(/[\p{Sc}]/gu, "")
+    .replace(/\b[A-Za-z]{3}\b/g, "") // an ISO currency code (USD, eur) next to the number
+    .replace(grouping, "")
     .replace(/\s/g, "")
     .trim();
+  return decimal === "." ? stripped : stripped.replace(",", ".");
 }
 
-export function parseAmount(value: string | undefined): number | null {
+export function parseAmount(value: string | undefined, decimal: "." | "," = "."): number | null {
   if (!value) return null;
-  const raw = stripCurrency(value);
+  const raw = stripCurrency(value, decimal);
   if (!raw || raw === "-" || raw === "—") return null;
   const negative = /^\(.*\)$/.test(raw) || /-$/.test(raw);
   const cleaned = raw.replace(/[()]/g, "").replace(/-$/, "").replace(/^(cr|dr)/i, "");
@@ -273,6 +230,33 @@ function buildIso(year: number, month: number, day: number): string | null {
   return `${year}-${two(month)}-${two(day)}`;
 }
 
+const NUMERIC_DATE = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/;
+
+/** True when a numeric date reads as both day-first and month-first, and the two readings differ (01/02/2026). */
+export function isAmbiguousDate(value: string | undefined): boolean {
+  const m = value ? NUMERIC_DATE.exec(value.trim()) : null;
+  if (!m) return false;
+  const first = Number(m[1]);
+  const second = Number(m[2]);
+  return first <= 12 && second <= 12 && first !== second;
+}
+
+/**
+ * The day/month order a column of dates shows. A value with a first part above 12 is day-first, one with a second part
+ * above 12 is month-first. "ambiguous": no value says (the file must be told); "conflict": the values disagree.
+ */
+export function resolveDateFormat(values: Array<string | undefined>): "DMY" | "MDY" | "ambiguous" | "conflict" {
+  let dmy = false;
+  let mdy = false;
+  for (const value of values) {
+    const m = value ? NUMERIC_DATE.exec(value.trim()) : null;
+    if (!m) continue;
+    if (Number(m[1]) > 12) dmy = true;
+    if (Number(m[2]) > 12) mdy = true;
+  }
+  return dmy && mdy ? "conflict" : dmy ? "DMY" : mdy ? "MDY" : "ambiguous";
+}
+
 export function parseDate(value: string | undefined, format: DateFormat = "auto"): string | null {
   if (!value) return null;
   const text = value.trim();
@@ -286,6 +270,9 @@ export function parseDate(value: string | undefined, format: DateFormat = "auto"
     const first = Number(numeric[1]);
     const second = Number(numeric[2]);
     const year = Number(numeric[3].length === 2 ? `20${numeric[3]}` : numeric[3]);
+    // "auto" settles only what the value itself shows (a day above 12). 01/02/2026 reads either way, so it is refused
+    // here; parseStatement settles a whole column from its other rows, and refuses what the column cannot settle.
+    if (format === "auto" && first <= 12 && second <= 12 && first !== second) return null;
     const mode = format === "auto" ? (first > 12 ? "DMY" : second > 12 ? "MDY" : "DMY") : format;
     return mode === "DMY" ? buildIso(year, second, first) : buildIso(year, first, second);
   }
@@ -316,23 +303,33 @@ export function parseStatement(
   const warnings: string[] = [];
   const rows: BankRecTxn[] = [];
   let balanceLines = 0;
+  const decimal = settings.decimalSeparator ?? ".";
+
+  // "auto" is settled from the whole date column, never guessed per row.
+  const dateFormat = settings.dateFormat === "auto" ? resolveDateFormat(table.rows.map((raw) => raw[mapping.date])) : settings.dateFormat;
+  if (dateFormat === "conflict") warnings.push("The dates disagree about day/month order (some are day-first, some month-first). Choose the date format explicitly.");
+  const ambiguous = dateFormat === "ambiguous" && table.rows.some((raw) => isAmbiguousDate(raw[mapping.date]));
+  if (ambiguous) warnings.push("Dates such as 01/02/2026 could be day-first or month-first and nothing in the file settles it. Choose the date format (DMY or MDY); those rows were skipped, not guessed.");
 
   table.rows.forEach((raw, index) => {
-    const date = parseDate(raw[mapping.date], settings.dateFormat);
+    const rawDate = raw[mapping.date];
+    const date = dateFormat === "conflict" && NUMERIC_DATE.test((rawDate ?? "").trim())
+      ? null
+      : parseDate(rawDate, dateFormat === "ambiguous" || dateFormat === "conflict" ? "auto" : dateFormat);
     const description = raw[mapping.description] ?? "";
     const reference = mapping.reference !== null ? raw[mapping.reference] ?? "" : "";
     const account = mapping.account !== null ? raw[mapping.account] ?? "" : "";
 
     let amount: number | null = null;
     if (mapping.debit !== null || mapping.credit !== null) {
-      const debit = mapping.debit !== null ? parseAmount(raw[mapping.debit]) ?? 0 : 0;
-      const credit = mapping.credit !== null ? parseAmount(raw[mapping.credit]) ?? 0 : 0;
+      const debit = mapping.debit !== null ? parseAmount(raw[mapping.debit], decimal) ?? 0 : 0;
+      const credit = mapping.credit !== null ? parseAmount(raw[mapping.credit], decimal) ?? 0 : 0;
       amount = kind === "bank" ? credit - debit : debit - credit;
     } else if (mapping.amount !== null) {
-      amount = parseAmount(raw[mapping.amount]);
+      amount = parseAmount(raw[mapping.amount], decimal);
     }
 
-    if (isBalanceLine(amount, description, mapping.balance != null ? raw[mapping.balance] : undefined)) {
+    if (isBalanceLine(amount, description, mapping.balance != null ? raw[mapping.balance] : undefined, decimal)) {
       balanceLines += 1;
       return;
     }
