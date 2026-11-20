@@ -69,14 +69,14 @@ const reportingFlow: FlowDefinition = {
     {
       id: "pack", op: "report.statements", needs: ["tb_balances", "pl"],
       input: {
-        path: "{{inputs.packPath}}", title: "February 2026 close pack", entity: "Elite Research", period: "February 2026", preparedBy: "design partner",
+        path: "{{inputs.packPath}}", title: "February 2026 close pack", entity: "Example Co", period: "February 2026", preparedBy: "Example Preparer",
         statements: [
           { title: "Trial balance", quickbooks: "{{steps.tb.data}}" },
           { title: "Profit and loss", quickbooks: "{{steps.pl.data}}" },
         ],
       },
     },
-    { id: "archive", op: "finance.drive.upload", needs: ["pack"], approval: { action: "drive.upload", summary: "Archive the close pack to OneDrive" }, input: { connection: { provider: "microsoft" }, path: "{{steps.pack.path}}", folder: "Elite Research/2026-02" } },
+    { id: "archive", op: "finance.drive.upload", needs: ["pack"], approval: { action: "drive.upload", summary: "Archive the close pack to OneDrive" }, input: { connection: { provider: "microsoft" }, path: "{{steps.pack.path}}", folder: "Example Co/2026-02" } },
   ],
   outputs: [{ name: "pack", from: "steps.pack" }, { name: "archived", from: "steps.archive" }],
 };
@@ -143,7 +143,7 @@ describe("a close run through the flow engine", () => {
     expect(pl.cells.some((cell) => (cell.displayedValue ?? cell.rawValue) === "Net Income")).toBe(true);
 
     // The same bytes reached OneDrive, in the named folder, and were read back.
-    const stored = cloud.state.uploads.get("Elite Research/2026-02/Feb 2026 close pack.xlsx");
+    const stored = cloud.state.uploads.get("Example Co/2026-02/Feb 2026 close pack.xlsx");
     expect(stored).toBeDefined();
     expect(Buffer.compare(stored.bytes, readFileSync(packPath))).toBe(0);
     expect(qb.state.lastReportQuery).toContain("start_date=2026-02-01");

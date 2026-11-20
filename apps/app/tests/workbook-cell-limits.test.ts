@@ -10,7 +10,7 @@ import {
   type ZipFileInput,
 } from "@openwork/workbook";
 
-// Real month-end files run past any fixed cell count: a month of Elite Research orders is ~130,000 cells written,
+// Real month-end files run past any fixed cell count: a month of Example Co orders is ~130,000 cells written,
 // and the Quantum gateway export (7,292 rows x 76 columns) ~554,000 cells read. The package has no cell cap; the
 // zip byte limits bound memory (see workbook-zip-limits.test.ts).
 describe("workbook cell counts", () => {

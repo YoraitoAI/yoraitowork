@@ -45,11 +45,11 @@ const upload = (input: Record<string, unknown>) =>
 
 describe("OneDrive archive", () => {
   test("saves a new file, never overwrites, and reads it back", async () => {
-    const receipt = await upload({ path: file(), folder: "Elite Research/2026-02" });
-    expect(receipt).toMatchObject({ name: "pack.xlsx", folder: "Elite Research/2026-02", size: 14 });
+    const receipt = await upload({ path: file(), folder: "Example Co/2026-02" });
+    expect(receipt).toMatchObject({ name: "pack.xlsx", folder: "Example Co/2026-02", size: 14 });
     expect(receipt.contentHash).toHaveLength(64);
     expect(server.state.lastUploadConflict).toBe("fail");
-    expect(server.state.uploads.get("Elite Research/2026-02/pack.xlsx").bytes.toString()).toBe("workbook bytes");
+    expect(server.state.uploads.get("Example Co/2026-02/pack.xlsx").bytes.toString()).toBe("workbook bytes");
   });
 
   test("a name that already exists is an error and nothing changes", async () => {
@@ -83,7 +83,7 @@ describe("OneDrive archive", () => {
 
 describe("OneDrive names", () => {
   test("encodes a good path", () => {
-    expect(oneDriveItemPath("Elite Research/2026-02", "Feb pack.xlsx")).toEqual({ folder: "Elite Research/2026-02", path: "Elite%20Research/2026-02/Feb%20pack.xlsx" });
+    expect(oneDriveItemPath("Example Co/2026-02", "Feb pack.xlsx")).toEqual({ folder: "Example Co/2026-02", path: "Example%20Co/2026-02/Feb%20pack.xlsx" });
   });
 
   test("names the exact problem and does not clean anything up", () => {

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { validateJournal, type JournalInput } from "../src/finance/journal";
 
 const journal: JournalInput = {
-  entity: "design partner",
+  entity: "Example Preparer",
   period: "2026-09",
   date: "2026-09-30",
   currency: "INR",

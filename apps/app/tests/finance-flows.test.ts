@@ -111,7 +111,7 @@ describe("flow persistence", () => {
   });
 });
 
-describe("Elite revenue flow fixture", () => {
+describe("Example revenue flow fixture", () => {
   test("runs the checked-in flow and produces a workbook", async () => {
     const { readFileSync } = await import("node:fs");
     const definition = JSON.parse(readFileSync(join(import.meta.dir, "../test-fixtures/flows/revenue-scenario.flow.json"), "utf8")) as FlowDefinition;
