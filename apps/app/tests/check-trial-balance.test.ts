@@ -42,3 +42,32 @@ describe("check.trial_balance", () => {
     await expect(run({ report: report([["Cash", "n/a", ""], ["Revenue", "", "1"]]) })).rejects.toThrow('"Cash" has "n/a" in Debit, which is not a number');
   });
 });
+
+describe("check.trial_balance from any source", () => {
+  const columns = { debit: "dr", credit: "cr", name: "acct" };
+
+  test("balances rows from a query, with field names the caller chose", async () => {
+    const result = await run({ accounts: [{ acct: "Stock", dr: 70, cr: 0 }, { acct: "Loan", dr: 0, cr: 30 }, { acct: "Equity", dr: null, cr: 40 }], columns });
+    expect(result).toMatchObject({ ok: true, accounts: 3, totalDebit: 70, totalCredit: 70, difference: 0, reportedTotal: null });
+  });
+
+  test("a reported total is checked against the sums", async () => {
+    const rows = [{ acct: "A", dr: 10, cr: 0 }, { acct: "B", dr: 0, cr: 10 }];
+    expect(await run({ accounts: rows, columns, reportedTotal: { debit: 10, credit: 10 } })).toMatchObject({ reportedTotal: { debit: 10, credit: 10 } });
+    await expect(run({ accounts: rows, columns, reportedTotal: { debit: 10, credit: 12 } })).rejects.toThrow("reported TOTAL (debit 10, credit 12) does not match");
+  });
+
+  test("an unbalanced set fails with the exact figures", async () => {
+    await expect(run({ label: "Entity X", accounts: [{ dr: 5.5, cr: 0 }, { dr: 0, cr: 5 }], columns: { debit: "dr", credit: "cr" } }))
+      .rejects.toThrow("Entity X does not balance: debits 5.5, credits 5 (difference 0.5).");
+  });
+
+  test("text in an amount, a missing field, no rows and wrong inputs are refused, not coerced", async () => {
+    await expect(run({ accounts: [{ acct: "Cash", dr: "10", cr: 0 }], columns })).rejects.toThrow('"Cash" has "10" in dr, which is not a number');
+    await expect(run({ accounts: [{ acct: "Cash", dr: 1 }], columns })).rejects.toThrow('row 1 has no "dr" or "cr" field (it has acct, dr)');
+    await expect(run({ accounts: [], columns })).rejects.toThrow("no account rows");
+    await expect(run({ accounts: [{ dr: 1, cr: 1 }] })).rejects.toThrow("needs columns");
+    await expect(run({ report: report([["Cash", "1", "1"]]), accounts: [{ dr: 1, cr: 1 }], columns })).rejects.toThrow("either report");
+    await expect(run({})).rejects.toThrow("either report");
+  });
+});
