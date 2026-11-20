@@ -7,14 +7,14 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
-import { parseTallyImportReply, readTallyCollection, tallyConnectorEnvironment, setTallyConnection, tallyConfigFromEnv, writeTallyVoucher } from "../src/finance/connectors/tally/client";
+import { parseTallyImportReply, readTallyCollection, tallyConnectorEnvironment, setTallyConnection, tallyConfigFromEnv, resolveTallyCommand, writeTallyVoucher } from "../src/finance/connectors/tally/client";
 import { createFinanceToolRegistry } from "../src/finance/tools";
 
 // YoraitoWork reaches TallyPrime through yoraito-core's tally_* MCP tools. This fake answers those tools the way
 // yoraito-core does (its own tests cover TallyPrime itself); the names and numbers are made up.
 
 const roots: string[] = [];
-const keys = ["YORAITO_TALLY_MODE", "YORAITO_TALLY_URL", "YORAITO_TALLY_COMPANY", "YORAITO_TALLY_XML_DIR", "YORAITO_TALLY_OUTBOX_DIR", "YORAITO_TALLY_IDEMPOTENCY_DIR", "YORAITO_TALLY_MCP_COMMAND", "YORAITO_TALLY_MCP_ARGS", "YORAITO_TALLY_ALLOW_LAN"] as const;
+const keys = ["YORAITO_TALLY_MODE", "YORAITO_TALLY_URL", "YORAITO_TALLY_COMPANY", "YORAITO_TALLY_XML_DIR", "YORAITO_TALLY_OUTBOX_DIR", "YORAITO_TALLY_IDEMPOTENCY_DIR", "YORAITO_TALLY_MCP_COMMAND", "YORAITO_TALLY_MCP_ARGS", "YORAITO_TALLY_ALLOW_LAN", "YORAITO_TALLY_ALLOWED_COMMANDS"] as const;
 const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
 afterEach(() => {
   setTallyConnection(undefined);
@@ -174,8 +174,31 @@ describe("Tally through yoraito-core's connector", () => {
     process.env.YORAITO_TALLY_COMPANY = "Demo Company";
     process.env.YORAITO_TALLY_IDEMPOTENCY_DIR = root;
     process.env.YORAITO_TALLY_MCP_COMMAND = "yoraito-tally-mcp-that-does-not-exist";
-    await expect(writeTallyVoucher({ voucher: voucher("nostart-1"), idempotencyKey: "nostart-1" })).rejects.toThrow("Tally rejected the voucher: Could not start the Tally connector");
+    await expect(writeTallyVoucher({ voucher: voucher("nostart-1"), idempotencyKey: "nostart-1" })).rejects.toThrow("is not a full path");
     expect(existsSync(join(root, "posted.json"))).toBe(false);
+  });
+
+  test("an approved custom connector is accepted; anything else is refused with the reason", () => {
+    const custom = process.platform === "win32" ? "C:/tools/acme-tally.exe" : "/opt/acme/tally";
+    const other = process.platform === "win32" ? "C:/tools/other.exe" : "/opt/acme/other";
+    const list = JSON.stringify([custom]);
+    expect(resolveTallyCommand(undefined, {})).toBe("yoraito-tally-mcp");
+    expect(resolveTallyCommand("yoraito-tally-mcp", {})).toBe("yoraito-tally-mcp");
+    expect(resolveTallyCommand(custom, { YORAITO_TALLY_ALLOWED_COMMANDS: list })).toBe(custom);
+    expect(() => resolveTallyCommand(custom, {})).toThrow("is not on the approved list, so it was not started");
+    expect(() => resolveTallyCommand(other, { YORAITO_TALLY_ALLOWED_COMMANDS: list })).toThrow("is not on the approved list");
+    expect(() => resolveTallyCommand("python", { YORAITO_TALLY_ALLOWED_COMMANDS: list })).toThrow("is not a full path");
+    expect(() => resolveTallyCommand(custom, { YORAITO_TALLY_ALLOWED_COMMANDS: "not json" })).toThrow("must be a JSON array of full paths");
+    expect(() => resolveTallyCommand(custom, { YORAITO_TALLY_ALLOWED_COMMANDS: "{}" })).toThrow("must be a JSON array of full paths");
+  });
+
+  test("with no folder for the record of posted vouchers nothing is sent", async () => {
+    const { imports } = await fakeConnector({ confirmed: true });
+    delete process.env.YORAITO_TALLY_IDEMPOTENCY_DIR;
+    delete process.env.YORAITO_TALLY_OUTBOX_DIR;
+    delete process.env.YORAITO_TALLY_XML_DIR;
+    await expect(writeTallyVoucher({ voucher: voucher("nodir-1"), idempotencyKey: "nodir-1" })).rejects.toThrow("nothing was sent to Tally");
+    expect(imports()).toHaveLength(0);
   });
 
   test("when the key cannot be saved the result and the error say so, instead of promising it will not be sent again", async () => {
