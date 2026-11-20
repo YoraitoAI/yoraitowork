@@ -5,7 +5,7 @@ import type { DynamicToolUIPart } from "ai"
 import { Calculator, CheckCircle2, ChevronRight, FileText, ShieldCheck } from "lucide-react"
 
 import { EvidenceChip, Money, ProvenanceLine, StatementTable, StatusPill } from "@/brand"
-import { isQuickBooksReport, quickBooksReportToStatement, type StatementData } from "@/finance/statement-shape"
+import { isQuickBooksReport, quickBooksReportToStatement, recordsToStatement, statementDataFrom, type StatementData } from "@/finance/statement-shape"
 import { cn } from "@/lib/utils"
 
 const FINANCE_PREFIX = /^yoraito[-_]finance_/
@@ -97,16 +97,22 @@ export function financeToolOutput(part: DynamicToolUIPart): unknown {
 }
 
 
-/** The statement behind a result: a QuickBooks report, either bare or under `data`. Null when there is none. */
+/**
+ * The table behind a result, read by its shape and never by the tool's name: a QuickBooks report, a result that already
+ * is a statement (columns and labelled rows), or any list of records (a query, a table, a grouping). Bare or under
+ * `data`. Null when the result is none of these.
+ */
 function statementFrom(value: unknown): StatementData | null {
   const record = asRecord(value)
-  const report = record && "data" in record ? record.data : value
-  if (!isQuickBooksReport(report)) return null
-  try {
-    return quickBooksReportToStatement(report)
-  } catch {
-    return null
+  const inner = record && "data" in record ? record.data : value
+  if (isQuickBooksReport(inner)) {
+    try {
+      return quickBooksReportToStatement(inner)
+    } catch {
+      return null
+    }
   }
+  return statementDataFrom(inner) ?? recordsToStatement(inner)
 }
 
 type BalanceCheck = { debit: number; credit: number; difference: number }

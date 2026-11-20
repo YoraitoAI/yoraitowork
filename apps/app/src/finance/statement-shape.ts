@@ -118,3 +118,77 @@ export function formatAmount(value: number): string {
   const text = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return value < 0 && Number(text.replace(/,/g, "")) !== 0 ? `(${text})` : text;
 }
+
+/* ---------- Any table-shaped result ---------- */
+
+const MAX_TABLE_COLUMNS = 8;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const toCell = (value: unknown): StatementCell => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return JSON.stringify(value);
+};
+
+/**
+ * A result that already is a statement: columns (text) and rows with a label and a value per column. Null for
+ * anything else, so a bad shape falls through to the next reading instead of being forced into this one.
+ */
+export function statementDataFrom(value: unknown): StatementData | null {
+  if (!isRecord(value) || !Array.isArray(value.columns) || !Array.isArray(value.rows) || value.rows.length === 0) return null;
+  if (value.columns.length === 0 || !value.columns.every((column) => typeof column === "string")) return null;
+  const styles = new Set(["normal", "heading", "subtotal", "total"]);
+  const rows: StatementRowData[] = [];
+  for (const row of value.rows) {
+    if (!isRecord(row) || typeof row.label !== "string" || !Array.isArray(row.values)) return null;
+    rows.push({
+      label: row.label,
+      values: row.values.map(toCell),
+      style: typeof row.style === "string" && styles.has(row.style) ? (row.style as StatementRowData["style"]) : "normal",
+      indent: typeof row.indent === "number" ? Math.min(Math.max(Math.trunc(row.indent), 0), 6) : 0,
+    });
+  }
+  return {
+    title: typeof value.title === "string" && value.title ? value.title : "Result",
+    ...(typeof value.subtitle === "string" && value.subtitle ? { subtitle: value.subtitle } : {}),
+    columns: value.columns as string[],
+    rows,
+    ...(typeof value.notes === "string" && value.notes ? { notes: value.notes } : {}),
+  };
+}
+
+/**
+ * Any list of records as a table: the first column labels the row, the next ones (up to eight) are values. The column
+ * names come from `columns` or `headers` when the result has them, else from the first record. Null when there are no
+ * records or fewer than two columns, so a result that is not tabular shows nothing here.
+ */
+export function recordsToStatement(value: unknown): StatementData | null {
+  if (!isRecord(value) || !Array.isArray(value.rows) || value.rows.length === 0 || !value.rows.every(isRecord)) return null;
+  const records = value.rows as Record<string, unknown>[];
+  const named = [value.columns, value.headers].find((list): list is string[] => Array.isArray(list) && list.length > 0 && list.every((name) => typeof name === "string"));
+  const names = named ?? Object.keys(records[0]!);
+  if (names.length < 2) return null;
+  const [labelName, ...valueNames] = names;
+  const shownNames = valueNames.slice(0, MAX_TABLE_COLUMNS);
+  const hiddenColumns = valueNames.length - shownNames.length;
+  const note = [
+    value.truncated === true ? "The result was cut off at the tool's row limit." : "",
+    hiddenColumns > 0 ? `${hiddenColumns} more ${hiddenColumns === 1 ? "column is" : "columns are"} in the technical details.` : "",
+  ].filter(Boolean).join(" ");
+  return {
+    title: "Result",
+    subtitle: `${records.length} ${records.length === 1 ? "row" : "rows"}`,
+    columns: shownNames,
+    rows: records.map((record) => ({
+      label: String(toCell(record[labelName!]) ?? ""),
+      values: shownNames.map((name) => toCell(record[name])),
+      style: "normal" as const,
+      indent: 0,
+    })),
+    ...(note ? { notes: note } : {}),
+  };
+}
