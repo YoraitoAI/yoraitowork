@@ -184,6 +184,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
     const group = line.group === undefined ? undefined : groupByKey.get(line.group);
     if (line.group !== undefined && !group) issue(`A line points at group ${line.group}, which is not in the document; it carries no group amounts.`);
     const purchase = line.quantity * (line.unitPrice ?? 0);
+    if (basisKind === "value" && line.unitPrice === undefined) issue(`A line has no unit price, so its purchase value is 0 and it takes no share of any cost spread by value.`);
     let basis = purchase;
     if (basisKind === "quantity") basis = line.quantity;
     else if (typeof basisKind === "object") {
@@ -222,6 +223,22 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
     }));
   }
   const poolTotal = (head: string) => (pools.get(head) ?? []).reduce((sum, part) => sum + part.amount, 0);
+  // Cost that has nowhere to go must be said, not dropped: an amount spread over a basis that adds up to nothing is
+  // allocated to no line, and the workbook would show zeros as if that were the answer.
+  if (lines.some((row) => row.basis < 0)) issue("A line has a negative basis; shares of a cost can then add up to more than the cost.");
+  for (const head of lineHeads) {
+    if (head.from === "pool" && poolTotal(head.id) !== 0 && !(totalBasis > 0)) {
+      issue(`${head.label ?? head.id}: ${fmt(poolTotal(head.id))} is to be spread over the lines, but their basis adds up to ${fmt(totalBasis)}, so none of it is allocated.`);
+    }
+  }
+  for (const head of groupHeads) {
+    for (const group of groups) {
+      const amount = group.amounts[head.id] ?? 0;
+      if (amount !== 0 && !((groupBasis.get(group) ?? 0) > 0) && lines.some((row) => row.group === group)) {
+        issue(`${group.label ?? `Group ${group.key}`}: ${fmt(amount)} of ${head.label ?? head.id} is to be spread over its lines, but their basis adds up to ${fmt(groupBasis.get(group) ?? 0)}, so none of it is allocated.`);
+      }
+    }
+  }
   const lineAmount = (row: (typeof lines)[number], head: Head): number => {
     if (head.from === "group") {
       const base = row.group ? groupBasis.get(row.group)! : 0;

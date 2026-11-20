@@ -152,6 +152,7 @@ describe("costing.ex_bond_register", () => {
       "7000001: Invoice 1 item 3: the lines add up to 40, the document to 100.",
       "7000002: Invoice 1 item 4 has no lines; its amounts are not allocated.",
       "7000002: Invoice 2 item 1 has no lines; its amounts are not allocated.",
+      "7000002: Broker: 3,750.00 is to be spread over the lines, but their basis adds up to 0.00, so none of it is allocated.",
       `7000001: Broker duty invoice = the bill's total duty: 1.00 against ${A.summary.totalDuty!.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`,
       "7000002: Customs duty costed = BCD + health cess + SWS on the bill: 0.00 against 3,750.00.",
       "6000001: In-bond 6000001, Assessable value: 1,05,000.00 allocated, more than its total of 1,00,000.00.",
