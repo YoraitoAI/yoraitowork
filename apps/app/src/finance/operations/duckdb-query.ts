@@ -196,7 +196,7 @@ export const queryDuckdbTool = defineFinanceTool({
     const { join } = await import("node:path");
     const { createHash } = await import("node:crypto");
     const duckdbModule = await duckdbModuleSpecifier();
-    const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; runAndReadUntil(sql: string, targetRowCount: number): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
+    const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ closeSync?(): void; connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; runAndReadUntil(sql: string, targetRowCount: number): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
     const parquetDir = join(dataRoot(), "snapshots", input.snapshotId, "parquet");
     const files = (await readdir(parquetDir)).filter((file) => file.endsWith(".parquet"));
     if (!files.length) throw new Error(`Snapshot ${input.snapshotId} has no Parquet tables.`);
@@ -268,7 +268,11 @@ export const queryDuckdbTool = defineFinanceTool({
           columns: columnLineage(statement, lineageTables, rows[0] ? Object.keys(rows[0]) : []),
         },
       };
-    } finally { connection.disconnectSync(); }
+    } finally {
+      connection.disconnectSync();
+      // Each call makes its own in-memory database; without this it keeps its buffer pool and threads until garbage collection.
+      instance.closeSync?.();
+    }
   },
 });
 

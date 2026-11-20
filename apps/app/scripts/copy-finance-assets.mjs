@@ -48,9 +48,12 @@ for (const name of ["@duckdb/node-api", "@duckdb/node-bindings", "@duckdb/node-b
     // The platform binding is copied below through node-api's resolver.
   }
 }
+let duckdbApiFound = false;
+let hostBindingError = null;
 try {
   const apiPackage = createRequire(import.meta.url).resolve("@duckdb/node-api/package.json");
   const apiRequire = createRequire(apiPackage);
+  duckdbApiFound = true;
   for (const name of ["@duckdb/node-bindings", "@duckdb/node-bindings-darwin-arm64", "@duckdb/node-bindings-darwin-x64"]) {
     try {
       const packageRoot = dirname(apiRequire.resolve(`${name}/package.json`));
@@ -69,8 +72,14 @@ try {
     const target = join(appRoot, "dist-finance-mcp", "node_modules", name);
     cpSync(packageRoot, target, { recursive: true, dereference: true });
     console.log(`copied ${packageRoot} -> ${target}`);
-  } catch { /* no binding for this host */ }
+  } catch (error) { hostBindingError = error; }
 } catch { /* DuckDB not installed */ }
+// DuckDB is installed but this host's native binding could not be found (a changed pnpm layout, --ignore-scripts, an
+// optional dependency that was skipped). An installer built from it would have no duckdb.node and fail only when a
+// person first ran a query, so stop here on the platforms we ship. macOS dev builds may go without it.
+if (duckdbApiFound && hostBindingError && ["win32", "linux"].includes(process.platform) && process.env.YORAITO_ALLOW_NO_DUCKDB_BINDING !== "1") {
+  throw new Error(`DuckDB is installed but its ${process.platform}-${process.arch} binding was not found (${hostBindingError instanceof Error ? hostBindingError.message : String(hostBindingError)}). Reinstall dependencies without --ignore-scripts, or set YORAITO_ALLOW_NO_DUCKDB_BINDING=1 to build without it.`);
+}
 
 try {
   const duckdbRoot = join(appRoot, "dist-finance-mcp", "node_modules", "@duckdb");
