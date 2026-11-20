@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { writeXlsxWorkbook, type XlsxCellInput } from "@openwork/workbook";
+import { verifyCachedValues } from "../calc/verify-cached";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
 
 // Text is always written as text, even when it starts with "=". A formula has to be asked for as { formula }, and
@@ -42,15 +43,28 @@ export const workbookWriteTool = defineFinanceTool({
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     bytes: z.number().int().nonnegative(),
     sheets: z.array(z.object({ name: z.string(), rows: z.number().int().nonnegative(), columns: z.number().int().nonnegative() })),
+    /** Cached values that could not be checked, because their formula uses something the check does not compute. */
+    warnings: z.array(z.string()).optional(),
   }),
   async run(input) {
+    // A cached value is what previews show until Excel recalculates. One the formula does not produce is a wrong number
+    // on screen, so the workbook is refused, with the numbers, rather than written with it or corrected quietly.
+    const check = verifyCachedValues(input.sheets);
+    if (check.mismatches.length) {
+      const shown = check.mismatches.slice(0, 5).map((m) => `${m.sheet}!${m.cell}: ${m.formula} is ${m.computed}, but the cached value given is ${m.cached}`);
+      const more = check.mismatches.length > shown.length ? ` (and ${check.mismatches.length - shown.length} more)` : "";
+      throw new Error(`${check.mismatches.length} cached value${check.mismatches.length === 1 ? "" : "s"} do not match their formula${more}. ${shown.join("; ")}. Fix the value, or leave it out so the cell shows nothing until Excel recalculates.`);
+    }
     const workbook = await writeXlsxWorkbook(input.sheets.map((sheet) => ({
       ...(sheet.name ? { name: sheet.name } : {}),
       ...(sheet.header === undefined ? {} : { header: sheet.header }),
       rows: sheet.rows.map((row) => row as XlsxCellInput[]),
     })));
     const written = await writeBytes(input.path, workbook.bytes);
-    return { path: input.path, ...written, sheets: workbook.sheets };
+    const warnings = check.unchecked.length
+      ? [`${check.unchecked.length} cached value${check.unchecked.length === 1 ? "" : "s"} could not be checked and ${check.unchecked.length === 1 ? "was" : "were"} written as given: ${check.unchecked.slice(0, 5).map((u) => `${u.sheet}!${u.cell} (${u.reason})`).join("; ")}${check.unchecked.length > 5 ? "; …" : ""}.`]
+      : [];
+    return { path: input.path, ...written, sheets: workbook.sheets, ...(warnings.length ? { warnings } : {}) };
   },
 });
 
