@@ -1,13 +1,13 @@
-import type { FlowDefinition } from "./schema";
+import type { FlowDefinition } from "../src/finance/flows/schema";
 
 export const scenarioOrders = [
-  "Elite Research",
+  "Example Co",
   "February 2026",
   "",
   "Order ID,Paid At,Payment Method,Subtotal,Delivery Status",
-  "1,2026-02-01,quantum,100,delivered",
-  "2,2026-02-02,bitcoin,200,undelivered",
-  "2,2026-02-02,bitcoin,200,undelivered",
+  "1,2026-02-01,card,100,delivered",
+  "2,2026-02-02,transfer,200,undelivered",
+  "2,2026-02-02,transfer,200,undelivered",
 ].join("\n");
 
 export const scenarioPayroll = [
