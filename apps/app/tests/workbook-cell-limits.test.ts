@@ -43,6 +43,26 @@ describe("workbook cell counts", () => {
     expect(() => sheetGridRows(full, { maxCells: 500 })).toThrow("too large to show as an editable grid");
   });
 
+  test("a sheet with one cell far from A1 is refused as a grid, not expanded into billions of empty slots", async () => {
+    const cell = (row: number, column: number, value: string) => ({ reference: `R${row}C${column}`, row, column, type: "n", rawValue: value, displayedValue: value });
+    const info = { name: "Sparse" } as never;
+    const sparse = {
+      info, dimension: "A1:XFD1048576", mergedRanges: [], omittedCells: 0, formulaCount: 0,
+      firstRow: 1, firstColumn: 1, lastRow: 1_048_576, lastColumn: 16_384,
+      cells: [cell(1, 1, "1"), cell(1_048_576, 16_384, "2")],
+    };
+    expect(() => sheetGridRows(sparse)).toThrow("holds 2");
+    expect(() => sheetGridRows(sparse)).toThrow("too large to show as an editable grid");
+    // A mostly filled sheet of the same shape is not sparse and is allowed (a small one here, to keep the test fast).
+    const dense = {
+      ...sparse, lastRow: 3_000, lastColumn: 1_800, dimension: "A1:BZZ3000",
+      cells: Array.from({ length: 3_000 * 1_800 }, (_, i) => cell(Math.floor(i / 1_800) + 1, (i % 1_800) + 1, "1")),
+    };
+    expect(sheetGridRows(dense).length).toBe(3_000);
+    // A caller's own cap still wins.
+    expect(() => sheetGridRows(dense, { maxCells: 100 })).toThrow("too large");
+  }, 60_000);
+
   test("strings past the old 200,000 shared-string cap are read, not dropped", async () => {
     const COUNT = 200_005;
     const base = await writeXlsxWorkbook([{ name: "Codes", rows: [["placeholder"]] }]);
