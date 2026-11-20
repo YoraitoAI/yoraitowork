@@ -100,7 +100,7 @@ export const dataParquetTool = defineFinanceTool({
       throw new Error(`Table "${input.table}" already exists in snapshot ${input.snapshotId}. A snapshot is never overwritten; use a new table name or a new snapshot.`);
     }
     const duckdbModule = await duckdbModuleSpecifier();
-    const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
+    const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ closeSync?(): void; connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
     const instance = await DuckDBInstance.create(":memory:");
     const connection = await instance.connect();
     let reader = "";
@@ -176,7 +176,11 @@ export const dataParquetTool = defineFinanceTool({
         // Name every sheet that was NOT read, so a multi-sheet workbook never loses data silently.
         ...(skippedSheets && skippedSheets.length ? { skippedSheets } : {}),
       };
-    } finally { connection.disconnectSync(); }
+    } finally {
+      connection.disconnectSync();
+      // Each call makes its own in-memory database; without this it keeps its buffer pool and threads until garbage collection.
+      instance.closeSync?.();
+    }
   },
 });
 

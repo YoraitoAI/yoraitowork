@@ -44,7 +44,7 @@ export const dataContractTool = defineFinanceTool({
     const parquetPath = join(dataRoot(), "snapshots", input.snapshotId, "parquet", `${input.table}.parquet`);
     const bytes = await readFile(parquetPath);
     const duckdbModule = await duckdbModuleSpecifier();
-    const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
+    const { DuckDBInstance } = await import(duckdbModule) as { DuckDBInstance: { create(path: string): Promise<{ closeSync?(): void; connect(): Promise<{ run(sql: string): Promise<{ getRowObjects(): Promise<Array<Record<string, unknown>>> }>; disconnectSync(): void }> }> } };
     const instance = await DuckDBInstance.create(":memory:");
     const connection = await instance.connect();
     try {
@@ -71,7 +71,11 @@ export const dataContractTool = defineFinanceTool({
         snapshotId: input.snapshotId, table: input.table, parquetHash: createHash("sha256").update(bytes).digest("hex"),
         rows: Number(countRows[0]?.rows ?? 0), columns, missing, extra, typeMismatches,
       };
-    } finally { connection.disconnectSync(); }
+    } finally {
+      connection.disconnectSync();
+      // Each call makes its own in-memory database; without this it keeps its buffer pool and threads until garbage collection.
+      instance.closeSync?.();
+    }
   },
 });
 
