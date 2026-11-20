@@ -98,6 +98,7 @@ import { createQuitSequencer } from "./quit-sequence.mjs";
 import { createKeepAwake } from "./keep-awake.mjs";
 import { attachFloatingViewWindow, floatingViewWindowOptions } from "./floating-view-window.mjs";
 import { createStartupLog, startupPhase, withStartupPhase } from "./startup-log.mjs";
+import { debugPortPolicy } from "./debug-port-policy.mjs";
 import { yoraitoIsolationEnv } from "./yoraito-isolation.mjs";
 import { installYoraitoNetworkPolicy } from "./yoraito-network-policy.mjs";
 import { bundledTallyCommand } from "./tally-connector.mjs";
@@ -1167,7 +1168,7 @@ if (process.platform === "darwin" && INITIAL_APP_ICON_IMAGE && !INITIAL_APP_ICON
 
 // Expose the Chrome DevTools Protocol for local debugging and test harnesses.
 // Use OPENWORK_ELECTRON_REMOTE_DEBUG_PORT to pin a specific port; otherwise
-// probe for a free one starting at 9223.
+// probe for a free one starting at 9223. A Yoraito build opens none unless one is named (debug-port-policy.mjs).
 // Must resolve before app.commandLine.appendSwitch (before `ready`).
 function probePort(port) {
   return new Promise((resolve) => {
@@ -1186,13 +1187,12 @@ async function findFreeCdpPort(candidates) {
   return 0;
 }
 
-const explicitCdpPort = Number.parseInt(
-  process.env.OPENWORK_ELECTRON_REMOTE_DEBUG_PORT?.trim() ?? "",
-  10,
-);
-const remoteDebugPort = Number.isFinite(explicitCdpPort) && explicitCdpPort > 0
-  ? explicitCdpPort
-  : await findFreeCdpPort([9223, 9224, 9225, 9226, 9227]);
+const debugPort = debugPortPolicy({ flavor: DESKTOP_DISTRIBUTION.flavor, explicit: process.env.OPENWORK_ELECTRON_REMOTE_DEBUG_PORT });
+const remoteDebugPort = debugPort.mode === "explicit"
+  ? debugPort.port
+  : debugPort.mode === "probe"
+  ? await findFreeCdpPort([9223, 9224, 9225, 9226, 9227])
+  : 0;
 if (remoteDebugPort > 0) {
   app.commandLine.appendSwitch("remote-debugging-port", String(remoteDebugPort));
   app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
