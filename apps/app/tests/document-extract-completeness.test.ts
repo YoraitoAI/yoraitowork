@@ -195,7 +195,7 @@ describe("PDF: a scan with a few words typed on top is reported, not taken as re
       expect(result.pages?.littleTextOverGraphics).toEqual([1, 4]);
       expect(result.pages?.withoutText).toEqual([5]);
       const warnings = result.warnings?.join(" ") ?? "";
-      expect(warnings).toContain("Pages 1, 4 are mostly an image or drawing with only 9, 10 characters of text");
+      expect(warnings).toContain("Pages 1, 4 have an image or drawing and only 9, 10 characters of text");
       expect(warnings).toContain("Only that text was read, not what the page shows");
       expect(warnings).toContain("Page 5 has no text layer");
     });

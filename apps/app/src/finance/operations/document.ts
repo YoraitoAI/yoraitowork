@@ -183,6 +183,8 @@ export const documentExtractTool = defineFinanceTool({
     let pageTexts: string[] | undefined;
     // pdfium only: whether each page is mostly graphics (an image, or many vector paths).
     let graphicsPerPage: boolean[] | undefined;
+    // True when the PDF was read by the fallback, so pages with graphics and little text could not be told apart.
+    let graphicsUnchecked = false;
     let wordSections: string[] | undefined;
     let images = 0;
     if (format === "pdf") {
@@ -219,6 +221,7 @@ export const documentExtractTool = defineFinanceTool({
         pageTexts = text.split("\f");
         if (pageTexts.length > 0 && (pageTexts[pageTexts.length - 1] ?? "").trim() === "") pageTexts.pop();
         engine = "pdftotext";
+        graphicsUnchecked = true;
       }
     } else if (format === "docx") {
       let parts: WordParts;
@@ -265,7 +268,10 @@ export const documentExtractTool = defineFinanceTool({
       if (littleTextOverGraphics.length) {
         const one = littleTextOverGraphics.length === 1;
         const counts = littleTextOverGraphics.map((page) => charsPerPage[page - 1]).join(", ");
-        warnings.push(`Page${one ? "" : "s"} ${littleTextOverGraphics.join(", ")} ${one ? "is" : "are"} mostly an image or drawing with only ${counts} character${one && counts === "1" ? "" : "s"} of text (notes or stamps added to a scan, or text turned into outlines, for example). Only that text was read, not what the page shows; this tool does not do OCR.`);
+        warnings.push(`Page${one ? "" : "s"} ${littleTextOverGraphics.join(", ")} ${one ? "has" : "have"} an image or drawing and only ${counts} character${one && counts === "1" ? "" : "s"} of text (notes or stamps added to a scan, or text turned into outlines, for example). Only that text was read, not what the page shows; this tool does not do OCR.`);
+      }
+      if (graphicsUnchecked) {
+        warnings.push("The PDF was read with the fallback reader, so it could not be checked for pages that are mostly an image or drawing with only a little text. A scan with a few typed words on it would look read.");
       }
     }
     if (images > 0) {
