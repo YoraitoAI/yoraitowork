@@ -1,5 +1,9 @@
 # Slice 3.5 finance copilot demo
 
+> **Removed.** The preview page and its keyword router ran the analysis tools on invented sample numbers, which is the
+> opposite of the product (the agent works from the real data it is given). The analysis tools themselves remain and are
+> called from chat with real inputs. This page is kept as history only.
+
 Recorded from `apps/app/finance-copilot.html` by Playwright.
 
 | File | What it is |
