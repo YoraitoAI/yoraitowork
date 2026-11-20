@@ -4,7 +4,7 @@ import { ApprovalStore } from "../src/finance/approvals";
 import { approveJournal, commitJournal, proposeJournal, type JournalInput } from "../src/finance/journal";
 
 const journal: JournalInput = {
-  entity: "FinAdvantage",
+  entity: "Example Preparer",
   period: "2026-09",
   date: "2026-09-30",
   currency: "INR",

@@ -108,7 +108,7 @@ describe("QuickBooks read connector", () => {
     process.env.YORAITO_QB_REFRESH_TOKEN = "refresh";
     try {
       const journal = {
-        entity: "FinAdvantage",
+        entity: "Example Preparer",
         period: "2026-09",
         date: "2026-09-30",
         currency: "INR",

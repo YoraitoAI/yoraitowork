@@ -30,7 +30,7 @@ const profitLoss = {
 async function build(dir: string, statements: unknown[], extra: Record<string, unknown> = {}) {
   const path = join(dir, "pack.pdf");
   const result = await reportStatementsTool.run({
-    path, title: "February close pack", entity: "Elite Research", period: "February 2026", basis: "Accrual", preparedBy: "Priya", preparedOn: "2026-03-05",
+    path, title: "February close pack", entity: "Example Co", period: "February 2026", basis: "Accrual", preparedBy: "Priya", preparedOn: "2026-03-05",
     statements, ...extra,
   } as never) as { pages: number; statements: Array<{ title: string; rows: number; firstPage: number }>; bytes: number; sha256: string };
   const text = ((await documentExtractTool.run({ path, format: "pdf" } as never)) as { text: string }).text;
@@ -99,7 +99,7 @@ describe("report.statements", () => {
         { title: "Profit and loss", rows: 5, firstPage: 3 },
         { title: "Trial balance", rows: 3, firstPage: 4 },
       ]);
-      for (const expected of ["February close pack", "Elite Research", "February 2026", "Prepared by", "Priya", "Contents", "Profit and loss", "Trial balance",
+      for (const expected of ["February close pack", "Example Co", "February 2026", "Prepared by", "Priya", "Contents", "Profit and loss", "Trial balance",
         "Quantum", "12,000.50", "(1,500.00)", "Total Income", "Net Income", "Cash at bank", "4,200.00", "Prepared from the February ledger.", "Page 4 of 4", "2026-02-01 to 2026-02-28"]) {
         expect(text).toContain(expected);
       }
@@ -147,7 +147,7 @@ describe("report.statements", () => {
 });
 
 describe("report.statements as Excel", () => {
-  const frame = { title: "February close pack", entity: "Elite Research", period: "February 2026", basis: "Accrual", preparedBy: "Priya", preparedOn: "2026-03-05" };
+  const frame = { title: "February close pack", entity: "Example Co", period: "February 2026", basis: "Accrual", preparedBy: "Priya", preparedOn: "2026-03-05" };
   const trialBalance = {
     title: "Trial balance", columns: ["Debit", "Credit"],
     rows: [
@@ -184,7 +184,7 @@ describe("report.statements as Excel", () => {
       expect(labels).toEqual(expect.arrayContaining(["Quantum", "Total Income", "Net Income", "2026-02-01 to 2026-02-28 | Accrual basis | USD"]));
       const cover = await sheet("Cover");
       const coverText = cover.cells.map((cell) => cell.displayedValue ?? cell.rawValue);
-      expect(coverText).toEqual(expect.arrayContaining(["February close pack", "Elite Research", "Accrual", "Priya", "2026-03-05", "Trial balance"]));
+      expect(coverText).toEqual(expect.arrayContaining(["February close pack", "Example Co", "Accrual", "Priya", "2026-03-05", "Trial balance"]));
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 

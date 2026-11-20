@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { financeTools } from "../src/finance/tools";
 
 const journal = {
-  entity: "FinAdvantage",
+  entity: "Example Preparer",
   period: "2026-09",
   date: "2026-09-30",
   currency: "inr",
