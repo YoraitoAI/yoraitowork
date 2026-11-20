@@ -449,6 +449,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
             content={data ?? { kind: "binary", data: new ArrayBuffer(0) }}
             saving={isSaving}
             readOnly={isLocalArtifact}
+            onOpenExternally={target.kind === "file" ? () => void openExternal() : undefined}
             onSave={saveSpreadsheetContent}
           />
         ) : target.preview === "html" && data?.kind === "text" ? (

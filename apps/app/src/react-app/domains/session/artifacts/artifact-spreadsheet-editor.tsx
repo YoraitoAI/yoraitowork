@@ -14,6 +14,8 @@ type ArtifactSpreadsheetEditorProps = {
   content: Data;
   saving?: boolean;
   readOnly?: boolean;
+  /** Opens the file in the person's own spreadsheet app. Offered next to the reason a workbook is read-only. */
+  onOpenExternally?: () => void;
   onSave: (payload: Data) => void | Promise<void>;
 };
 
@@ -100,6 +102,12 @@ function useSpreadsheet({ name, content, sheet, onSave }: UseSpreadsheetProps) {
   return { rows, error, isLoading, updateCell, addRow, addColumn, discard, isDirty, save, isSaving };
 }
 
+/** Why the grid cannot be edited here, in words the person can act on. */
+export function readOnlyReason(readOnly: boolean | undefined, sheetCount: number): string {
+  if (readOnly) return "Read-only";
+  return `Read-only: this workbook has ${sheetCount} sheets, and saving here would drop all but one.`;
+}
+
 export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps) {
   const [sheet, setSheet] = useState(0);
   const { data: sheetNames } = useQuery({
@@ -135,7 +143,12 @@ export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps)
   return (
     <div className={cn("flex h-full min-h-0 flex-col", props.className)}>
       <div className="flex shrink-0 items-center gap-2 px-3 py-2 border-b border-border">
-        {readOnly ? <span className="text-xs text-muted-foreground">{multiSheet && !props.readOnly ? "Read-only (several sheets)" : "Read-only"}</span> : (
+        {readOnly ? (
+          <>
+            <span className="text-xs text-muted-foreground" data-sheet-readonly>{readOnlyReason(props.readOnly, names.length)}</span>
+            {props.onOpenExternally ? <Button variant="ghost" size="xs" onClick={props.onOpenExternally}>Open in spreadsheet app</Button> : null}
+          </>
+        ) : (
           <>
             <Button variant="ghost" size="xs" onClick={addRow}><Plus className="size-3" /> Row</Button>
             <Button variant="ghost" size="xs" onClick={addColumn}><Plus className="size-3" /> Column</Button>
