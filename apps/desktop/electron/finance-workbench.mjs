@@ -124,8 +124,8 @@ export function financeFlowCapture(input) {
   return call("finance_flow_capture_session", input);
 }
 
-export function financeFlowFreeze(flow) {
-  return call("finance_flow_freeze", { flow });
+export function financeFlowFreeze(flow, approvalId) {
+  return call("finance_flow_freeze", { flow, ...(approvalId ? { approvalId } : {}) });
 }
 
 export function financeFlowRunStored(id, inputs = {}, clientId) {

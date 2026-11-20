@@ -443,7 +443,7 @@ export type DesktopCommandMap = {
   financeFlowDraft: { args: [flow: unknown]; result: unknown };
   financeFlowLocalDraft: { args: [input: { description: string; inputs?: string[]; baseUrl?: string; model?: string; timeoutMs?: number }]; result: unknown };
   financeFlowCapture: { args: [input: { sessionId: string; messages: unknown[]; id: string; name: string; inputSlots?: unknown[]; bindings?: unknown[] }]; result: unknown };
-  financeFlowFreeze: { args: [flow: unknown]; result: unknown };
+  financeFlowFreeze: { args: [flow: unknown, approvalId?: string]; result: unknown };
   financeFlowEvidence: { args: [runId: string]; result: unknown };
   financeDataSnapshotList: { args: []; result: unknown };
   financeDataSnapshotInspect: { args: [snapshotId: string]; result: unknown };

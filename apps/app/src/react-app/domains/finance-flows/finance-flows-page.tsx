@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -432,13 +432,23 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     finally { setBusy(""); }
   };
 
+  const freezeApprovalRef = useRef<{ id: string; hash: string } | null>(null);
+
   const freeze = async () => {
     setBusy("freeze"); setError(""); setDraftResult("");
     try {
-      const result = await desktopBridge.financeFlowFreeze(parseDraft()) as { id?: string; version?: number; hash?: string };
+      const flow = parseDraft();
+      const result = await desktopBridge.financeFlowFreeze(flow, freezeApprovalRef.current?.hash ? freezeApprovalRef.current.id : undefined) as { id?: string; version?: number; hash?: string; status?: string; approvalId?: string };
+      if (result.status === "pending_approval") {
+        // The change is not saved. A person approves it; pressing Freeze again then saves exactly this version.
+        freezeApprovalRef.current = { id: result.approvalId ?? "", hash: result.hash ?? "" };
+        setDraftResult(`Not saved yet: ${result.id} v${result.version} changes a frozen flow and needs a person's approval first (approval ${result.approvalId}). Once it is approved, press Freeze again.`);
+        return;
+      }
+      freezeApprovalRef.current = null;
       setDraftResult(`Frozen ${result.id} v${result.version} · ${result.hash}`);
       await load();
-    } catch (nextError) { setError(errorText(nextError)); }
+    } catch (nextError) { freezeApprovalRef.current = null; setError(errorText(nextError)); }
     finally { setBusy(""); }
   };
 

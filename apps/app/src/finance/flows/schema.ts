@@ -160,6 +160,8 @@ export const flowApprovalSchema = z.object({
   summary: z.string(),
   payload: z.record(z.string(), z.unknown()),
   payloadHash: z.string(),
+  /** The flow this approval was asked for: its id, version and hash. Approvals made before this was recorded do not have it. */
+  flow: z.object({ id: z.string(), version: z.number().int(), hash: z.string() }).optional(),
   status: z.enum(["pending", "approved", "rejected"]),
   proposedBy: z.string(),
   proposedAt: z.string(),

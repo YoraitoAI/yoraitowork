@@ -111,7 +111,7 @@ describe("flow persistence", () => {
   });
 });
 
-describe("Example revenue flow fixture", () => {
+describe("Elite revenue flow fixture", () => {
   test("runs the checked-in flow and produces a workbook", async () => {
     const { readFileSync } = await import("node:fs");
     const definition = JSON.parse(readFileSync(join(import.meta.dir, "../test-fixtures/flows/revenue-scenario.flow.json"), "utf8")) as FlowDefinition;
@@ -367,18 +367,58 @@ describe("no free numbers", () => {
   });
 });
 
+type Frozen = { id: string; version: number; hash: string; status?: string; approvalId?: string };
+
+/** Freeze a change the way a person and the agent do: the change waits for approval, a person approves it, then it is saved. */
+async function freezeChange(registry: ReturnType<typeof createFinanceToolRegistry>, changed: FlowDefinition): Promise<Frozen> {
+  const pending = await registry.call("finance.flow.freeze", { flow: changed }) as Frozen;
+  expect(pending.status).toBe("pending_approval");
+  await registry.call("finance.flow.approve", { approvalId: pending.approvalId, approver: "Priya" });
+  return await registry.call("finance.flow.freeze", { flow: changed, approvalId: pending.approvalId }) as Frozen;
+}
+
 describe("flow versioning", () => {
-  test("freezing a changed flow creates a new version instead of overwriting", async () => {
+  test("freezing a changed flow creates a new version instead of overwriting, after a person approves it", async () => {
     const registry = createFinanceToolRegistry();
     const first = flow();
-    const one = await registry.call("finance.flow.freeze", { flow: first }) as { version: number };
+    const one = await registry.call("finance.flow.freeze", { flow: first }) as Frozen;
     const changed = { ...first, steps: first.steps.map((step) => step.id === "check" ? { ...step, input: { ...step.input, expected: 301 } } : step) };
-    const two = await registry.call("finance.flow.freeze", { flow: changed }) as { version: number };
+    const two = await freezeChange(registry, changed);
     expect(one.version).toBe(1);
     expect(two.version).toBe(2);
+    expect(two.status).toBe("frozen");
     const stored = await registry.call("finance.flow.list", {}) as FlowDefinition[];
     expect(stored).toHaveLength(1);
     expect(stored[0]?.version).toBe(2);
+  });
+
+  test("a changed flow is not saved until a person approves it, and the approval names the flow, version and hash", async () => {
+    const registry = createFinanceToolRegistry();
+    const first = flow();
+    await registry.call("finance.flow.freeze", { flow: first });
+    const changed = { ...first, name: "Test revenue working (changed)" };
+    const pending = await registry.call("finance.flow.freeze", { flow: changed }) as Frozen;
+    expect(pending).toMatchObject({ status: "pending_approval", version: 2 });
+    expect((await registry.call("finance.flow.get", { id: first.id }) as FlowDefinition).version).toBe(1);
+    const approvals = await registry.call("finance.flow.approvals", {}) as Array<{ id: string; flow?: { id: string; version: number; hash: string } }>;
+    expect(approvals.find((approval) => approval.id === pending.approvalId)?.flow).toEqual({ id: first.id, version: 2, hash: pending.hash });
+    // Not approved yet: refused, with the reason, and still version 1.
+    await expect(registry.call("finance.flow.freeze", { flow: changed, approvalId: pending.approvalId })).rejects.toThrow("A person has to approve it");
+    // The agent that proposed it cannot approve it.
+    await expect(registry.call("finance.flow.approve", { approvalId: pending.approvalId, approver: "agent" })).rejects.toThrow("proposer cannot approve");
+    expect((await registry.call("finance.flow.get", { id: first.id }) as FlowDefinition).version).toBe(1);
+  });
+
+  test("an approval does not carry over to a different change", async () => {
+    const registry = createFinanceToolRegistry();
+    const first = flow();
+    await registry.call("finance.flow.freeze", { flow: first });
+    const changed = { ...first, name: "Changed once" };
+    const pending = await registry.call("finance.flow.freeze", { flow: changed }) as Frozen;
+    await registry.call("finance.flow.approve", { approvalId: pending.approvalId, approver: "Priya" });
+    const other = { ...first, name: "Changed differently" };
+    await expect(registry.call("finance.flow.freeze", { flow: other, approvalId: pending.approvalId })).rejects.toThrow("given for a different flow or version");
+    expect((await registry.call("finance.flow.get", { id: first.id }) as FlowDefinition).version).toBe(1);
   });
 
   test("the new version's frozen hash is the hash of what was saved, so it can run", async () => {
@@ -386,13 +426,13 @@ describe("flow versioning", () => {
     const first = flow();
     await registry.call("finance.flow.freeze", { flow: first });
     const changed = { ...first, name: "Test revenue working (changed)" };
-    const two = await registry.call("finance.flow.freeze", { flow: changed }) as { version: number; hash: string };
+    const two = await freezeChange(registry, changed);
     const stored = await registry.call("finance.flow.get", { id: first.id }) as FlowDefinition;
     expect(stored.version).toBe(2);
     expect(stored.frozenHash).toBe(await hashFlow(stored));
     expect(two.hash).toBe(stored.frozenHash);
-    // Freezing the same flow again keeps the version and the hash.
-    const again = await registry.call("finance.flow.freeze", { flow: changed }) as { version: number; hash: string };
+    // Freezing the same flow again keeps the version and the hash, and needs no new approval.
+    const again = await registry.call("finance.flow.freeze", { flow: changed }) as Frozen;
     expect(again.version).toBe(2);
     expect(again.hash).toBe(two.hash);
   });
@@ -401,13 +441,13 @@ describe("flow versioning", () => {
     const registry = createFinanceToolRegistry();
     const first = flow();
     const draftOne = await registry.call("finance.flow.draft", { flow: first, save: false }) as { hash: string };
-    const one = await registry.call("finance.flow.freeze", { flow: first }) as { hash: string };
+    const one = await registry.call("finance.flow.freeze", { flow: first }) as Frozen;
     expect(draftOne.hash).toBe(one.hash);
 
     // The same flow resubmitted at version 1 is saved as version 2 once it differs; draft has to predict that.
     const changed = { ...first, name: "Test revenue working (changed)" };
     const draftTwo = await registry.call("finance.flow.draft", { flow: changed, save: false }) as { hash: string };
-    const two = await registry.call("finance.flow.freeze", { flow: changed }) as { version: number; hash: string };
+    const two = await freezeChange(registry, changed);
     expect(two.version).toBe(2);
     expect(draftTwo.hash).toBe(two.hash);
   });

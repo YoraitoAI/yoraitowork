@@ -72,21 +72,47 @@ export function createFlowTools(
   const freeze = defineFinanceTool({
     name: "finance.flow.freeze",
     title: "Freeze a finance flow",
-    description: "Validate and persist a versioned flow. Freezing pins the exact steps, parameters, SQL references, and checks. Check the flow with finance.flow.draft first; the same rules apply, and a flow that breaks one is refused with the reason.",
+    description: "Validate and persist a versioned flow. Freezing pins the exact steps, parameters, SQL references, and checks. Check the flow with finance.flow.draft first; the same rules apply, and a flow that breaks one is refused with the reason. Freezing a change to a flow that is already frozen is not saved at once: the result is status pending_approval with an approvalId. A person approves it with finance.flow.approve (their own name, never the agent's), and then the same flow is frozen again with that approvalId.",
     category: "workflow",
     sideEffect: "artifact",
     exposure: "flow",
-    inputSchema: z.object({ flow: flowDefinitionSchema, save: z.boolean().optional() }),
-    outputSchema: z.object({ id: z.string(), version: z.number(), hash: z.string() }),
+    inputSchema: z.object({ flow: flowDefinitionSchema, save: z.boolean().optional(), approvalId: z.string().optional() }),
+    outputSchema: z.object({
+      id: z.string(), version: z.number(), hash: z.string(),
+      /** "pending_approval": the change was not saved; a person approves approvalId and the same flow is frozen again with it. */
+      status: z.enum(["frozen", "pending_approval"]).optional(),
+      approvalId: z.string().optional(),
+    }),
     async run(input) {
       const errors = validateNewFlow(input.flow, registry);
       if (errors.length) throw new Error(errors.join("\n"));
       const latest = await flowStore.get(input.flow.id);
       const { version, hash } = await plannedFreeze(input.flow, latest);
+      // A change to a flow that is already frozen is a new version that runs in place of the old one, so a person
+      // approves it first. The approval names the flow, its version and its hash, and only that exact flow is saved.
+      const changes = latest !== null && version !== latest.version;
+      if (changes) {
+        const payload = { flowId: input.flow.id, version, hash, previousVersion: latest.version, previousHash: latest.frozenHash ?? "" };
+        if (!input.approvalId) {
+          const pending = await approvalsStore.create({
+            runId: `freeze:${input.flow.id}`, stepId: "freeze", action: "freeze_flow",
+            summary: `Freeze ${input.flow.name} as version ${version} (now version ${latest.version}).`,
+            payload, proposedBy: "agent", flow: { id: input.flow.id, version, hash },
+          });
+          return { id: input.flow.id, version, hash, status: "pending_approval" as const, approvalId: pending.id };
+        }
+        const approval = await approvalsStore.get(input.approvalId);
+        if (!approval) throw new Error(`Unknown approval: ${input.approvalId}`);
+        if (approval.status !== "approved") throw new Error(`Approval ${input.approvalId} is ${approval.status}. A person has to approve it before this version is frozen.`);
+        if (approval.stepId !== "freeze" || approval.flow?.id !== input.flow.id || approval.flow.hash !== hash || approval.flow.version !== version) {
+          throw new Error(`Approval ${input.approvalId} was given for a different flow or version than the one being frozen (${input.flow.id} version ${version}, ${hash.slice(0, 12)}). Freeze again to ask for a new approval.`);
+        }
+      }
       const frozen: FlowDefinition = { ...input.flow, version, frozenHash: hash };
       await flowStore.save(frozen);
       await draftStore.delete(frozen.id);
-      return { id: frozen.id, version: frozen.version, hash };
+      if (changes) await options.ledger?.append({ actor: actorFromEnv(), runId: `freeze:${frozen.id}`, type: "flow.frozen", data: { flowId: frozen.id, version, hash, approvalId: input.approvalId } });
+      return { id: frozen.id, version: frozen.version, hash, status: "frozen" as const };
     },
   });
 
