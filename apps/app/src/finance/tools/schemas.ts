@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const bankRecSettingsSchema = z.object({
   dateFormat: z.enum(["auto", "DMY", "MDY"]),
+  decimalSeparator: z.enum([".", ","]).optional(),
   dateWindowDays: z.number().int().min(0).max(31),
   amountTolerance: z.number().nonnegative(),
   mismatchPercent: z.number().min(0).max(1),

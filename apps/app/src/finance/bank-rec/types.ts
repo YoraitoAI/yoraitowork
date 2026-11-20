@@ -2,6 +2,8 @@ export type BankRecDateFormat = "auto" | "DMY" | "MDY";
 
 export type BankRecSettings = {
   dateFormat: BankRecDateFormat;
+  /** The decimal mark of the amounts: "." (1,234.50, the default) or "," (1.234,50). */
+  decimalSeparator?: "." | ",";
   dateWindowDays: number;
   amountTolerance: number;
   mismatchPercent: number;

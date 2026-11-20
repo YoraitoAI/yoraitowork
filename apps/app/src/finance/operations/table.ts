@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { parseDelimited } from "../bank-rec/parse";
+import { parseDelimited } from "../data/delimited";
 import { defineFinanceTool, type FinanceTool } from "../tools/registry";
 import { pickSheet, selectHeaderRow } from "./data-parquet";
 import { decodeText } from "./text-encoding";

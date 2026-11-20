@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseDelimited as neutralParseDelimited, splitDelimited } from "../src/finance/data/delimited";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -132,5 +133,31 @@ describe("query.duckdb never reads a whole large result", () => {
       expect(result.rows).toHaveLength(1);
       expect(result.truncated).toBe(false);
     });
+  });
+});
+
+describe("neutral delimited reader", () => {
+  test("splits quotes, escaped quotes, CRLF and a BOM, and keeps every line when asked", () => {
+    const text = '\uFEFFa,b\r\n"x,1","say ""hi"""\r\n\r\nlast,row';
+    expect(splitDelimited(text)).toEqual([["a", "b"], ["x,1", 'say "hi"'], ["last", "row"]]);
+    expect(splitDelimited(text, undefined, true)).toHaveLength(4);
+  });
+
+  test("the heading row is the one it is told, never one it finds", () => {
+    const text = ["Title line", "Period 1", "name,qty", "pen,2"].join("\n");
+    expect(neutralParseDelimited(text, ",", 2)).toEqual({ headers: ["name", "qty"], rows: [["pen", "2"]] });
+    // Default is the first line: no vocabulary is used to look further down.
+    expect(neutralParseDelimited("date,amount\n2026-01-01,5").headers).toEqual(["date", "amount"]);
+    expect(neutralParseDelimited("alpha,beta\n1,2").headers).toEqual(["alpha", "beta"]);
+  });
+
+  test("an empty input and a heading row past the end are handled, not guessed", () => {
+    expect(neutralParseDelimited("")).toEqual({ headers: [], rows: [] });
+    expect(neutralParseDelimited("only,header", ",", 9)).toEqual({ headers: ["only", "header"], rows: [] });
+  });
+
+  test("the delimiter is the one the first line holds most of", () => {
+    expect(splitDelimited("a;b;c\n1;2;3")[1]).toEqual(["1", "2", "3"]);
+    expect(splitDelimited("a\tb\n1\t2")[1]).toEqual(["1", "2"]);
   });
 });

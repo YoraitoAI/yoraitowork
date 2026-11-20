@@ -12,6 +12,7 @@ import {
   withinOneEdit,
 } from "../src/finance/bank-rec/parse";
 import { createBankRecScenario, scenarioToDelimited } from "../src/finance/bank-rec/scenario";
+import { DEFAULT_BANK_REC_SETTINGS } from "../src/finance/bank-rec/types";
 import { writeXlsxWorkbook } from "@openwork/workbook";
 
 // Bun 1.2 lacks Web Streams compression; the workbook uses it for XLSX.
@@ -176,5 +177,46 @@ describe("withinOneEdit", () => {
     expect(withinOneEdit("deposit", "deposits")).toBe(true);
     expect(withinOneEdit("deposit", "deposit")).toBe(false);
     expect(withinOneEdit("abc", "xyz")).toBe(false);
+  });
+});
+
+describe("dates are never guessed", () => {
+  const table = (dates: string[]) => ({ headers: ["Date", "Description", "Amount"], rows: dates.map((d) => [d, "x", "10"]) });
+
+  test("a column where nothing settles day/month order is refused, with the way out named", () => {
+    const parsed = parseStatement("bank", table(["03/04/2026", "05/06/2026"]));
+    expect(parsed.rows).toEqual([]);
+    expect(parsed.warnings.join(" ")).toContain("Choose the date format");
+  });
+
+  test("one day above 12 settles the whole column, not just that row", () => {
+    const parsed = parseStatement("bank", table(["03/04/2026", "25/04/2026"]));
+    expect(parsed.rows.map((row) => row.date)).toEqual(["2026-04-03", "2026-04-25"]);
+    const monthFirst = parseStatement("bank", table(["03/04/2026", "04/25/2026"]));
+    expect(monthFirst.rows.map((row) => row.date)).toEqual(["2026-03-04", "2026-04-25"]);
+  });
+
+  test("a column that disagrees with itself is refused", () => {
+    const parsed = parseStatement("bank", table(["25/04/2026", "04/25/2026"]));
+    expect(parsed.rows).toEqual([]);
+    expect(parsed.warnings.join(" ")).toContain("disagree");
+  });
+
+  test("an explicit format always wins, and equal day and month are not ambiguous", () => {
+    expect(parseStatement("bank", table(["03/04/2026"]), { ...DEFAULT_BANK_REC_SETTINGS, dateFormat: "MDY" }).rows[0]?.date).toBe("2026-03-04");
+    expect(parseStatement("bank", table(["05/05/2026"])).rows[0]?.date).toBe("2026-05-05");
+  });
+});
+
+describe("decimal separator", () => {
+  test("a comma decimal and dot grouping read correctly when declared", () => {
+    expect(parseAmount("1.234,50", ",")).toBe(1234.5);
+    expect(parseAmount("(2.000,00)", ",")).toBe(-2000);
+    expect(parseAmount("1,234.50")).toBe(1234.5);
+  });
+
+  test("any currency symbol or ISO code is stripped, not a fixed list", () => {
+    expect(parseAmount("CHF 1,200.00")).toBe(1200);
+    expect(parseAmount("₩5,000")).toBe(5000);
   });
 });
