@@ -276,3 +276,23 @@ body {
   --yoraito-cream: #1a2438;
   --yoraito-sand: #2a2b23;
 }
+
+/* ---------- Statement table (flat, hairline rows; tabular amounts) ---------- */
+.yp-stmt { display: flex; flex-direction: column; min-width: 0; }
+.yp-stmt-head { padding: 0.5rem 0.75rem 0.625rem; }
+.yp-stmt-title { margin: 0; font-size: 0.8125rem; font-weight: 600; letter-spacing: -0.01em; }
+.yp-stmt-subtitle { margin: 0; font-size: 0.75rem; color: var(--dls-text-secondary); }
+.yp-stmt-scroll { overflow-x: auto; }
+.yp-stmt-grid { min-width: max-content; width: 100%; }
+.yp-stmt-row { display: grid; align-items: center; min-height: 1.875rem; border-top: 1px solid var(--dls-border); font-size: 0.8125rem; }
+.yp-stmt-colhead { min-height: 1.75rem; color: var(--dls-text-secondary); font-weight: 500; background: var(--dls-surface-muted, transparent); }
+.yp-stmt-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 0.75rem; }
+.yp-stmt-num { position: relative; min-width: 0; padding: 0 0.75rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: -0.01em; }
+.yp-stmt-row[data-style="heading"] .yp-stmt-label { font-weight: 600; }
+.yp-stmt-row[data-style="subtotal"] { font-weight: 500; border-top-color: color-mix(in srgb, var(--dls-text-primary) 28%, transparent); }
+.yp-stmt-row[data-style="total"] { font-weight: 600; border-top: 1px solid color-mix(in srgb, var(--dls-text-primary) 45%, transparent); box-shadow: inset 0 -3px 0 -2px color-mix(in srgb, var(--dls-text-primary) 45%, transparent); }
+/* A cell YoraitoWork changed: a small corner mark. Colour is not the only cue (the mark is a shape). */
+.yp-stmt-changed { background: color-mix(in srgb, var(--yoraito-ink) 6%, transparent); }
+.yp-stmt-changed::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 0.5rem 0.5rem 0; border-color: transparent var(--yoraito-ink) transparent transparent; }
+.yp-stmt-selected { outline: 2px solid var(--yoraito-ink); outline-offset: -2px; }
+.yp-stmt-more, .yp-stmt-notes { margin: 0; padding: 0.375rem 0.75rem; border-top: 1px solid var(--dls-border); font-size: 0.75rem; color: var(--dls-text-secondary); }

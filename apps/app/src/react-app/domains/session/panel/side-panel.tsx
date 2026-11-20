@@ -9,6 +9,7 @@ import {
   Loader2,
   MessagesSquare,
   Maximize2,
+  Minimize2,
   Workflow,
   PictureInPicture2,
   ShieldOff,
@@ -73,6 +74,9 @@ type SidePanelProps = {
   browserPresentation?: BrowserPresentationControls;
   /** The browser is shown full screen: keep its tab but not a second native view here. */
   browserShownElsewhere?: boolean;
+  /** The panel covers the chat. Undefined hides the control (for hosts that cannot maximize). */
+  maximized?: boolean;
+  onToggleMaximized?: () => void;
 };
 
 // HMR can remount this module without unmounting BrowserPanelContent, leaving
@@ -601,6 +605,8 @@ export function SidePanel({
   onOpenExtensions,
   browserPresentation,
   browserShownElsewhere = false,
+  maximized = false,
+  onToggleMaximized,
 }: SidePanelProps) {
   const { tabs } = useSessionPanelState(sessionId);
   const activeTab = useActivePanelTab(sessionId);
@@ -790,6 +796,13 @@ export function SidePanel({
       <div
         className="flex h-full flex-col"
         onKeyDownCapture={(event) => {
+          // Escape first gives the chat back, and only then closes the panel.
+          if (maximized && onToggleMaximized && event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onToggleMaximized();
+            return;
+          }
           if (!handlePanelEscape(event.key, onClose)) return;
           event.preventDefault();
           event.stopPropagation();
@@ -814,6 +827,25 @@ export function SidePanel({
               </PanelTabList>
             </div>
             {!activeTab ? <span className="sr-only">Panel destinations</span> : null}
+            {activeTab && onToggleMaximized ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={(
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={onToggleMaximized}
+                      aria-label={maximized ? "Restore panel size" : "Maximize panel"}
+                      aria-pressed={maximized}
+                      data-testid="side-panel-maximize"
+                    >
+                      {maximized ? <Minimize2 /> : <Maximize2 />}
+                    </Button>
+                  )}
+                />
+                <TooltipContent>{maximized ? "Restore panel size" : "Cover the chat"}</TooltipContent>
+              </Tooltip>
+            ) : null}
             {activeTab && isBrowserAvailable ? (
               <Tooltip>
                 <TooltipTrigger

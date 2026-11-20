@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { parseSpreadsheet, serializeSpreadsheet, type SpreadsheetRows } from "./artifact-spreadsheet-model";
+import { parseSpreadsheet, serializeSpreadsheet, workbookSheetNames, type SpreadsheetRows } from "./artifact-spreadsheet-model";
 import { cn } from "@/lib/utils";
 import type { Data } from "./open-target";
 
@@ -30,13 +30,29 @@ function normalizeShape(rows: SpreadsheetRows): SpreadsheetRows {
 interface UseSpreadsheetProps {
   name: string;
   content: Data;
+  sheet: number;
   onSave: (payload: Data) => void | Promise<void>;
 }
 
-function useSpreadsheet({ name, content, onSave }: UseSpreadsheetProps) {
+/** 0 -> A, 25 -> Z, 26 -> AA. */
+function columnLetters(index: number): string {
+  let value = index;
+  let letters = "";
+  do {
+    letters = String.fromCharCode(65 + (value % 26)) + letters;
+    value = Math.floor(value / 26) - 1;
+  } while (value >= 0);
+  return letters;
+}
+
+/** A cell that reads as an amount: digits with optional thousands commas, decimals, a sign or brackets. */
+const NUMERIC_CELL = /^\(?-?[\d,]+(\.\d+)?\)?%?$/;
+const isNumericCell = (value: string) => value.trim() !== "" && NUMERIC_CELL.test(value.trim());
+
+function useSpreadsheet({ name, content, sheet, onSave }: UseSpreadsheetProps) {
   const { data, error, isLoading } = useQuery({
-    queryKey: ["artifact-spreadsheet", name, content] as const,
-    queryFn: async () => normalizeShape(await parseSpreadsheet({ name, content })),
+    queryKey: ["artifact-spreadsheet", name, content, sheet] as const,
+    queryFn: async () => normalizeShape(await parseSpreadsheet({ name, content, sheet })),
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
     staleTime: Infinity,
@@ -85,7 +101,19 @@ function useSpreadsheet({ name, content, onSave }: UseSpreadsheetProps) {
 }
 
 export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps) {
-  const { rows, error, isLoading, updateCell, addRow, addColumn, discard, isDirty, save, isSaving } = useSpreadsheet(props);
+  const [sheet, setSheet] = useState(0);
+  const { data: sheetNames } = useQuery({
+    queryKey: ["artifact-spreadsheet-sheets", props.name, props.content] as const,
+    queryFn: () => workbookSheetNames({ name: props.name, content: props.content }),
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
+  });
+  const names = sheetNames ?? [];
+  // Saving writes one sheet back, so a workbook with several sheets is read-only rather than losing the others.
+  const multiSheet = names.length > 1;
+  const readOnly = Boolean(props.readOnly) || multiSheet;
+  const { rows, error, isLoading, updateCell, addRow, addColumn, discard, isDirty, save, isSaving } = useSpreadsheet({ ...props, sheet });
   const saving = props.saving || isSaving;
 
   if (isLoading) {
@@ -107,7 +135,7 @@ export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps)
   return (
     <div className={cn("flex h-full min-h-0 flex-col", props.className)}>
       <div className="flex shrink-0 items-center gap-2 px-3 py-2 border-b border-border">
-        {props.readOnly ? <span className="text-xs text-muted-foreground">Read-only</span> : (
+        {readOnly ? <span className="text-xs text-muted-foreground">{multiSheet && !props.readOnly ? "Read-only (several sheets)" : "Read-only"}</span> : (
           <>
             <Button variant="ghost" size="xs" onClick={addRow}><Plus className="size-3" /> Row</Button>
             <Button variant="ghost" size="xs" onClick={addColumn}><Plus className="size-3" /> Column</Button>
@@ -119,15 +147,30 @@ export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps)
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-xs">
+          <thead className="sticky top-0 z-10 bg-background">
+            <tr>
+              <th className="w-10 border-b border-border bg-muted/40" aria-label="Row" />
+              {(rows[0] ?? []).map((_, columnIndex) => (
+                <th key={columnIndex} scope="col" className="border-b border-l border-border bg-muted/40 px-2 py-1 text-center font-normal text-muted-foreground">
+                  {columnLetters(columnIndex)}
+                </th>
+              ))}
+            </tr>
+          </thead>
           <tbody>
             {rows.map((row, rowIndex) => (
               <tr key={rowIndex}>
+                <th scope="row" className="w-10 border-b border-border bg-muted/40 px-1 text-center font-normal tabular-nums text-muted-foreground">{rowIndex + 1}</th>
                 {row.map((cell, columnIndex) => (
-                  <td key={columnIndex} className="border-b not-first:border-l border-border p-0 align-top">
+                  <td key={columnIndex} className="border-b border-l border-border p-0 align-top">
                     <input
-                      className="h-8 w-full min-w-[120px] bg-transparent px-2 text-foreground outline-none focus:bg-muted/50"
+                      className={cn(
+                        "h-8 w-full min-w-[120px] bg-transparent px-2 text-foreground outline-none focus:bg-muted/50",
+                        isNumericCell(cell) && "text-right font-mono tabular-nums",
+                      )}
                       value={cell}
-                      readOnly={props.readOnly}
+                      readOnly={readOnly}
+                      aria-label={`${columnLetters(columnIndex)}${rowIndex + 1}`}
                       onChange={(event) => updateCell(rowIndex, columnIndex, event.target.value)}
                     />
                   </td>
@@ -137,6 +180,25 @@ export function ArtifactSpreadsheetEditor(props: ArtifactSpreadsheetEditorProps)
           </tbody>
         </table>
       </div>
+      {multiSheet ? (
+        <div role="tablist" aria-label="Sheets" className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-border px-2 py-1" data-testid="sheet-tabs">
+          {names.map((sheetName, index) => (
+            <button
+              key={`${sheetName}-${index}`}
+              type="button"
+              role="tab"
+              aria-selected={index === sheet}
+              className={cn(
+                "h-7 shrink-0 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-muted/60 focus-visible:outline focus-visible:outline-2",
+                index === sheet && "bg-muted font-medium text-foreground",
+              )}
+              onClick={() => setSheet(index)}
+            >
+              {sheetName}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

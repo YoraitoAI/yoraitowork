@@ -136,6 +136,9 @@ export default defineConfig(({ command, isPreview }) => {
     build: {
       target: "esnext",
       rollupOptions: {
+        // The Tally connector loads the MCP stdio client with a dynamic import, and only in Node (the engine). The
+        // preview pages reach that file through the tool list, so keep the Node-only transport out of the browser bundle.
+        external: ["@modelcontextprotocol/sdk/client/stdio.js"],
         input: {
           app: resolve(appRoot, "index.html"),
           brand: resolve(appRoot, "brand.html"),

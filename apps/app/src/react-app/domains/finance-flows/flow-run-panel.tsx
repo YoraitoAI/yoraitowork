@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, RefreshCw, X, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronRight, RefreshCw, X, XCircle } from "lucide-react";
 
 import { desktopBridge } from "@/app/lib/desktop";
 import { Button } from "@/components/ui/button";
@@ -109,46 +109,27 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {error ? <p role="alert" className="rounded-md border border-destructive/40 p-3 text-xs text-destructive">{error}</p> : null}
-        {loading && !run ? <p className="text-xs text-muted-foreground">Loading run evidence…</p> : null}
+        {loading && !run ? (
+          <div className="space-y-3" aria-busy="true" aria-label="Run evidence is loading">
+            <div className="h-4 w-2/3 rounded bg-muted" /><div className="h-4 w-1/2 rounded bg-muted" /><div className="h-24 w-full rounded bg-muted" />
+          </div>
+        ) : null}
 
         {run ? (
           <>
             <div className="flex items-start gap-3">
-              {run.status === "failed" ? <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />}
+              {run.status === "failed" ? <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[var(--yoraito-green-ink)]" />}
               <div className="min-w-0">
                 <div className="text-sm font-medium">{run.flowId} <span className="text-muted-foreground">v{run.flowVersion}</span></div>
-                <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">{run.runId}</div>
-                {run.error ? <div className="mt-1 text-xs text-destructive">{run.error}</div> : null}
+                                {run.error ? <div className="mt-1 text-xs text-destructive">{run.error}</div> : null}
               </div>
             </div>
-
-            <Section title="Run">
-              <div className="space-y-1 font-mono text-[11px] text-muted-foreground">
-                <div>Status {run.status ?? "ok"}</div>
-                <div>Hash {run.runHash.slice(0, 24)}…</div>
-                {run.finishedAt ? <div>Finished {new Date(run.finishedAt).toLocaleString()}</div> : null}
-                <div>Ledger {evidence?.verified ? "verified" : "not verified"} · {evidence?.ledger?.length ?? 0} events</div>
-              </div>
-            </Section>
 
             <Section title="Inputs">
               {Object.keys(run.inputShape ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded inputs.</p> : (
                 <div className="space-y-1">
                   {Object.entries(run.inputShape ?? {}).map(([name, fields]) => (
-                    <div key={name} className="text-xs"><span className="font-medium">{name}</span><span className="ml-2 font-mono text-[11px] text-muted-foreground">{fields.join(", ") || "empty"}</span></div>
-                  ))}
-                </div>
-              )}
-            </Section>
-
-            <Section title="Steps">
-              {(run.steps ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No step receipts.</p> : (
-                <div className="divide-y divide-border border-y border-border">
-                  {(run.steps ?? []).map((step) => (
-                    <div key={step.stepId} className="flex items-start justify-between gap-3 py-2 text-xs">
-                      <span className="min-w-0"><span className="block font-medium">{step.stepId}</span><span className="font-mono text-[11px] text-muted-foreground">{step.op} · {step.mode}</span></span>
-                      <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{step.outputHash.slice(0, 12)}…</span>
-                    </div>
+                    <div key={name} className="text-xs"><span className="font-medium">{name}</span><span className="ml-2 font-mono text-xs text-muted-foreground">{fields.join(", ") || "empty"}</span></div>
                   ))}
                 </div>
               )}
@@ -159,8 +140,8 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
                 {sourceSteps.map((step) => {
                   const output = step.output as { added?: unknown[]; changed?: unknown[]; skipped?: unknown[]; text?: string; label?: string; parts?: unknown[] } | undefined;
                   return <div key={step.stepId} className="py-2 text-xs">
-                    <div className="font-medium">{step.stepId} <span className="font-mono text-[11px] text-muted-foreground">{step.op}</span></div>
-                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                    <div className="font-medium">{step.stepId} <span className="font-mono text-xs text-muted-foreground">{step.op}</span></div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">
                       {output?.added ? `${output.added.length} added · ${output.changed?.length ?? 0} changed · ${output.skipped?.length ?? 0} skipped` : null}
                       {output?.label ? `classified as ${output.label}` : null}
                       {output?.parts ? `${output.parts.length} parts` : null}
@@ -177,7 +158,7 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
                   {approvals.map((approval) => (
                     <div key={approval.id} className="rounded-md border border-border px-3 py-2 text-xs">
                       <div className="font-medium">{approval.summary}</div>
-                      <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">{approval.stepId} · {approval.status}{approval.approvedBy ? ` · ${approval.approvedBy}` : ""}</div>
+                      <div className="mt-0.5 font-mono text-xs text-muted-foreground">{approval.stepId} · {approval.status}{approval.approvedBy ? ` · ${approval.approvedBy}` : ""}</div>
                     </div>
                   ))}
                 </div>
@@ -192,7 +173,7 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
                     return (
                       <div key={`${name}-${index}`} className="rounded-md border border-border px-3 py-2 text-xs">
                         <div className="font-medium">{name}{index > 0 ? ` ${index + 1}` : ""}</div>
-                        <div className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">{path}</div>
+                        <div className="mt-0.5 break-all font-mono text-xs text-muted-foreground">{path}</div>
                         <div className="mt-1 flex gap-1">
                           {target ? <Button size="sm" variant="ghost" className="h-7" onClick={() => void openArtifactInPanel(sessionId, target)}>Open</Button> : null}
                           <Button size="sm" variant="ghost" className="h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Show in folder</Button>
@@ -204,15 +185,43 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
               )}
             </Section>
 
+            <details className="group border-t border-border pt-4" data-flow-technical>
+              <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground">
+                <ChevronRight className="size-3 transition-transform group-open:rotate-90" />Technical details
+              </summary>
+              <div className="mt-3 space-y-4">
+            <Section title="Run">
+              <div className="space-y-1 font-mono text-xs text-muted-foreground">
+                <div>Run {run.runId}</div>
+                <div>Status {run.status ?? "ok"}</div>
+                <div>Hash {run.runHash.slice(0, 24)}…</div>
+                {run.finishedAt ? <div>Finished {new Date(run.finishedAt).toLocaleString()}</div> : null}
+                <div>Ledger {evidence?.verified ? "verified" : "not verified"} · {evidence?.ledger?.length ?? 0} events</div>
+              </div>
+            </Section>
+
+            <Section title="Steps">
+              {(run.steps ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No step receipts.</p> : (
+                <div className="divide-y divide-border border-y border-border">
+                  {(run.steps ?? []).map((step) => (
+                    <div key={step.stepId} className="flex items-start justify-between gap-3 py-2 text-xs">
+                      <span className="min-w-0"><span className="block font-medium">{step.stepId}</span><span className="font-mono text-xs text-muted-foreground">{step.op} · {step.mode}</span></span>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">{step.outputHash.slice(0, 12)}…</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Section>
+
             {lineage.length ? (
               <Section title="Lineage">
                 <div className="space-y-2">
                   {lineage.map((entry) => (
                     <div key={entry.stepId} className="rounded-md border border-border px-3 py-2 text-xs">
                       <div className="font-medium">{entry.stepId}</div>
-                      <div className="font-mono text-[11px] text-muted-foreground">query {entry.queryHash.slice(0, 16)}… · source rows {entry.rowLineage.sourceRowCount}{entry.rowLineage.truncated ? " (truncated)" : ""}</div>
+                      <div className="font-mono text-xs text-muted-foreground">query {entry.queryHash.slice(0, 16)}… · source rows {entry.rowLineage.sourceRowCount}{entry.rowLineage.truncated ? " (truncated)" : ""}</div>
                       {entry.columnLineage.map((column) => (
-                        <div key={column.result} className="font-mono text-[11px]"><span className="font-medium">{column.result}</span>{column.sources.length ? <span className="text-muted-foreground"> ← {column.sources.map((source) => `${source.table}.${source.column}`).join(", ")}</span> : null}</div>
+                        <div key={column.result} className="font-mono text-xs"><span className="font-medium">{column.result}</span>{column.sources.length ? <span className="text-muted-foreground"> ← {column.sources.map((source) => `${source.table}.${source.column}`).join(", ")}</span> : null}</div>
                       ))}
                     </div>
                   ))}
@@ -221,8 +230,10 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
             ) : null}
 
             <Section title="Evidence">
-              {evidence ? <pre className="max-h-64 overflow-auto rounded-md border border-border bg-muted p-3 text-[10px]">{JSON.stringify(evidence, null, 2)}</pre> : null}
+              {evidence ? <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(evidence, null, 2)}</pre> : null}
             </Section>
+              </div>
+            </details>
           </>
         ) : null}
       </div>
