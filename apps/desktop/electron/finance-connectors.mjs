@@ -3,64 +3,14 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { app, safeStorage } from "electron";
 import { financeClientEnv } from "./finance-client-context.mjs";
-export const CONNECTOR_IDS = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft", "tally"];
-const REQUIRED = {
-  quickbooks: ["realmId", "clientId", "clientSecret", "refreshToken"],
-  gusto: ["companyId", "clientId", "clientSecret", "refreshToken"],
-  plaid: ["clientId", "secret", "accessToken", "environment"],
-  avalara: ["accountId", "licenseKey", "companyCode", "environment"],
-  google: ["clientId", "clientSecret", "refreshToken"],
-  microsoft: ["clientId", "clientSecret", "refreshToken"],
-  tally: ["mode", "company"],
-};
-const FIELDS = {
-  quickbooks: ["realmId", "clientId", "clientSecret", "refreshToken", "sandbox"],
-  gusto: ["companyId", "clientId", "clientSecret", "refreshToken", "apiBaseUrl", "tokenUrl"],
-  plaid: ["clientId", "secret", "accessToken", "environment", "apiBaseUrl"],
-  avalara: ["accountId", "licenseKey", "companyCode", "environment", "apiBaseUrl"],
-  google: ["clientId", "clientSecret", "refreshToken", "scope"],
-  microsoft: ["tenantId", "clientId", "clientSecret", "refreshToken", "scope"],
-  tally: ["mode", "url", "company", "xmlDir", "outboxDir"],
-};
-const SECRETS = { quickbooks: ["clientSecret", "refreshToken"], gusto: ["clientSecret", "refreshToken"], plaid: ["secret", "accessToken"], avalara: ["licenseKey"], google: ["clientSecret", "refreshToken"], microsoft: ["clientSecret", "refreshToken"], tally: [] };
-/** The engine reads QuickBooks under YORAITO_QB_*, as does the connect flow; every other connector uses its own name. */
-const envPrefix = (id) => (id === "quickbooks" ? "QB" : id.toUpperCase());
-const ENV = {
-  quickbooks: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", realmId: "REALM_ID", sandbox: "SANDBOX" },
-  gusto: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", companyId: "COMPANY_ID", apiBaseUrl: "API_BASE_URL", tokenUrl: "TOKEN_URL" },
-  plaid: { clientId: "CLIENT_ID", secret: "SECRET", accessToken: "ACCESS_TOKEN", environment: "ENVIRONMENT", apiBaseUrl: "API_BASE_URL" },
-  avalara: { accountId: "ACCOUNT_ID", licenseKey: "LICENSE_KEY", companyCode: "COMPANY_CODE", environment: "ENVIRONMENT", apiBaseUrl: "API_BASE_URL" },
-  google: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
-  microsoft: { tenantId: "TENANT_ID", clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
-  tally: { mode: "MODE", url: "URL", company: "COMPANY", xmlDir: "XML_DIR", outboxDir: "OUTBOX_DIR" },
-};
-function validate(id, value) {
-  if (!CONNECTOR_IDS.includes(id)) throw new Error(`Unknown connector: ${id}`);
-  const result = {};
-  for (const key of FIELDS[id]) {
-    const raw = value[key];
-    if (typeof raw === "boolean") result[key] = raw;
-    else if (typeof raw === "string" && raw.trim()) result[key] = raw.trim();
-  }
-  for (const key of REQUIRED[id]) if (!result[key]) throw new Error(`Missing required connector field: ${key}`);
-  return result;
-}
+import { CONNECTOR_IDS, REQUIRED, SECRETS, validate, envFor } from "./finance-connector-fields.mjs";
+export { CONNECTOR_IDS };
 function status(store) {
   return CONNECTOR_IDS.map((id) => {
     const saved = store[id] ?? {};
     return { id, configured: REQUIRED[id].every((key) => saved[key] !== undefined && saved[key] !== ""), values: Object.fromEntries(Object.entries(saved).filter(([key]) => !SECRETS[id].includes(key))), secrets: Object.fromEntries(SECRETS[id].map((key) => [key, Boolean(saved[key])])) };
   });
 }
-function envFor(store) {
-  const env = {};
-  for (const id of CONNECTOR_IDS) for (const [key, suffix] of Object.entries(ENV[id])) {
-    const value = store[id]?.[key];
-    if (value === undefined || value === "" || value === false) continue;
-    env[`YORAITO_${envPrefix(id)}_${suffix}`] = String(value);
-  }
-  return env;
-}
-
 async function filePath(override) {
   if (override) return override;
   return (await financeClientEnv()).YORAITO_CONNECTOR_FILE;
