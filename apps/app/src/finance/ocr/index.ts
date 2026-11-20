@@ -60,6 +60,18 @@ type Recognizer = (image: Uint8Array) => Promise<Recognized>;
 /** An RGBA image, row by row. */
 export type Raster = { width: number; height: number; data: Uint8Array };
 
+/** Largest file read, in bytes. A bigger file is refused, with its size, rather than loaded whole into memory. */
+export const OCR_MAX_FILE_BYTES = 100 * 1024 * 1024;
+/** Most pixels in one page image. A page that would render larger is read at a smaller scale, and the warning says so. */
+export const OCR_MAX_PAGE_PIXELS = 36_000_000;
+/** Longest the pages of one file may take. When it runs out, the pages read so far are returned with a warning naming the rest. */
+export const OCR_TIME_BUDGET_MS = 10 * 60 * 1000;
+
+/** The render scale for a page of this size in points: the one asked for, or the largest that keeps the image within the pixel cap. */
+export function pageScale(width: number, height: number, wanted: number): number {
+  return Math.min(wanted, Math.sqrt(OCR_MAX_PAGE_PIXELS / Math.max(1, width * height)));
+}
+
 /** A page read below this confidence is tried at the other quarter-turns (scans printed or photographed sideways). */
 export const ROTATION_PROBE_BELOW = 60;
 
@@ -123,6 +135,9 @@ async function readPage(image: Raster, recognize: Recognizer, upright?: Recogniz
 /** A PNG's pixels, for trying a badly read image at other orientations; null for other image types. */
 async function decodePng(bytes: Uint8Array): Promise<Raster | null> {
   if (!(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) return null;
+  // Width and height sit in the header; a file that claims more pixels than a page may have is not decoded.
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.byteLength >= 24 && view.getUint32(16) * view.getUint32(20) > OCR_MAX_PAGE_PIXELS) return null;
   const { PNG } = await import("pngjs");
   const png = PNG.sync.read(Buffer.from(bytes));
   return { width: png.width, height: png.height, data: new Uint8Array(png.data) };
@@ -137,6 +152,11 @@ function turnedWarning(pages: Array<{ page: number; rotation?: number }>): strin
 export async function ocrFile(input: { path: string; maxPages?: number; scale?: number; notes?: string[] }): Promise<OcrResult> {
   const { readFile } = await import("node:fs/promises");
   const { createHash } = await import("node:crypto");
+  const { stat } = await import("node:fs/promises");
+  const size = (await stat(input.path)).size;
+  if (size > OCR_MAX_FILE_BYTES) {
+    throw new Error(`${input.path} is ${(size / 1048576).toFixed(1)} MB, over the ${OCR_MAX_FILE_BYTES / 1048576} MB limit OCR reads. Split the file or reduce its size and try again.`);
+  }
   const bytes = new Uint8Array(await readFile(input.path));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const lower = input.path.toLowerCase();
@@ -168,9 +188,19 @@ async function ocrWith(
         const pageCount = document.getPageCount();
         const limit = Math.min(pageCount, input.maxPages ?? 25);
         if (pageCount > limit) warnings.push(`Only the first ${limit} of ${pageCount} pages were OCRed.`);
+        const started = Date.now();
+        const shrunk: number[] = [];
         for (let index = 0; index < limit; index += 1) {
+          if (Date.now() - started > OCR_TIME_BUDGET_MS) {
+            warnings.push(`OCR stopped after ${Math.round(OCR_TIME_BUDGET_MS / 60000)} minutes. Pages ${index + 1} to ${limit} were not read.`);
+            break;
+          }
           const page = document.getPage(index);
-          const rendered = await page.render({ scale: input.scale ?? 3, colorSpace: "BGRA" });
+          const { originalWidth, originalHeight } = page.getOriginalSize();
+          const wanted = input.scale ?? 3;
+          const scale = pageScale(originalWidth, originalHeight, wanted);
+          if (scale < wanted) shrunk.push(index + 1);
+          const rendered = await page.render({ scale, colorSpace: "BGRA" });
           const raster: Raster = { width: rendered.width, height: rendered.height, data: new Uint8Array(rendered.width * rendered.height * 4) };
           for (let pixel = 0; pixel < rendered.width * rendered.height; pixel += 1) {
             raster.data[pixel * 4] = rendered.data[pixel * 4 + 2] ?? 0;
@@ -181,6 +211,7 @@ async function ocrWith(
           const { rotation, ...recognized } = await readPage(raster, recognize);
           pages.push({ page: index + 1, ...recognized, ...(rotation ? { rotation } : {}) });
         }
+        if (shrunk.length) warnings.push(`${shrunk.length === 1 ? "Page" : "Pages"} ${shrunk.join(", ")} ${shrunk.length === 1 ? "is" : "are"} very large and ${shrunk.length === 1 ? "was" : "were"} read at a lower resolution to stay within memory. Small print may be missed.`);
       } finally {
         document.destroy();
       }
@@ -203,7 +234,7 @@ async function ocrWith(
       const { rotation, ...recognized } = await readPage(raster, recognize, upright);
       page = { page: 1, ...recognized, ...(rotation ? { rotation } : {}) };
     } else {
-      warnings.push(`The image read at low confidence (${Math.round(upright.confidence)}). If it is sideways, turn it upright or save it as PNG or PDF; only those are tried at other orientations.`);
+      warnings.push(`The image read at low confidence (${Math.round(upright.confidence)}). If it is sideways, turn it upright or save it as PNG or PDF; only a PNG of up to ${OCR_MAX_PAGE_PIXELS / 1_000_000} million pixels, or a PDF, is tried at other orientations.`);
     }
   }
   const turned = turnedWarning([page]);

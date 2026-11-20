@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createFinanceToolRegistry } from "../src/finance/tools";
-import { classifyDocumentText, quarterTurn, type Raster } from "../src/finance/ocr";
+import { classifyDocumentText, OCR_MAX_FILE_BYTES, OCR_MAX_PAGE_PIXELS, pageScale, quarterTurn, type Raster } from "../src/finance/ocr";
 
 type OcrOut = { text: string; confidence: number; pages: Array<{ page: number; rotation?: number }>; warnings: string[] };
 
@@ -78,6 +78,23 @@ describe("local document OCR", () => {
       expect(result.pages[0]?.rotation).toBe(270);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 240_000);
+
+  test("a page that would render too large is read at a smaller scale; a normal page is not", () => {
+    expect(pageScale(612, 792, 3)).toBe(3);
+    const scale = pageScale(5000, 5000, 3);
+    expect(scale).toBeLessThan(3);
+    expect(Math.round(5000 * scale) * Math.round(5000 * scale)).toBeLessThanOrEqual(OCR_MAX_PAGE_PIXELS * 1.001);
+  });
+
+  test("refuses a file over the size limit, with its size", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-ocr-big-"));
+    try {
+      const path = join(dir, "huge.pdf");
+      writeFileSync(path, Buffer.alloc(OCR_MAX_FILE_BYTES + 1048576));
+      const registry = createFinanceToolRegistry();
+      await expect(registry.call("document.ocr", { path })).rejects.toThrow(/101.0 MB, over the 100 MB limit/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 
   test("quarterTurn moves every pixel exactly", () => {
     // 2 x 1 image: red, green. A clockwise quarter-turn makes it 1 x 2: red on top, green below; a half-turn swaps them.
