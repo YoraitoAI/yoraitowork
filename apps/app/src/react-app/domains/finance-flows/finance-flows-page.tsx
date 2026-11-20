@@ -290,6 +290,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   const [watchFlow, setWatchFlow] = useState("");
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
+  // The run that just finished. It is offered, never opened for the person (DESIGN S5).
+  const [finishedRun, setFinishedRun] = useState<RunSummary | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -511,14 +513,14 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   };
 
   const run = async (flow: FlowSummary) => {
-    setBusy(flow.id); setMessage(""); setError("");
+    setBusy(flow.id); setMessage(""); setError(""); setFinishedRun(null);
     try {
       const inputs = flowPaths[flow.id] ?? {};
       const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !inputs[slot.name]?.trim());
       if (missing.length) throw new Error(`Missing input: ${missing.map((slot) => slot.label).join(", ")}`);
       const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary; paused?: { message?: string } };
       setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
-      if (result.manifest && sessionId) await openRun(result.manifest);
+      if (result.manifest && sessionId) setFinishedRun(result.manifest);
       else if (result.manifest) setSelectedRun(result.manifest);
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
@@ -1146,7 +1148,12 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       {!window.__OPENWORK_ELECTRON__ ? <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow authoring and approvals require the desktop app.</p> : null}
       {/* Sticky: this page is long, and a result that appears above the fold looks like nothing happened. */}
       {error ? <p role="alert" data-flow-error className="sticky top-2 z-20 rounded-md border border-destructive/40 bg-background p-3 text-sm text-destructive shadow-sm">{error}</p> : null}
-      {message ? <p role="status" data-flow-message className="sticky top-2 z-20 rounded-md border border-border bg-background p-3 text-sm shadow-sm">{message}</p> : null}
+      {message ? (
+        <div role="status" data-flow-message className="sticky top-2 z-20 flex items-center justify-between gap-3 rounded-md bg-background p-3 text-sm shadow-sm">
+          <span>{message}</span>
+          {finishedRun ? <Button size="sm" variant="ghost" className="h-7 shrink-0" data-flow-open-run onClick={() => void openRun(finishedRun)}>Open run</Button> : null}
+        </div>
+      ) : null}
 
       {simple ? (
         <>

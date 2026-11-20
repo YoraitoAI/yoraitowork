@@ -106,13 +106,23 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
+/** Names of the sheets in a workbook, in order. Delimited and unsupported files have none to choose between. */
+export async function workbookSheetNames(input: { name: string; content: Data }): Promise<string[]> {
+  if (extension(input.name) !== "xlsx") return [];
+  const workbook = await openXlsxWorkbook(workbookBytes(input.content));
+  return workbook.sheets.map((sheet, index) => {
+    const name = (sheet as { name?: unknown }).name;
+    return typeof name === "string" && name ? name : `Sheet ${index + 1}`;
+  });
+}
+
 /**
- * Rows of the first sheet as a dense grid anchored at A1, so cell positions
+ * Rows of the chosen sheet (the first by default) as a dense grid anchored at A1, so cell positions
  * survive a save. Values are the stored values: numbers as written, booleans
  * as TRUE/FALSE, date-formatted serials as ISO dates, formulas by their last
  * calculated result.
  */
-export async function parseSpreadsheet(input: { name: string; content: Data }): Promise<SpreadsheetRows> {
+export async function parseSpreadsheet(input: { name: string; content: Data; sheet?: number }): Promise<SpreadsheetRows> {
   const ext = extension(input.name);
 
   if (ext === "csv" || ext === "tsv") { 
@@ -125,7 +135,8 @@ export async function parseSpreadsheet(input: { name: string; content: Data }): 
   const workbook = await openXlsxWorkbook(workbookBytes(input.content));
   // The workbook package reads and writes any number of cells; only this on-screen editable grid keeps a cap,
   // so opening a very large sheet can't freeze the window. Above it the grid says the sheet is too large to show.
-  const sheet = await workbook.readSheet(workbook.sheets[0], { cellLimit: PREVIEW_MAX_CELLS });
+  const target = workbook.sheets[input.sheet ?? 0] ?? workbook.sheets[0];
+  const sheet = await workbook.readSheet(target, { cellLimit: PREVIEW_MAX_CELLS });
 
   return sheetGridRows(sheet, { maxCells: PREVIEW_MAX_CELLS });
 }

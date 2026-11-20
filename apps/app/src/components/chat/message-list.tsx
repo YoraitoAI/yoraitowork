@@ -41,7 +41,8 @@ import { presentOpencodeSessionError, sessionErrorPresentationFromUIMessage } fr
 import { TaskRecovery } from "./task-recovery"
 import { BackgroundTaskNotice, BackgroundTasksLabel, BackgroundTasksMessage, SubagentNoticeRow, backgroundShellNoticeFromMessage, subagentNoticeFromMessage } from "./background-tasks"
 import { sessionBackgroundShells, useBackgroundShellStore, type BackgroundShell } from "@/react-app/domains/session/status/background-shell-store"
-import { financeToolCard } from "@/components/tools/finance-evidence"
+import { isYoraitoFinanceTool } from "@/components/tools/finance-evidence"
+import { FinanceEvidenceHost } from "./finance-evidence-host"
 import { messageAutoAccessWall } from "@/app/lib/inference-access"
 import { AutoAccessNotice } from "@/react-app/domains/cloud/auto-access-ui"
 import { OpenWorkModelsLimitCard } from "@/react-app/domains/cloud/usage-limit-card"
@@ -414,8 +415,7 @@ const ToolMessageInner = ({ part }: ToolMessageProps) => {
 
   // Yoraito finance tools get the evidence card: tool, metrics, raw result,
   // provenance and a fingerprint. Every other MCP tool keeps the generic line.
-  const financeCard = part.type === "dynamic-tool" ? financeToolCard(part) : null
-  if (financeCard) return financeCard
+  if (part.type === "dynamic-tool" && isYoraitoFinanceTool(part)) return <FinanceEvidenceHost part={part} />
 
   // OpenWork's own connection reports render as the native card: the host is
   // the presentation; the Den App remains for external hosts.

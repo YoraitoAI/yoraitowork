@@ -191,7 +191,7 @@ export function PermissionApprovalPanel(props: PermissionApprovalModalProps) {
     <div className="overflow-hidden border-b border-dls-border bg-transparent">
         <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl border border-dls-border bg-dls-hover text-dls-secondary">
+            <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center text-dls-secondary">
               <Icon size={16} strokeWidth={1.9} />
             </div>
             <div className="min-w-0">
@@ -248,7 +248,7 @@ export function PermissionApprovalPanel(props: PermissionApprovalModalProps) {
         <div className="border-t border-dls-border px-4 py-3">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <div>
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-dls-secondary">
+              <div className="text-xs font-medium text-dls-secondary">
                 {t("session.permission_label")}
               </div>
               <div className="mt-1 font-mono text-[12px] leading-5 text-dls-text">
@@ -256,22 +256,22 @@ export function PermissionApprovalPanel(props: PermissionApprovalModalProps) {
               </div>
             </div>
             <div>
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-dls-secondary">
+              <div className="text-xs font-medium text-dls-secondary">
                 {presentation.scopeLabel}
               </div>
-              <div className="mt-1 truncate rounded-lg border border-dls-border bg-dls-hover/55 px-2.5 py-1.5 font-mono text-[12px] leading-5 text-dls-text">
+              <div className="mt-1 truncate border-b border-dls-border py-1.5 font-mono text-[12px] leading-5 text-dls-text" title={presentation.scopeValue}>
                 {presentation.scopeValue}
               </div>
             </div>
           </div>
 
           {hasMetadata ? (
-            <details className="group mt-3 rounded-xl border border-dls-border bg-dls-surface px-3 py-2">
+            <details className="group mt-3 border-t border-dls-border pt-2">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[12px] font-medium text-dls-text">
                 <span>{t("session.details_label")}</span>
                 <ChevronRight size={14} className="text-dls-secondary transition-transform group-open:rotate-90" />
               </summary>
-              <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-dls-hover/45 px-3 py-2 text-[11px] leading-5 text-dls-secondary">
+              <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-dls-hover/45 px-3 py-2 text-xs leading-5 text-dls-secondary">
                 {stringifyMetadata(metadata, props.safeStringify)}
               </pre>
             </details>

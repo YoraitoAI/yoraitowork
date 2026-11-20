@@ -570,6 +570,7 @@ export function SessionPage(props: SessionPageProps) {
   const [createGroupLabel, setCreateGroupLabel] = useState("");
   const [createGroupWorkspaceId, setCreateGroupWorkspaceId] = useState<string | null>(null);
   const browserPanelRef = usePanelRef();
+  const panelMaximizedRef = useRef(false);
 
   const selectNarrowPane = useCallback((pane: NarrowSessionPane) => {
     setNarrowPane(pane);
@@ -727,6 +728,7 @@ export function SessionPage(props: SessionPageProps) {
     props.onAccessibleTargetsChange?.(accessibleTargets);
   }, [accessibleTargets, props.onAccessibleTargetsChange]);
   const commitBrowserPanelWidth = useCallback(() => {
+    if (panelMaximizedRef.current) return;
     const size = browserPanelRef.current?.getSize();
     if (size?.inPixels) setBrowserPanelWidth(Math.round(size.inPixels));
   }, [browserPanelRef, setBrowserPanelWidth]);
@@ -848,6 +850,27 @@ export function SessionPage(props: SessionPageProps) {
   const closeRightPane = useCallback(() => {
     setCurrentSidePanel(null);
   }, [setCurrentSidePanel]);
+  // The side panel can cover the chat (a wide sheet or statement). The chat stays mounted at zero width so its
+  // draft and scroll position survive; the stored panel width is not overwritten while it is covered.
+  const [panelMaximized, setPanelMaximized] = useState(false);
+  const toggleMaximizedPanel = useCallback(() => setPanelMaximized((value) => !value), []);
+  const panelCoversChat = panelMaximized && sidePanelOpen && !isMobile;
+  useEffect(() => {
+    // Covering: stop saving widths first. Restoring: keep not saving until the resize below has settled, because the
+    // group reports the still-covered width when its limits change, and that must not become the saved width.
+    if (panelCoversChat) panelMaximizedRef.current = true;
+    // One frame later: the group applies the new min and max sizes after this render, and a resize made before
+    // that is clamped to the old ones.
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      browserPanelRef.current?.resize(panelCoversChat ? "100%" : `${browserPanelWidth}px`);
+      if (!panelCoversChat) settle = setTimeout(() => { panelMaximizedRef.current = false; }, 250);
+    });
+    return () => { cancelAnimationFrame(frame); if (settle) clearTimeout(settle); };
+  }, [panelCoversChat]); // eslint-disable-line react-hooks/exhaustive-deps -- the stored width is only read when restoring
+  useEffect(() => {
+    if (!sidePanelOpen) setPanelMaximized(false);
+  }, [sidePanelOpen]);
   const openGeneralSidePanel = useCallback(() => {
     setCurrentSidePanel("panel");
   }, [setCurrentSidePanel]);
@@ -1417,6 +1440,8 @@ export function SessionPage(props: SessionPageProps) {
       onOpenExtensions={props.settingsSlot ? () => setCurrentSidePanel("extensions") : undefined}
       browserPresentation={browserPresentation.enabled ? { onPresent: browserPresentation.present } : undefined}
       browserShownElsewhere={browserPresentation.mode === "fullscreen"}
+      maximized={panelCoversChat}
+      onToggleMaximized={isMobile ? undefined : toggleMaximizedPanel}
     />
   ) : null;
 
@@ -1742,7 +1767,7 @@ export function SessionPage(props: SessionPageProps) {
             onLayoutChanged={sidePanelOpen ? commitBrowserPanelWidth : undefined}
             className={cn("min-h-0 flex-1 max-lg:rounded-none", props.primarySurface !== "flat" && "lg:rounded-[14px]")}
           >
-            <ResizablePanel minSize={isMobile ? "0px" : "360px"} className="min-w-0">
+            <ResizablePanel minSize={isMobile || panelCoversChat ? "0px" : "360px"} className="min-w-0">
               <main data-session-pane className={cn("flex h-full min-w-0 flex-col overflow-hidden bg-dls-surface", props.primarySurface !== "flat" && "max-lg:rounded-none max-lg:border-0 max-lg:shadow-none lg:rounded-[14px] lg:border lg:border-border lg:shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:lg:shadow-[0_10px_30px_rgba(0,0,0,0.45)] mac:bg-dls-surface/85 mac:backdrop-blur-2xl mac:backdrop-saturate-150")}>
           {showNarrowPaneSwitcher ? (
             <NarrowPaneSwitcher
@@ -2086,7 +2111,7 @@ export function SessionPage(props: SessionPageProps) {
                   panelRef={browserPanelRef}
                   defaultSize={`${activeSidePanel === "extensions" ? Math.max(browserPanelDefaultWidth, 480) : browserPanelDefaultWidth}px`}
                   minSize={activeSidePanel === "extensions" ? "420px" : "320px"}
-                  maxSize="70%"
+                  maxSize={panelCoversChat ? "100%" : "70%"}
                   className="min-h-0 overflow-hidden pl-2 lg:flex lg:flex-col"
                 >
                   <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-border bg-dls-surface shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] mac:bg-dls-surface/85 mac:backdrop-blur-2xl mac:backdrop-saturate-150">
