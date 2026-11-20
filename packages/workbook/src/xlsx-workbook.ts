@@ -528,15 +528,23 @@ export function formulaSummary(sheet: XlsxSheetData, maxFormulas = 20): string[]
     });
 }
 
+/** Empty slots a dense grid may hold before the sheet has to be mostly filled (see sheetGridRows). */
+const SPARSE_GRID_SLOTS = 5_000_000;
+const SPARSE_GRID_FACTOR = 16;
+
 /**
  * Dense rows for an editor: every row from 1 to the last used row and every
  * column from A to the last used column, so positions survive a save.
  */
 export function sheetGridRows(sheet: XlsxSheetData, options: { maxCells?: number; formulas?: boolean } = {}): string[][] {
   if (sheet.cells.length === 0) return [[""]];
-  const maxCells = options.maxCells ?? Number.POSITIVE_INFINITY;
-  if (sheet.lastRow * sheet.lastColumn > maxCells) {
-    throw new Error(`This sheet spans ${sheet.lastRow} rows by ${sheet.lastColumn} columns, which is too large to show as an editable grid.`);
+  const slots = sheet.lastRow * sheet.lastColumn;
+  // Without a caller's cap there is still a guard against a mostly empty sheet: one cell far from A1 (a tiny file can
+  // put a value at XFD1048576) would make a grid of billions of empty slots. A sheet that is mostly filled is allowed
+  // at any size, since its cells already cost more than the grid does.
+  const maxCells = options.maxCells ?? Math.max(SPARSE_GRID_SLOTS, sheet.cells.length * SPARSE_GRID_FACTOR);
+  if (slots > maxCells) {
+    throw new Error(`This sheet spans ${sheet.lastRow} rows by ${sheet.lastColumn} columns (${slots.toLocaleString("en-US")} cells) but holds ${sheet.cells.length.toLocaleString("en-US")}, which is too large to show as an editable grid.`);
   }
   const rows: string[][] = Array.from({ length: sheet.lastRow }, () => Array.from({ length: sheet.lastColumn }, () => ""));
   for (const cell of sheet.cells) {
