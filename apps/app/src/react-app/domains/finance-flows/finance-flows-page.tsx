@@ -515,7 +515,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary; paused?: { message?: string } };
       setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
       if (result.manifest && sessionId) { setFinishedRun(result.manifest); if (mounted.current) await openRun(result.manifest); }
-      else if (result.manifest) setSelectedRun(result.manifest);
+      else if (result.manifest && mounted.current) await openRun(result.manifest);
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
