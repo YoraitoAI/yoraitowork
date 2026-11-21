@@ -47,7 +47,7 @@
     "@openwork/paths": "workspace:*",
     "@openwork/free-auto": "workspace:*",
     "@openwork/types": "workspace:*",
-    "@sentry/electron": "^7.16.0",
+    "@sentry/electron": "^8.4.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "better-sqlite3": "^13.0.3",
