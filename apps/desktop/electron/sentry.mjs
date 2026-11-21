@@ -65,7 +65,6 @@ export async function initOpenworkSentry({ app, distribution, packageMetadata })
     dsn,
     release,
     environment: process.env.OPENWORK_DESKTOP_SENTRY_ENVIRONMENT?.trim() || (app.isPackaged ? "production" : "development"),
-    sendDefaultPii: false,
     integrations: (defaultIntegrations) => defaultIntegrations.filter(
       (integration) => !["BrowserWindowSession", "ElectronMinidump", "MainProcessSession", "SentryMinidump"].includes(integration.name),
     ),
