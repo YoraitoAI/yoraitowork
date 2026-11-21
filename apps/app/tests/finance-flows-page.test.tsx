@@ -342,6 +342,7 @@ describe("finance flows page: a run you start opens for you", () => {
       if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeFlowRuns", "financeConnectorList", "financeFlowApprovals"].includes(command)) return [];
       if (command === "financeFlowList") return [{ id: "close-report", name: "Close report", version: 1, pack: "close", frozenHash: "a".repeat(64), inputSlots: [] }];
       if (command === "financeFlowRunStored") return onRun();
+      if (command === "financeFlowEvidence") return { run: { runId: "run_new", flowId: "close-report", flowVersion: 1, runHash: "c".repeat(64), status: "ok" }, approvals: [], ledger: [{ type: "run.completed" }, { type: "run.started" }], verified: true };
       if (command === "financeLocalActor") return { username: "reviewer", id: "reviewer", roles: ["reviewer"] };
       if (command === "financeBrowserDemo") return { demonstration: null, tabs: [] };
       if (command === "financeClientList") return { activeId: "default", clients: [{ id: "default", name: "Default", baseCurrency: "USD", active: true }] };
@@ -416,6 +417,10 @@ describe("finance flows page: a run you start opens for you", () => {
       expect(visible).not.toContain("run_new");
       expect(visible).not.toContain("c".repeat(16));
       expect(technical?.textContent).toContain("run_new");
+      // The ledger verdict is visible here too, not only in the side panel.
+      const ledger = detail?.querySelector("[data-flow-ledger-line]");
+      expect(ledger?.textContent).toContain("Ledger verified · 2 events");
+      expect(ledger?.closest("[data-flow-technical]")).toBeNull();
     } finally {
       await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
       container.remove();
