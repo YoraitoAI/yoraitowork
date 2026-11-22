@@ -234,3 +234,9 @@ state and require their script-specific opt-in after `--`, for example
 running receipts with `pnpm world list`. The headless
 production world is hard-limited to loopback; remote-access/public-host settings
 are refused because its browser session uses production credentials.
+
+## Yoraito Core
+
+If this workspace serves finance tasks, use `yoraito_core.llm` and `llm_litellm`, `agent`, `tools`, `skills`, `prompts`, `aiboundary` and `runlog` at `7f1ef75`. Keep the workspace runtime and UI here.
+
+If it stays a general agent workspace, do not depend on core. See `yoraito-core/docs/ADOPTION.md` and `docs/GENERICITY.md`.
