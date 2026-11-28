@@ -44,6 +44,7 @@ import {
   resolveWebRoot,
   updateHint,
 } from "./selfhost-web.js";
+import { startFinanceWeb, stopFinanceWeb } from "./finance-web.js";
 import { readInstalledOpencodeVersion, setInstalledOpencodeVersion } from "./routes/core.js";
 import pkg from "../package.json" with { type: "json" };
 import constants from "../../../constants.json" with { type: "json" };
@@ -72,6 +73,8 @@ if (args.web) {
     process.exit(1);
   }
   process.env.OPENWORK_WEB_ROOT = webRoot;
+  // The web version of YoraitoWork: the server runs the Flows workbench the desktop runs in its main process.
+  if (process.env.OPENWORK_DESKTOP_DISTRIBUTION === "yoraito") process.env.YORAITO_WEB_WORKBENCH = "1";
   if (args.bootstrapToken === false) process.env.OPENWORK_WEB_BOOTSTRAP_TOKEN = "0";
   if (!process.env.OPENWORK_EXTENSIONS_PLUGIN_DIR) {
     const pluginDir = await resolveBundledPluginDir(packageRoot);
@@ -266,6 +269,14 @@ const url = `http://${config.host}:${server.port}`;
 logger.log("info", `OpenWork server listening on ${url}`);
 
 if (args.web) {
+  // Schedules and folder watches for the active client, which the desktop runs in its main process.
+  await startFinanceWeb(config).then(
+    (started) => { if (started) logger.log("info", "YoraitoWork Flows workbench: on"); },
+    (error) => logger.log("error", `YoraitoWork Flows workbench did not start: ${error instanceof Error ? error.message : String(error)}`),
+  );
+}
+
+if (args.web) {
   const browserHost = config.host === "0.0.0.0" || config.host === "::" ? "localhost" : config.host;
   const browserUrl = `http://${browserHost}:${server.port}`;
   logger.log("info", `OpenWork web UI: ${browserUrl}`);
@@ -320,6 +331,7 @@ if (args.verbose) {
 
 async function shutdown() {
   workerActivityHeartbeat?.stop();
+  stopFinanceWeb();
   stopRuntimeConfigFileRefresh?.();
   if (managedOpencodeIdentity && !enginePool) {
     clearTrustedOpencodeProcess(config, managedOpencodeIdentity);

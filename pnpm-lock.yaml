@@ -540,6 +540,9 @@ importers:
       '@hyzyla/pdfium':
         specifier: 2.1.13
         version: 2.1.13
+      '@openwork/finance-workbench':
+        specifier: workspace:*
+        version: link:../../packages/finance-workbench
       '@openwork/paths':
         specifier: workspace:*
         version: link:../../packages/paths
@@ -830,6 +833,8 @@ importers:
       typescript:
         specifier: ^5.6.3
         version: 5.9.3
+
+  packages/finance-workbench: {}
 
   packages/free-auto:
     dependencies:
