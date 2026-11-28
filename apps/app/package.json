@@ -15,6 +15,8 @@
     "build:web": "VITE_OPENWORK_DEPLOYMENT=web VITE_DEN_REQUIRE_SIGNIN=1 vite build",
     "prebuild:selfhost": "pnpm --filter @openwork/types build",
     "build:selfhost": "VITE_OPENWORK_DEPLOYMENT=web vite build",
+    "prebuild:yoraito-web": "pnpm --filter @openwork/types build",
+    "build:yoraito-web": "VITE_OPENWORK_DEPLOYMENT=web VITE_OPENWORK_DISTRIBUTION=yoraito vite build --outDir dist-yoraito-web",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:health": "node scripts/health.mjs",

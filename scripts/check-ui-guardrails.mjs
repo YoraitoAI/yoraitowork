@@ -110,7 +110,15 @@ export function makeBaseline(findings) {
 }
 async function files(directory) {
   const result = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    // YoraitoWork's fork has no ee/ folder (Den web, workbot UI); a scan root that is not there has nothing to check.
+    if (error?.code === "ENOENT") return result;
+    throw error;
+  }
+  for (const entry of entries) {
     if (skipped.has(entry.name)) continue;
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) result.push(...await files(full));

@@ -12,8 +12,11 @@ export function financeArtifactTarget(path: string, workspaceRoot: string | unde
   const value = path.trim();
   if (!value) return null;
   if (/^https?:\/\//i.test(value)) return openTargetFromUrl(value);
-  const absolute = value.startsWith("/") || /^[A-Za-z]:\//.test(value)
-    ? cleanPath(value)
+  // Test the cleaned path: a Windows path the run recorded as C:\... is absolute too, and must not get the
+  // workspace folder put in front of it.
+  const cleaned = cleanPath(value);
+  const absolute = cleaned.startsWith("/") || /^[A-Za-z]:\//.test(cleaned)
+    ? cleaned
     : workspaceRoot?.trim()
       ? `${cleanPath(workspaceRoot)}/${cleanPath(value).replace(/^\.\//, "")}`
       : "";
@@ -23,6 +26,11 @@ export function financeArtifactTarget(path: string, workspaceRoot: string | unde
 export async function openArtifactInPanel(sessionId: string | null | undefined, target: OpenTarget): Promise<void> {
   const key = getSidePanelSessionKey(sessionId ?? null);
   if (target.kind === "url") {
+    // The desktop opens a link in its built-in browser pane; a browser (the web version) opens a new tab.
+    if (!window.__OPENWORK_ELECTRON__) {
+      window.open(target.value, "_blank", "noopener");
+      return;
+    }
     void window.__OPENWORK_ELECTRON__?.browser?.createTab?.(target.value, key);
     useUiStateStore.getState().setSidePanelState(key, "panel");
     return;
