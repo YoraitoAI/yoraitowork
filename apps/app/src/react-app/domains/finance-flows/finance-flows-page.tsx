@@ -4,6 +4,7 @@ import { Check, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { desktopBridge, pickDirectory, pickFile as pickNativeFile } from "@/app/lib/desktop";
+import { financeWebAvailable, financeWebUpload } from "@/app/lib/finance-web-bridge";
 import { getSidePanelSessionKey } from "@/react-app/domains/session/panel/side-panel-session";
 import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store";
 import { useUiStateStore } from "@/react-app/shell/ui-state-store";
@@ -16,6 +17,9 @@ import { plainErrorMessage } from "@/finance/journal/form-model";
 import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns, type FlowInputKind } from "./flows-overview";
 import { JournalSection } from "./journal-section";
 import { PromptDialog, type PromptField } from "./prompt-dialog";
+
+/** A browser cannot hand the server a folder; the person types the folder's path on the server computer. */
+const WEB_FOLDER_NOTE = "In the web version, type the folder's path as it is on the server computer.";
 
 type FlowStep = {
   id: string;
@@ -230,7 +234,7 @@ function ArtifactPathRow({ label, path, detail, sessionId, workspaceRoot }: {
       </span>
       <span className="flex shrink-0 items-center gap-1">
         {target ? <Button size="sm" variant="ghost" className="h-7" onClick={() => void openArtifactInPanel(sessionId, target)}>Open</Button> : null}
-        <Button size="sm" variant="ghost" className="h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>Reveal</Button>
+        <Button size="sm" variant="ghost" className="h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>{window.__OPENWORK_ELECTRON__ ? "Reveal" : "Download"}</Button>
       </span>
     </div>
   );
@@ -297,9 +301,18 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [error, setError] = useState("");
+  // Where the workbench runs: the desktop app's main process, or, in the web version, the server.
+  const [workbench, setWorkbench] = useState<"desktop" | "web" | "none" | "checking">(() => (window.__OPENWORK_ELECTRON__ ? "desktop" : "checking"));
+  useEffect(() => {
+    if (workbench !== "checking") return;
+    let cancelled = false;
+    void financeWebAvailable().then((available) => { if (!cancelled) setWorkbench(available ? "web" : "none"); });
+    return () => { cancelled = true; };
+  }, [workbench]);
+  const isWeb = workbench === "web";
 
   const load = useCallback(async () => {
-    if (!window.__OPENWORK_ELECTRON__) return;
+    if (workbench !== "desktop" && workbench !== "web") return;
     setError("");
     try {
       const [nextFlows, nextDrafts, nextRuns, nextApprovals, nextDecisions, nextSchedules, identity, snapshotList, capabilityList, sourceList, watchList] = await Promise.all([
@@ -336,7 +349,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       setActor((current) => current || identityValue.username);
       setActorRoles(identityValue.roles ?? []);
     } catch (nextError) { setError(errorText(nextError)); }
-  }, []);
+  }, [workbench]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -452,8 +465,17 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     setFlowPaths((current) => ({ ...current, [flowId]: { ...(current[flowId] ?? {}), [slot]: path } }));
   };
 
+  // In the web version the file is on the person's computer, not the server's: upload it and use the server's copy.
+  const uploadFor = async (flowId: string, slot: string, file: File) => {
+    setBusy(`upload-${slot}`); setError("");
+    try { setPath(flowId, slot, await financeWebUpload(file)); setMessage(`Uploaded ${file.name}.`); }
+    catch (nextError) { setError(errorText(nextError)); }
+    finally { setBusy(""); }
+  };
+
   const pickFile = (flowId: string, slot: string, file: File | null) => {
     if (!file) return;
+    if (isWeb) { void uploadFor(flowId, slot, file); return; }
     const path = window.__OPENWORK_ELECTRON__?.fileSystem?.getPathForFile?.(file) ?? "";
     if (!path) { setError("Could not resolve the selected file path. Use the desktop app."); return; }
     setPath(flowId, slot, path);
@@ -461,6 +483,14 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
 
   // The system file dialog hands back a real path, so a person never types one.
   const chooseFile = async (flowId: string, slot: string, kind: FlowInputKind = "file") => {
+    if (isWeb) {
+      if (kind === "folder") { setError(WEB_FOLDER_NOTE); return; }
+      const input = document.createElement("input");
+      input.type = "file";
+      input.onchange = () => { const file = input.files?.[0]; if (file) void uploadFor(flowId, slot, file); };
+      input.click();
+      return;
+    }
     try {
       const picked = kind === "folder"
         ? await pickDirectory({ title: "Choose a folder" })
@@ -471,6 +501,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   };
 
   const chooseWatchFolder = async () => {
+    if (isWeb) { setError(WEB_FOLDER_NOTE); return; }
     try {
       const picked = await pickDirectory({ title: "Choose a folder to watch" });
       const path = typeof picked === "string" ? picked : Array.isArray(picked) ? picked[0] : "";
@@ -1146,7 +1177,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         </div>
       </header>
 
-      {!window.__OPENWORK_ELECTRON__ ? <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow authoring and approvals require the desktop app.</p> : null}
+      {workbench === "none" ? <p className="rounded-md border border-border p-4 text-sm text-muted-foreground">Flow authoring and approvals need the YoraitoWork desktop app, or the web version started with <code>pnpm yoraito:web</code>.</p> : null}
       {/* Sticky: this page is long, and a result that appears above the fold looks like nothing happened. */}
       {error ? <p role="alert" data-flow-error className="sticky top-2 z-20 rounded-md border border-destructive/40 bg-background p-3 text-sm text-destructive shadow-sm">{error}</p> : null}
       {message ? (
@@ -1173,7 +1204,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             flows={flows}
             paths={flowPaths}
             busy={busy}
-            canChoose={Boolean(window.__OPENWORK_ELECTRON__)}
+            canChoose={workbench === "desktop" || workbench === "web"}
             onPathChange={setPath}
             onChoose={(flowId, slot, kind) => void chooseFile(flowId, slot, kind)}
             onRun={(flow) => void run(flow as FlowSummary)}

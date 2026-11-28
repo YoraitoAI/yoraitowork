@@ -1,0 +1,110 @@
+import { join, delimiter } from "node:path";
+import { userInfo } from "node:os";
+import { openworkServerDataDir } from "@openwork/paths";
+import { createFinanceWorkbench, createKeyFileSecretBox, type FinanceWorkbench, type FinanceSidecarSpec } from "@openwork/finance-workbench";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+import { builtinFinanceMcp } from "./builtin-finance-mcp.js";
+import type { ServerConfig } from "./types.js";
+import { isYoraitoBuild } from "./yoraito-local-only.js";
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * The Flows workbench for the web version of YoraitoWork. The desktop runs these operations in its main process and
+ * the app reaches them over IPC; in a browser there is no main process, so the server runs the same operations
+ * (packages/finance-workbench) and the app reaches them over HTTP (routes/finance.ts).
+ *
+ * Only `openwork-server web` turns it on (it sets YORAITO_WEB_WORKBENCH=1), and only for the YoraitoWork build with
+ * a finance server it can find (YORAITO_FINANCE_MCP_SERVER), the condition under which the agent gets the finance
+ * tools. The desktop also runs this server, but there the app's main process owns the workbench, its schedules and
+ * its folder watches; running them here too would fire each schedule twice.
+ */
+export function financeWebAvailable(env: Env = process.env): boolean {
+  return env.YORAITO_WEB_WORKBENCH === "1" && isYoraitoBuild(env) && builtinFinanceMcp(env) !== null;
+}
+
+/** <app data>/finance, as the desktop keeps it under its own user-data folder. YORAITO_FINANCE_DIR overrides. */
+export function financeWebRoot(env: Env = process.env): string {
+  const explicit = env.YORAITO_FINANCE_DIR?.trim();
+  if (explicit) return explicit;
+  const appData = env.OPENWORK_ELECTRON_USERDATA?.trim() || openworkServerDataDir({ env });
+  return join(appData, "finance");
+}
+
+/** Folders the web app may read run outputs from: the finance folder, the workspaces, authorized folders and any listed in YORAITO_WEB_ARTIFACT_ROOTS. */
+export function financeArtifactRoots(config: Pick<ServerConfig, "workspaces" | "authorizedRoots">, env: Env = process.env): string[] {
+  const extra = (env.YORAITO_WEB_ARTIFACT_ROOTS ?? "").split(delimiter).map((value) => value.trim()).filter(Boolean);
+  return [
+    financeWebRoot(env),
+    ...config.workspaces.map((workspace) => workspace.path),
+    ...(config.authorizedRoots ?? []),
+    ...extra,
+  ].filter(Boolean);
+}
+
+function sidecarSpec(env: Env): FinanceSidecarSpec {
+  const builtin = builtinFinanceMcp(env);
+  if (!builtin) throw new Error("The finance server is not configured (YORAITO_FINANCE_MCP_SERVER).");
+  const command = builtin.config.command as string[];
+  const environment = (builtin.config.environment ?? {}) as Record<string, string>;
+  return { command: command[0], args: command.slice(1), env: { ...process.env, ...environment } };
+}
+
+/** One tool call on a finance server started for that call, as the desktop does (finance-workbench.mjs). */
+async function callFinanceTool(spec: FinanceSidecarSpec, tool: string, args: Record<string, unknown>): Promise<unknown> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(spec.env)) if (typeof value === "string") env[key] = value;
+  const transport = new StdioClientTransport({ command: spec.command, args: spec.args, env, stderr: "pipe" });
+  const client = new Client({ name: "yoraito-web-workbench", version: "1.0.0" });
+  try {
+    await client.connect(transport);
+    const result = await client.callTool({ name: tool, arguments: args });
+    const content = Array.isArray(result.content) ? result.content as Array<{ type: string; text?: string }> : [];
+    if (result.isError) {
+      throw new Error(content.map((entry) => (entry.type === "text" ? entry.text ?? "" : "")).join("\n") || `${tool} failed`);
+    }
+    const text = content.find((entry) => entry.type === "text")?.text ?? "null";
+    return JSON.parse(text);
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+}
+
+let instance: FinanceWorkbench | null = null;
+
+export function financeWorkbench(config: Pick<ServerConfig, "workspaces" | "authorizedRoots">, env: Env = process.env): FinanceWorkbench {
+  if (instance) return instance;
+  const root = financeWebRoot(env);
+  instance = createFinanceWorkbench({
+    root,
+    secrets: createKeyFileSecretBox({ keyBase64: env.YORAITO_WEB_SECRET_KEY, keyFile: join(root, "web-secret.key") }),
+    secretsTag: ".web",
+    sidecar: () => sidecarSpec(env),
+    serverPath: env.YORAITO_FINANCE_MCP_SERVER?.trim(),
+    callTool: callFinanceTool,
+    username: () => userInfo().username,
+    artifactRoots: () => financeArtifactRoots(config, env),
+    notify: ({ title, body }) => console.log(`[yoraito] ${title}: ${body}`),
+    env,
+  });
+  return instance;
+}
+
+/** Starts schedules and folder watches for the active client, as the desktop does at launch. */
+export async function startFinanceWeb(config: Pick<ServerConfig, "workspaces" | "authorizedRoots">, env: Env = process.env): Promise<boolean> {
+  if (!financeWebAvailable(env)) return false;
+  await financeWorkbench(config, env).startBackground();
+  return true;
+}
+
+export function stopFinanceWeb(): void {
+  instance?.stopBackground();
+}
+
+/** For tests: forget the instance so the next call reads the environment again. */
+export function resetFinanceWebForTests(): void {
+  instance?.stopBackground();
+  instance = null;
+}

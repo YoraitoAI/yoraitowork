@@ -76,6 +76,7 @@
   },
   "devDependencies": {
     "@hyzyla/pdfium": "2.1.13",
+    "@openwork/finance-workbench": "workspace:*",
     "@openwork/paths": "workspace:*",
     "@openwork/workbook": "workspace:*",
     "@types/better-sqlite3": "^7.6.13",
