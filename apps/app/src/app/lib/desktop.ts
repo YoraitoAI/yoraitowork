@@ -338,6 +338,11 @@ export const desktopBridge = new Proxy(electronBridge, {
     const fn = async (...args: unknown[]) => {
       const invokeDesktop = window.__OPENWORK_ELECTRON__?.invokeDesktop;
       if (!invokeDesktop) {
+        // The web version of YoraitoWork: the server runs the Flows workbench, so its calls go over HTTP.
+        if (prop.startsWith("finance")) {
+          const { invokeFinanceWeb } = await import("./finance-web-bridge");
+          return invokeFinanceWeb(prop, args);
+        }
         throw new Error(`Electron desktop helper is unavailable: ${prop}`);
       }
       // The Proxy is the one dynamic point in the bridge: `prop` is whatever
@@ -667,6 +672,18 @@ export function readDesktopDistributionInfo(): DesktopDistributionInfo {
   const distribution = typeof window === "undefined"
     ? undefined
     : window.__OPENWORK_ELECTRON__?.meta?.distribution;
+  // The web version of YoraitoWork is the browser build made with VITE_OPENWORK_DISTRIBUTION=yoraito
+  // (`pnpm --filter @openwork/app build:yoraito-web`); in the desktop app Electron says which build it is.
+  if (!distribution && import.meta.env?.VITE_OPENWORK_DISTRIBUTION === "yoraito") {
+    return {
+      flavor: "yoraito",
+      appName: "YoraitoWork",
+      appIdentifier: "com.yoraito.work",
+      protocolScheme: "yoraitowork",
+      requireSignin: false,
+      requireActivation: false,
+    };
+  }
   return distribution ?? {
     flavor: "public",
     appName: "OpenWork",

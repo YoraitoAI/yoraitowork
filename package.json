@@ -22,6 +22,7 @@
     "dev:workbot": "bash scripts/dev-workbot.sh",
     "email:dev": "pnpm --filter @openwork/email dev",
     "dev:headless-web": "OPENWORK_DEV_MODE=1 node scripts/dev-headless-web.ts",
+    "yoraito:web": "node scripts/yoraito-web.mjs",
     "build": "node scripts/build.mjs",
     "build:ui": "pnpm --filter @openwork/app build",
     "build:web": "pnpm --filter @openwork-ee/den-web build",

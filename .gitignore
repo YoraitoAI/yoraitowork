@@ -16,6 +16,7 @@ dist/
 packages/*/dist/
 apps/*/dist/
 apps/app/dist-finance-mcp/
+apps/app/dist-yoraito-web/
 ee/apps/*/dist/
 apps/app/dist-finance-mcp/
 ee/packages/*/dist/
