@@ -289,7 +289,8 @@ async function invokeElectronHelper<C extends DesktopCommandName>(
 ): Promise<DesktopCommandResult<C>> {
   const invokeDesktop = window.__OPENWORK_ELECTRON__?.invokeDesktop;
   if (!invokeDesktop) {
-    throw new Error(`Electron desktop helper is unavailable: ${command}`);
+    const { invokeDesktopWeb } = await import("./desktop-web-bridge");
+    return (await invokeDesktopWeb(command, args)) as DesktopCommandResult<C>;
   }
   return (await invokeDesktop(command, ...args)) as DesktopCommandResult<C>;
 }
@@ -338,12 +339,10 @@ export const desktopBridge = new Proxy(electronBridge, {
     const fn = async (...args: unknown[]) => {
       const invokeDesktop = window.__OPENWORK_ELECTRON__?.invokeDesktop;
       if (!invokeDesktop) {
-        // The web version of YoraitoWork: the server runs the Flows workbench, so its calls go over HTTP.
-        if (prop.startsWith("finance")) {
-          const { invokeFinanceWeb } = await import("./finance-web-bridge");
-          return invokeFinanceWeb(prop, args);
-        }
-        throw new Error(`Electron desktop helper is unavailable: ${prop}`);
+        // A browser (the web version of YoraitoWork): the browser or the server answers, or the call throws
+        // DesktopUnavailableError. See desktop-web-bridge.ts.
+        const { invokeDesktopWeb } = await import("./desktop-web-bridge");
+        return invokeDesktopWeb(prop, args);
       }
       // The Proxy is the one dynamic point in the bridge: `prop` is whatever
       // property was accessed, already constrained by the DesktopBridge

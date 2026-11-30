@@ -39,6 +39,8 @@ import { writeActiveWorkspaceId, writeLastSessionFor, writeWorkspaceProjectDimen
 import { workspaceSessionRoute } from "./workspace-routes";
 import { ensureDesktopLocalOpenworkConnection } from "./desktop-local-openwork";
 import { shouldHoldWelcomeForDenSession } from "./welcome-den-session";
+import { isYoraitoDistribution } from "../../app/lib/distribution";
+import { YoraitoWebSignIn, yoraitoWebTokenAccepted } from "./yoraito-web-sign-in";
 
 function subscribeToDenSettings(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
@@ -139,6 +141,16 @@ export function WelcomeRoute() {
     hasStoredAuthToken: Boolean(denAuthTokenSnapshot),
     isSignedIn: denAuth.isSignedIn,
   });
+  // The web version of YoraitoWork has no OpenWork Cloud. An empty app there means the server refused (or never got)
+  // this browser's token, so it asks for the token instead of offering a cloud sign-in.
+  const yoraitoWeb = isYoraitoDistribution() && !isDesktopRuntime();
+  const [yoraitoToken, setYoraitoToken] = useState<"checking" | "accepted" | "refused">(yoraitoWeb ? "checking" : "accepted");
+  useEffect(() => {
+    if (!yoraitoWeb) return;
+    let cancelled = false;
+    void yoraitoWebTokenAccepted().then((accepted) => { if (!cancelled) setYoraitoToken(accepted ? "accepted" : "refused"); });
+    return () => { cancelled = true; };
+  }, [yoraitoWeb]);
 
   // If user already completed onboarding, redirect away immediately.
   useEffect(() => {
@@ -306,6 +318,12 @@ export function WelcomeRoute() {
   if (holdSignedOutSurface) {
     return null;
   }
+  if (yoraitoToken === "checking") {
+    return null;
+  }
+  if (yoraitoToken === "refused") {
+    return <YoraitoWebSignIn />;
+  }
 
   return (
     <>
@@ -317,8 +335,8 @@ export function WelcomeRoute() {
         onManualFolderChange={setManualFolder}
         onUseManualFolder={handleUseManualFolder}
         showManualFolder={import.meta.env.DEV && isDesktopRuntime()}
-        onTeamSignIn={handleTeamSignIn}
-        onJoinOrganization={() => setJoinOrganizationOpen(true)}
+        onTeamSignIn={yoraitoWeb ? undefined : handleTeamSignIn}
+        onJoinOrganization={yoraitoWeb ? undefined : () => setJoinOrganizationOpen(true)}
       />
       <JoinOrganizationDialog
         open={joinOrganizationOpen}

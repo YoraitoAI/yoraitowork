@@ -12,6 +12,11 @@ export class FinanceWebError extends Error {
   }
 }
 
+/** The server this browser is connected to and its token; shared with desktop-web-bridge.ts. */
+export function webServerConnection(): Promise<Connection> {
+  return connection();
+}
+
 async function connection(): Promise<Connection> {
   // Imported when first used: the connection module itself reads from the desktop bridge.
   const { resolveOpenworkConnection } = await import("@/react-app/shell/openwork-connection");
@@ -88,6 +93,20 @@ export function forgetFinanceWebStatus(): void {
 export async function financeWebCommand(command: string, args: unknown[]): Promise<unknown> {
   const response = await request<{ result: unknown }>(`/finance/command/${encodeURIComponent(command)}`, { method: "POST", json: { args } });
   return fromWire(response.result);
+}
+
+export type FinanceFolderListing = {
+  /** null: the starting points the server allows. */
+  path: string | null;
+  /** The folder above, or null when this is a starting point. */
+  parent: string | null;
+  folders: Array<{ name: string; path: string }>;
+};
+
+/** Folders on the server a person may pick, since a browser cannot hand the server a folder. */
+export function financeWebFolders(path?: string | null): Promise<FinanceFolderListing> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : "";
+  return request<FinanceFolderListing>(`/finance/folders${query}`);
 }
 
 /** A file picked in the browser: upload it to the server and return the path the flow should use. */

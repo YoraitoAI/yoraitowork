@@ -1,4 +1,5 @@
-import { join, delimiter } from "node:path";
+import { readdir, realpath, stat } from "node:fs/promises";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { userInfo } from "node:os";
 import { openworkServerDataDir } from "@openwork/paths";
 import { createFinanceWorkbench, createKeyFileSecretBox, type FinanceWorkbench, type FinanceSidecarSpec } from "@openwork/finance-workbench";
@@ -42,6 +43,74 @@ export function financeArtifactRoots(config: Pick<ServerConfig, "workspaces" | "
     ...(config.authorizedRoots ?? []),
     ...extra,
   ].filter(Boolean);
+}
+
+/**
+ * The address people reach this server at (YORAITO_WEB_PUBLIC_URL), when the operator set one. A provider's sign-in
+ * page then returns to `<it>/finance/oauth-callback`, so a browser on another computer can connect a provider. It must
+ * be https, or http on localhost; anything else is ignored and sign-in falls back to the server's loopback listener.
+ */
+export function financeWebPublicUrl(env: Env = process.env): string | null {
+  const raw = env.YORAITO_WEB_PUBLIC_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    return url.origin + url.pathname.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+export function financeOAuthRedirectUri(env: Env = process.env): string | null {
+  const base = financeWebPublicUrl(env);
+  return base ? `${base}/finance/oauth-callback` : null;
+}
+
+function isInside(parent: string, child: string): boolean {
+  const rel = relative(resolve(parent), resolve(child));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+export type FinanceFolderListing = {
+  path: string | null;
+  parent: string | null;
+  folders: Array<{ name: string; path: string }>;
+};
+
+/**
+ * Folders a person may pick in the web version. With no path, the starting points (the finance folder, workspaces,
+ * authorized folders, YORAITO_WEB_ARTIFACT_ROOTS); with a path inside one of them, its sub-folders. A browser cannot
+ * hand the server a folder, so this replaces the desktop's folder dialog. Nothing outside those folders is listed.
+ */
+export async function financeFolderList(
+  config: Pick<ServerConfig, "workspaces" | "authorizedRoots">,
+  target: string | null,
+  env: Env = process.env,
+): Promise<FinanceFolderListing> {
+  const roots: string[] = [];
+  for (const root of financeArtifactRoots(config, env)) {
+    const real = await realpath(root).catch(() => null);
+    if (real && (await stat(real).catch(() => null))?.isDirectory() && !roots.includes(real)) roots.push(real);
+  }
+  if (!target) {
+    return { path: null, parent: null, folders: roots.map((root) => ({ name: root, path: root })) };
+  }
+  if (!isAbsolute(target)) throw new Error("A folder path must be absolute.");
+  const real = await realpath(target).catch(() => null);
+  if (!real) throw new Error("That folder does not exist.");
+  const root = roots.find((candidate) => isInside(candidate, real));
+  if (!root) throw new Error("That folder is outside the folders the web version may use.");
+  const entries = await readdir(real, { withFileTypes: true });
+  const folders = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({ name: entry.name, path: join(real, entry.name) }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 500);
+  const up = dirname(real);
+  return { path: real, parent: real !== root && isInside(root, up) ? up : null, folders };
 }
 
 function sidecarSpec(env: Env): FinanceSidecarSpec {

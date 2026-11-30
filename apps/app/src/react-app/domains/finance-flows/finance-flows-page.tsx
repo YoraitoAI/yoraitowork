@@ -17,9 +17,7 @@ import { plainErrorMessage } from "@/finance/journal/form-model";
 import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns, type FlowInputKind } from "./flows-overview";
 import { JournalSection } from "./journal-section";
 import { PromptDialog, type PromptField } from "./prompt-dialog";
-
-/** A browser cannot hand the server a folder; the person types the folder's path on the server computer. */
-const WEB_FOLDER_NOTE = "In the web version, type the folder's path as it is on the server computer.";
+import { FolderPickerDialog } from "./folder-picker-dialog";
 
 type FlowStep = {
   id: string;
@@ -294,6 +292,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   const [watchPath, setWatchPath] = useState("");
   const [watchFlow, setWatchFlow] = useState("");
   const [busy, setBusy] = useState("");
+  // Web version: a browser cannot hand the server a folder, so folders are picked from the server's own.
+  const [folderPick, setFolderPick] = useState<{ title: string; onChoose: (path: string) => void } | null>(null);
   const [message, setMessage] = useState("");
   // The run that just finished stays offered as a button. It also opens by itself, but only for the click that started
   // it and only while this page is still showing (DESIGN S5 is about results nobody asked for).
@@ -484,7 +484,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   // The system file dialog hands back a real path, so a person never types one.
   const chooseFile = async (flowId: string, slot: string, kind: FlowInputKind = "file") => {
     if (isWeb) {
-      if (kind === "folder") { setError(WEB_FOLDER_NOTE); return; }
+      if (kind === "folder") { setFolderPick({ title: "Choose a folder", onChoose: (path) => setPath(flowId, slot, path) }); return; }
       const input = document.createElement("input");
       input.type = "file";
       input.onchange = () => { const file = input.files?.[0]; if (file) void uploadFor(flowId, slot, file); };
@@ -501,7 +501,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
   };
 
   const chooseWatchFolder = async () => {
-    if (isWeb) { setError(WEB_FOLDER_NOTE); return; }
+    if (isWeb) { setFolderPick({ title: "Choose a folder to watch", onChoose: setWatchPath }); return; }
     try {
       const picked = await pickDirectory({ title: "Choose a folder to watch" });
       const path = typeof picked === "string" ? picked : Array.isArray(picked) ? picked[0] : "";
@@ -1256,6 +1256,12 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         busy={Boolean(busy)}
         onSubmit={(values) => (dialog?.kind === "decision" ? submitDecision(dialog.tableId, values) : undefined)}
         onCancel={() => setDialog(null)}
+      />
+      <FolderPickerDialog
+        open={Boolean(folderPick)}
+        title={folderPick?.title ?? "Choose a folder"}
+        onChoose={(path) => { folderPick?.onChoose(path); setFolderPick(null); }}
+        onCancel={() => setFolderPick(null)}
       />
     </FlowsPageShell>
   );

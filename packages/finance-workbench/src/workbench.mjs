@@ -1,12 +1,12 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createClientRegistry } from "./clients.mjs";
 import { connectorStatus, envFor, validate } from "./connector-fields.mjs";
 import { duckdbRuntimeEnv } from "./duckdb-runtime.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
-import { runConnectorOAuth } from "./oauth.mjs";
+import { authorizationUrl, createPkce, exchangeAuthorizationCode, oauthConfigFromEnv, runConnectorOAuth } from "./oauth.mjs";
 import { startSourceWatcher } from "./source-watcher.mjs";
 import { applyTokenHandoff, createTokenHandoff } from "./token-handoff.mjs";
 
@@ -30,6 +30,7 @@ import { applyTokenHandoff, createTokenHandoff } from "./token-handoff.mjs";
 //   artifactRoots()              when set, artifacts may only be read from inside these folders
 //   notify({ title, body })      schedule and watch results
 //   env             the environment to read overrides from (defaults to process.env)
+//   fetch           used for provider token exchanges (defaults to the global fetch)
 
 export const FINANCE_ROLES = ["admin", "preparer", "reviewer", "auditor"];
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
@@ -69,11 +70,45 @@ function sha256(value) {
   return createHash("sha256").update(JSON.stringify(stable(value))).digest("hex");
 }
 
+// On Windows a rename onto a file another call has open at that moment fails with EPERM, EACCES or EBUSY; it
+// succeeds a few milliseconds later.
+const RENAME_RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+
 async function writeAtomic(file, data) {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temporary, data, { mode: 0o600 });
-  await rename(temporary, file);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rename(temporary, file);
+      return;
+    } catch (error) {
+      if (attempt >= 20 || !RENAME_RETRY_CODES.has(error?.code)) {
+        await unlink(temporary).catch(() => {});
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10 * (attempt + 1)));
+    }
+  }
+}
+
+/**
+ * Writes `file` only if it does not exist yet; false when another call wrote it first. A key must be written once:
+ * replacing it would make whatever was signed or encrypted with the first one unreadable.
+ */
+async function createOnce(file, data) {
+  await mkdir(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(temporary, data, { mode: 0o600 });
+  try {
+    await link(temporary, file);
+    return true;
+  } catch (error) {
+    if (error?.code === "EEXIST") return false;
+    throw error;
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
 }
 
 function isInside(parent, child) {
@@ -169,6 +204,7 @@ export function createFinanceWorkbench(host) {
   const signingKeyFile = () => path.join(root, `actor-signing${tag}.key`);
   let actors = null;
   let signingKey = null;
+  let signingKeyLoading = null;
 
   async function loadActors() {
     if (actors) return actors;
@@ -205,16 +241,31 @@ export function createFinanceWorkbench(host) {
     return structuredClone(next);
   }
 
+  async function readSigningKey() {
+    return Buffer.from(await host.secrets.decrypt(await readFile(signingKeyFile())), "base64");
+  }
+
+  // One load at a time, and the key file is written once: approvals signed with a key that was then replaced would
+  // no longer verify.
   async function loadSigningKey() {
     if (signingKey) return signingKey;
+    signingKeyLoading ??= (async () => {
+      try {
+        return await readSigningKey();
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+      }
+      const fresh = randomBytes(32);
+      if (await createOnce(signingKeyFile(), await host.secrets.encrypt(fresh.toString("base64")))) return fresh;
+      return readSigningKey();
+    })();
     try {
-      signingKey = Buffer.from(await host.secrets.decrypt(await readFile(signingKeyFile())), "base64");
+      signingKey = await signingKeyLoading;
+      return signingKey;
     } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
-      signingKey = randomBytes(32);
-      await writeAtomic(signingKeyFile(), await host.secrets.encrypt(signingKey.toString("base64")));
+      signingKeyLoading = null;
+      throw error;
     }
-    return signingKey;
   }
 
   async function signActorDecision(value) {
@@ -395,7 +446,38 @@ export function createFinanceWorkbench(host) {
   async function financeConnectorOAuth(id, openExternal = host.openExternal) {
     if (typeof openExternal !== "function") throw new Error("Connecting with a sign-in page is not available here.");
     const environment = { ...env0, ...envFor(await loadConnectors()) };
-    const result = await runConnectorOAuth({ id, environment, openExternal });
+    return saveConnectorOAuth(id, await runConnectorOAuth({ id, environment, openExternal }));
+  }
+
+  /**
+   * A sign-in that returns to the server's own public address instead of a listener on this computer's loopback
+   * address, so a person can connect a provider from a browser on another computer. `redirectUri` must be registered
+   * with the provider's app. Returns the sign-in page, the state the provider sends back, and `finish(params)`, which
+   * checks that state, exchanges the code and saves the connector exactly as the loopback sign-in does.
+   */
+  async function startConnectorOAuthRedirect(id, redirectUri) {
+    const environment = { ...env0, ...envFor(await loadConnectors()) };
+    const config = oauthConfigFromEnv(id, environment);
+    const state = randomBytes(24).toString("base64url");
+    const pkce = config.pkce ? await createPkce() : undefined;
+    const url = authorizationUrl(config, { redirectUri, state, challenge: pkce?.challenge });
+    let used = false;
+    return {
+      url,
+      state,
+      async finish(params) {
+        if (used) throw new Error("This sign-in has already been used.");
+        used = true;
+        if (params.error) throw new Error(String(params.error_description || params.error));
+        if (params.state !== state) throw new Error("OAuth state did not match.");
+        if (!params.code) throw new Error("OAuth callback had no authorization code.");
+        const tokens = await exchangeAuthorizationCode(config, { code: params.code, redirectUri, verifier: pkce?.verifier }, host.fetch ?? fetch);
+        return saveConnectorOAuth(id, { config, tokens, params });
+      },
+    };
+  }
+
+  async function saveConnectorOAuth(id, result) {
     const existing = await connectorValues(id);
     if (id === "quickbooks") {
       const realmId = result.params.realmId;
@@ -488,6 +570,7 @@ export function createFinanceWorkbench(host) {
     },
     clientEnv,
     financeConnectorOAuth,
+    startConnectorOAuthRedirect,
     startBackground,
     stopBackground,
   };
