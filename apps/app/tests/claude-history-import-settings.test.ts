@@ -18,6 +18,10 @@ test("graduating Import keeps Computer use settings opt-in", () => {
   expect(getGlobalSettingsTabs(false, { autoUpdate: false })).not.toContain("computer");
   expect(getGlobalSettingsTabs(false, { autoUpdate: false }, { computerUse: false })).not.toContain("computer");
   expect(getGlobalSettingsTabs(false, { autoUpdate: false }, { computerUse: true })).toContain("computer");
+  // Environment needs the server's host token, which the YoraitoWork web version never gives a browser.
+  expect(getGlobalSettingsTabs(false, { autoUpdate: false })).toContain("environment");
+  expect(getGlobalSettingsTabs(false, { autoUpdate: false }, { serverEnvironment: false })).not.toContain("environment");
+  expect(getGlobalSettingsTabs(false, { autoUpdate: false }).slice(0, 5)).toEqual(["ai", "ollama", "appearance", "shortcuts", "environment"]);
 });
 
 test("the settings command palette offers the same Import destination", () => {

@@ -19,6 +19,10 @@ export function yoraitoIsolationEnv(userDataPath) {
     OPENCODE_DISABLE_AUTOUPDATE: "1",
     OPENCODE_DISABLE_LSP_DOWNLOAD: "1",
     OPENWORK_AUTOMATION_RUNNER: "off",
+    // OpenWork's free hosted model (inference.openworklabs.com) would send prompts, and the client files in them, to
+    // OpenWork's servers. The server sidecar inherits this; the renderer's network policy does not cover it.
+    OPENWORK_DISABLE_FREE_INFERENCE: "1",
+    OPENWORK_DISABLE_HOSTED_MODELS: "1",
     OPENWORK_ELECTRON_USERDATA: root,
     OPENWORK_SERVER_CONFIG: path.join(openwork, "server.json"),
     OPENWORK_ENV_STORE: path.join(openwork, "env.json"),
