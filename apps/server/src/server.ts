@@ -118,6 +118,7 @@ import { addRoute, matchRoute, type AuthMode, type RequestContext, type Route } 
 import { registerSessionGroupRoutes } from "./routes/session-groups.js";
 import { registerWorkspaceDefaultModelRoutes } from "./routes/workspace-default-model.js";
 import { registerFinanceRoutes } from "./routes/finance.js";
+import { registerDesktopCommandRoutes } from "./routes/desktop-web.js";
 import { createNativeClaudeImportEngine, registerClaudeImportRoutes } from "./routes/claude-import.js";
 import { registerUiControlRoutes } from "./routes/ui-control.js";
 import { registerWorkspaceRoutes } from "./routes/workspaces.js";
@@ -2939,6 +2940,18 @@ function createRoutes(
     readJsonBody,
     ensureWritable,
     requireClientScope,
+  });
+
+  // desktopBridge calls from the browser (the web version): the ones the server can answer, and not_available for the
+  // rest, which need the desktop app.
+  registerDesktopCommandRoutes({
+    routes,
+    config,
+    serverVersion: SERVER_VERSION,
+    jsonResponse,
+    readJsonBody,
+    requireClientScope,
+    assertRequest: (request, path) => managedDesktopPolicy(config).assertRequest(request, path),
   });
 
   registerWorkspaceDefaultModelRoutes({
