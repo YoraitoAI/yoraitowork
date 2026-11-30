@@ -90,8 +90,10 @@ describe("web version: finance calls go to the server", () => {
     }
   });
 
-  test("other desktop calls still say the desktop helper is missing", async () => {
+  test("a desktop call the server does not offer still says the desktop helper is missing", async () => {
+    const calls = serve(() => ({ status: 501, body: { code: "not_available", command: "getOpenworkUiMcpCommand" } }));
     await expect(desktopBridge.getOpenworkUiMcpCommand()).rejects.toThrow("Electron desktop helper is unavailable");
+    expect(calls.map((call) => call.url)).toEqual(["http://yoraito.test:8787/desktop/command/getOpenworkUiMcpCommand"]);
   });
 });
 

@@ -12,6 +12,11 @@ export class FinanceWebError extends Error {
   }
 }
 
+/** The server this browser is connected to and its token; shared with desktop-web-bridge.ts. */
+export function webServerConnection(): Promise<Connection> {
+  return connection();
+}
+
 async function connection(): Promise<Connection> {
   // Imported when first used: the connection module itself reads from the desktop bridge.
   const { resolveOpenworkConnection } = await import("@/react-app/shell/openwork-connection");
