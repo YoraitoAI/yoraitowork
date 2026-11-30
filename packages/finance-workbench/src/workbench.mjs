@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createClientRegistry } from "./clients.mjs";
@@ -70,11 +70,45 @@ function sha256(value) {
   return createHash("sha256").update(JSON.stringify(stable(value))).digest("hex");
 }
 
+// On Windows a rename onto a file another call has open at that moment fails with EPERM, EACCES or EBUSY; it
+// succeeds a few milliseconds later.
+const RENAME_RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+
 async function writeAtomic(file, data) {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temporary, data, { mode: 0o600 });
-  await rename(temporary, file);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rename(temporary, file);
+      return;
+    } catch (error) {
+      if (attempt >= 20 || !RENAME_RETRY_CODES.has(error?.code)) {
+        await unlink(temporary).catch(() => {});
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10 * (attempt + 1)));
+    }
+  }
+}
+
+/**
+ * Writes `file` only if it does not exist yet; false when another call wrote it first. A key must be written once:
+ * replacing it would make whatever was signed or encrypted with the first one unreadable.
+ */
+async function createOnce(file, data) {
+  await mkdir(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(temporary, data, { mode: 0o600 });
+  try {
+    await link(temporary, file);
+    return true;
+  } catch (error) {
+    if (error?.code === "EEXIST") return false;
+    throw error;
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
 }
 
 function isInside(parent, child) {
@@ -170,6 +204,7 @@ export function createFinanceWorkbench(host) {
   const signingKeyFile = () => path.join(root, `actor-signing${tag}.key`);
   let actors = null;
   let signingKey = null;
+  let signingKeyLoading = null;
 
   async function loadActors() {
     if (actors) return actors;
@@ -206,16 +241,31 @@ export function createFinanceWorkbench(host) {
     return structuredClone(next);
   }
 
+  async function readSigningKey() {
+    return Buffer.from(await host.secrets.decrypt(await readFile(signingKeyFile())), "base64");
+  }
+
+  // One load at a time, and the key file is written once: approvals signed with a key that was then replaced would
+  // no longer verify.
   async function loadSigningKey() {
     if (signingKey) return signingKey;
+    signingKeyLoading ??= (async () => {
+      try {
+        return await readSigningKey();
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+      }
+      const fresh = randomBytes(32);
+      if (await createOnce(signingKeyFile(), await host.secrets.encrypt(fresh.toString("base64")))) return fresh;
+      return readSigningKey();
+    })();
     try {
-      signingKey = Buffer.from(await host.secrets.decrypt(await readFile(signingKeyFile())), "base64");
+      signingKey = await signingKeyLoading;
+      return signingKey;
     } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
-      signingKey = randomBytes(32);
-      await writeAtomic(signingKeyFile(), await host.secrets.encrypt(signingKey.toString("base64")));
+      signingKeyLoading = null;
+      throw error;
     }
-    return signingKey;
   }
 
   async function signActorDecision(value) {
