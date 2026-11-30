@@ -48,6 +48,7 @@ import { isSettingsTabAllowed } from "../../../../app/cloud/desktop-app-restrict
 import type { PlatformCapabilities } from "../../../../app/lib/platform-capabilities";
 import type { SettingsTab } from "../../../../app/types";
 import { isElectronRuntime } from "../../../../app/utils";
+import { isYoraitoDistribution } from "../../../../app/lib/distribution";
 import { cn } from "@/lib/utils";
 import { usePlatform } from "../../../kernel/platform";
 import { useCheckDesktopRestriction } from "../../cloud/desktop-config-provider";
@@ -216,9 +217,13 @@ export function getWorkspaceSettingsTabs(): SettingsTab[] {
 export function getGlobalSettingsTabs(
   developerMode: boolean,
   capabilities: Pick<PlatformCapabilities, "autoUpdate">,
-  options: { computerUse?: boolean } = {},
+  options: { computerUse?: boolean; serverEnvironment?: boolean } = {},
 ): SettingsTab[] {
-  const tabs: SettingsTab[] = ["ai", "ollama", "appearance", "shortcuts", "environment"];
+  // Environment sets the server process's own variables, which needs the host token. The web version of YoraitoWork
+  // never hands a browser that token, so the page could only show an empty list; they are set where the server starts.
+  const serverEnvironment = options.serverEnvironment ?? !(isYoraitoDistribution() && !isElectronRuntime());
+  const tabs: SettingsTab[] = ["ai", "ollama", "appearance", "shortcuts"];
+  if (serverEnvironment) tabs.push("environment");
   if (options.computerUse) tabs.push("computer");
   if (capabilities.autoUpdate) tabs.push("updates");
   if (developerMode) tabs.push("debug");
