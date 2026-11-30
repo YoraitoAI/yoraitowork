@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 // Connector credentials and the approval signing key are encrypted at rest. The desktop uses the operating system's
@@ -26,8 +26,18 @@ async function loadOrCreateKeyFile(file) {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(temporary, key.toString("base64"), { mode: 0o600 });
-  await rename(temporary, file);
-  return key;
+  // Published with a hard link, which fails when the file is already there, so the first key written is the only
+  // one: a rename would let a second caller replace it (on Windows it fails with EPERM instead), and whatever was
+  // encrypted with the first key could no longer be read. A caller that loses reads the key that won.
+  try {
+    await link(temporary, file);
+    return key;
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+    return parseKey(await readFile(file, "utf8"));
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
 }
 
 /**
@@ -36,12 +46,22 @@ async function loadOrCreateKeyFile(file) {
  */
 export function createKeyFileSecretBox({ keyFile, keyBase64 } = {}) {
   let key = null;
+  let loading = null;
+  // One load at a time: the first calls after a start often arrive together.
   const loadKey = async () => {
     if (key) return key;
-    if (keyBase64 && String(keyBase64).trim()) key = parseKey(keyBase64);
-    else if (keyFile) key = await loadOrCreateKeyFile(keyFile);
-    else throw new Error("No key is configured for stored credentials.");
-    return key;
+    loading ??= (async () => {
+      if (keyBase64 && String(keyBase64).trim()) return parseKey(keyBase64);
+      if (keyFile) return loadOrCreateKeyFile(keyFile);
+      throw new Error("No key is configured for stored credentials.");
+    })();
+    try {
+      key = await loading;
+      return key;
+    } catch (error) {
+      loading = null;
+      throw error;
+    }
   };
   return {
     async encrypt(text) {

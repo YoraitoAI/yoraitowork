@@ -146,3 +146,49 @@ test("the secret box: a key from the operator wins, and another key cannot read 
   await assert.rejects(Promise.resolve().then(() => other.decrypt(sealed)));
   await assert.rejects(createKeyFileSecretBox({ keyBase64: "short" }).encrypt("x"), /32 bytes/);
 });
+
+test("the key file: calls that arrive together on a fresh folder all end up with the one key written", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "yoraito-key-race-"));
+  const keyFile = path.join(root, "finance", "web-secret.key");
+  // Two boxes stand for two workbenches (or two processes); each is asked many times at once.
+  const boxes = [createKeyFileSecretBox({ keyFile }), createKeyFileSecretBox({ keyFile })];
+  const sealed = await Promise.all(Array.from({ length: 16 }, (_, index) => boxes[index % 2].encrypt(`value ${index}`)));
+  const reader = createKeyFileSecretBox({ keyFile });
+  for (const [index, bytes] of sealed.entries()) assert.equal(await reader.decrypt(bytes), `value ${index}`);
+  // No temporary files are left next to the key.
+  assert.deepEqual(await readdir(path.dirname(keyFile)), ["web-secret.key"]);
+});
+
+test("the signing key: tool calls that arrive together on a fresh folder all sign with the one key written", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "finance-workbench-race-"));
+  const root = path.join(dir, "finance");
+  const keys = [];
+  // Two workbenches on one folder stand for two server processes, as well as one asked many times at once.
+  const make = () => createFinanceWorkbench({
+    root,
+    secrets: createKeyFileSecretBox({ keyFile: path.join(root, "web-secret.key") }),
+    secretsTag: ".web",
+    sidecar: () => ({ command: "node", args: ["finance-server.mjs"], env: {} }),
+    callTool: async (spec) => { keys.push(spec.env.YORAITO_ACTOR_SIGNING_KEY); return {}; },
+    username: () => "alex",
+    artifactRoots: () => [root],
+    env: {},
+  });
+  const benches = [make(), make()];
+  await Promise.all(Array.from({ length: 12 }, (_, index) => benches[index % 2].dispatch("financeFlowRuns", ["month-end"])));
+  assert.equal(keys.length, 12);
+  assert.equal(new Set(keys).size, 1);
+  const later = [];
+  await createFinanceWorkbench({
+    root,
+    secrets: createKeyFileSecretBox({ keyFile: path.join(root, "web-secret.key") }),
+    secretsTag: ".web",
+    sidecar: () => ({ command: "node", args: [], env: {} }),
+    callTool: async (spec) => { later.push(spec.env.YORAITO_ACTOR_SIGNING_KEY); return {}; },
+    username: () => "alex",
+    artifactRoots: () => [root],
+    env: {},
+  }).dispatch("financeFlowRuns", ["month-end"]);
+  assert.equal(later[0], keys[0]);
+  assert.equal((await readdir(root)).some((name) => name.endsWith(".tmp")), false);
+});
