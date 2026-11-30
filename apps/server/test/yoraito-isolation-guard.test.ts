@@ -13,6 +13,7 @@ const isolated = {
   OPENCODE_DB: `${root}/opencode/data/opencode.db`,
   OPENCODE_CONFIG_DIR: `${root}/opencode/config`,
   XDG_CONFIG_HOME: `${root}/xdg/config`,
+  XDG_DATA_HOME: `${root}/xdg/data`,
 };
 
 describe("YoraitoWork isolation guard", () => {
@@ -27,6 +28,11 @@ describe("YoraitoWork isolation guard", () => {
   test("fails closed when the engine DB is missing or shared", () => {
     expect(() => assertYoraitoIsolationEnv({ ...isolated, OPENCODE_DB: undefined })).toThrow("OPENCODE_DB");
     expect(() => assertYoraitoIsolationEnv({ ...isolated, OPENCODE_DB: "/Users/x/.local/share/opencode/opencode.db" })).toThrow("shared");
+  });
+
+  test("fails closed without its own data folder, where OpenCode keeps provider keys", () => {
+    expect(() => assertYoraitoIsolationEnv({ ...isolated, XDG_DATA_HOME: undefined })).toThrow("XDG_DATA_HOME");
+    expect(() => assertYoraitoIsolationEnv({ ...isolated, XDG_DATA_HOME: "/Users/x/.local/share" })).toThrow("escapes");
   });
 
   test("fails closed when a path escapes the app root", () => {
@@ -50,6 +56,7 @@ describe("YoraitoWork isolation guard on Windows paths", () => {
     OPENCODE_DB: `${winRoot}\\opencode\\data\\opencode.db`,
     OPENCODE_CONFIG_DIR: `${winRoot}\\opencode\\config`,
     XDG_CONFIG_HOME: `${winRoot}\\xdg\\config`,
+    XDG_DATA_HOME: `${winRoot}\\xdg\\data`,
   };
 
   test("accepts a fully isolated Windows environment", () => {

@@ -7,6 +7,8 @@ const REQUIRED = [
   "OPENCODE_DB",
   "OPENCODE_CONFIG_DIR",
   "XDG_CONFIG_HOME",
+  // OpenCode's provider keys (auth.json) live here; the default is the person's own ~/.local/share.
+  "XDG_DATA_HOME",
 ] as const;
 
 const SHARED_STATE_MARKERS = ["/.local/share/opencode", "/.config/openwork"];

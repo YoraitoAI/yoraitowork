@@ -25,6 +25,15 @@ function setDefault(key, value) {
 
 // The YoraitoWork build, with every state path inside its own folder (apps/server/src/yoraito-isolation-guard.ts).
 env.OPENWORK_DESKTOP_DISTRIBUTION = "yoraito";
+// No OpenWork hosted model (inference.openworklabs.com): prompts, and the client files in them, stay with the
+// providers the firm sets up. The desktop build turns it off the same way (apps/desktop/electron/yoraito-isolation.mjs).
+env.OPENWORK_DISABLE_FREE_INFERENCE = "1";
+env.OPENWORK_DISABLE_HOSTED_MODELS = "1";
+// The rest of the desktop's local-only runtime (yoraito-isolation.mjs): no hosted model catalog, session sharing,
+// engine auto-update or downloads.
+for (const key of ["OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_SHARE", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_LSP_DOWNLOAD"]) {
+  env[key] = "1";
+}
 setDefault("OPENWORK_ELECTRON_USERDATA", home);
 const root = env.OPENWORK_ELECTRON_USERDATA;
 setDefault("OPENWORK_SERVER_CONFIG", path.join(root, "openwork", "config", "server.json"));
@@ -35,7 +44,12 @@ setDefault("OPENWORK_DATA_DIR", path.join(root, "openwork", "data"));
 setDefault("OPENCODE_CONFIG_DIR", path.join(root, "opencode", "config"));
 setDefault("OPENCODE_DB", path.join(root, "opencode", "data", "opencode.db"));
 setDefault("XDG_CONFIG_HOME", path.join(root, "xdg", "config"));
-for (const dir of [path.dirname(env.OPENWORK_SERVER_CONFIG), env.OPENWORK_DATA_DIR, env.OPENCODE_CONFIG_DIR, path.dirname(env.OPENCODE_DB), env.XDG_CONFIG_HOME]) {
+// OpenCode keeps provider keys in <XDG_DATA_HOME>/opencode/auth.json. Without its own data folder it read the server
+// account's ~/.local/share/opencode/auth.json and offered that person's own provider keys to everyone.
+setDefault("XDG_DATA_HOME", path.join(root, "xdg", "data"));
+setDefault("XDG_CACHE_HOME", path.join(root, "xdg", "cache"));
+setDefault("XDG_STATE_HOME", path.join(root, "xdg", "state"));
+for (const dir of [path.dirname(env.OPENWORK_SERVER_CONFIG), env.OPENWORK_DATA_DIR, env.OPENCODE_CONFIG_DIR, path.dirname(env.OPENCODE_DB), env.XDG_CONFIG_HOME, env.XDG_DATA_HOME, env.XDG_CACHE_HOME, env.XDG_STATE_HOME]) {
   mkdirSync(dir, { recursive: true });
 }
 
