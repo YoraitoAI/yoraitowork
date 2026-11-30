@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile, mkdir, rm } from "node:fs/promises";
 import type { Dirent } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import type { SkillItem } from "./types.js";
 import { parseFrontmatter, buildFrontmatter } from "./frontmatter.js";
@@ -31,6 +31,11 @@ export function renderSkillContentForResponse(item: SkillItem, content: string):
     "",
     content,
   ].join("\n");
+}
+
+function isInsideFolder(folder: string, target: string): boolean {
+  const rel = relative(resolve(folder), resolve(target));
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
 async function findWorkspaceRoots(workspaceRoot: string): Promise<string[]> {
@@ -291,8 +296,12 @@ export async function deleteSkill(workspaceRoot: string, name: string): Promise<
   // Nested layout: skills/<domain>/<name>/SKILL.md (e.g. skills installed by
   // marketplace plugin bundles are namespaced under a plugin folder). Listing
   // supports this layout, so deletion must resolve it the same way.
+  // Listing also walks up to the git root (to the drive root when there is
+  // none), so only a skill inside this workspace may be deleted: otherwise a
+  // name shared with, say, ~/.claude/skills/<name> removed that folder.
   const items = await listSkills(workspaceRoot, false);
-  const item = items.find((skill) => skill.name === trimmed && skill.scope === "project");
+  const item = items.find((skill) => skill.name === trimmed && skill.scope === "project"
+    && isInsideFolder(workspaceRoot, skill.path));
   if (!item) {
     throw new ApiError(404, "skill_not_found", `Skill not found: ${trimmed}`);
   }
