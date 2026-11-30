@@ -18,6 +18,7 @@ const { desktopBridge } = await import("../src/app/lib/desktop");
 const { financeArtifactTarget } = await import("../src/react-app/domains/finance-flows/artifact-handoff");
 const { FinanceFlowsPage } = await import("../src/react-app/domains/finance-flows/finance-flows-page");
 const { forgetFinanceWebStatus } = await import("../src/app/lib/finance-web-bridge");
+const { FolderPickerDialog } = await import("../src/react-app/domains/finance-flows/folder-picker-dialog");
 
 type Call = { url: string; method: string; auth: string | null; body: unknown };
 const realFetch = globalThis.fetch;
@@ -138,6 +139,42 @@ describe("the Flows page in a browser", () => {
     serve((command) => (command === "/finance/status" ? { body: { enabled: false } } : { status: 404, body: { message: "not here" } }));
     const { host, root } = await render();
     expect(host.textContent).toContain("Flow authoring and approvals need the YoraitoWork desktop app, or the web version started with pnpm yoraito:web.");
+    await act(async () => { root.unmount(); });
+    host.remove();
+  });
+});
+
+describe("picking a folder on the server", () => {
+  test("starts from the allowed folders, goes down and up, and returns the chosen folder", async () => {
+    const listings: Record<string, unknown> = {
+      "/finance/folders": { path: null, parent: null, folders: [{ name: "C:/firm/workspace", path: "C:/firm/workspace" }] },
+      "/finance/folders?path=C%3A%2Ffirm%2Fworkspace": { path: "C:/firm/workspace", parent: null, folders: [{ name: "Clients", path: "C:/firm/workspace/Clients" }] },
+      "/finance/folders?path=C%3A%2Ffirm%2Fworkspace%2FClients": { path: "C:/firm/workspace/Clients", parent: "C:/firm/workspace", folders: [{ name: "Ambu", path: "C:/firm/workspace/Clients/Ambu" }] },
+    };
+    const calls = serve((command) => (command in listings ? { body: listings[command] } : { status: 400, body: { message: "That folder is outside the folders the web version may use." } }));
+    const chosen: string[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const settle = async () => { for (let index = 0; index < 10; index += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); }); };
+    await act(async () => { root.render(<FolderPickerDialog open title="Choose a folder to watch" onChoose={(path) => chosen.push(path)} onCancel={() => undefined} />); });
+    await settle();
+    const button = (label: string) => [...host.querySelectorAll("button")].find((item) => item.textContent?.includes(label)) as HTMLButtonElement;
+    expect(button("Use this folder").disabled).toBe(true);
+    await act(async () => { button("C:/firm/workspace").click(); });
+    await settle();
+    await act(async () => { button("Clients").click(); });
+    await settle();
+    expect(host.querySelector("[data-folder-current]")?.textContent).toBe("C:/firm/workspace/Clients");
+    expect(host.querySelector("[data-folder-entry='Ambu']")).not.toBeNull();
+    await act(async () => { button("Up one folder").click(); });
+    await settle();
+    expect(host.querySelector("[data-folder-current]")?.textContent).toBe("C:/firm/workspace");
+    await act(async () => { button("Clients").click(); });
+    await settle();
+    await act(async () => { button("Use this folder").click(); });
+    expect(chosen).toEqual(["C:/firm/workspace/Clients"]);
+    expect(calls.every((call) => call.auth === "Bearer client-token")).toBe(true);
     await act(async () => { root.unmount(); });
     host.remove();
   });

@@ -6,7 +6,7 @@ import { createClientRegistry } from "./clients.mjs";
 import { connectorStatus, envFor, validate } from "./connector-fields.mjs";
 import { duckdbRuntimeEnv } from "./duckdb-runtime.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
-import { runConnectorOAuth } from "./oauth.mjs";
+import { authorizationUrl, createPkce, exchangeAuthorizationCode, oauthConfigFromEnv, runConnectorOAuth } from "./oauth.mjs";
 import { startSourceWatcher } from "./source-watcher.mjs";
 import { applyTokenHandoff, createTokenHandoff } from "./token-handoff.mjs";
 
@@ -30,6 +30,7 @@ import { applyTokenHandoff, createTokenHandoff } from "./token-handoff.mjs";
 //   artifactRoots()              when set, artifacts may only be read from inside these folders
 //   notify({ title, body })      schedule and watch results
 //   env             the environment to read overrides from (defaults to process.env)
+//   fetch           used for provider token exchanges (defaults to the global fetch)
 
 export const FINANCE_ROLES = ["admin", "preparer", "reviewer", "auditor"];
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
@@ -395,7 +396,38 @@ export function createFinanceWorkbench(host) {
   async function financeConnectorOAuth(id, openExternal = host.openExternal) {
     if (typeof openExternal !== "function") throw new Error("Connecting with a sign-in page is not available here.");
     const environment = { ...env0, ...envFor(await loadConnectors()) };
-    const result = await runConnectorOAuth({ id, environment, openExternal });
+    return saveConnectorOAuth(id, await runConnectorOAuth({ id, environment, openExternal }));
+  }
+
+  /**
+   * A sign-in that returns to the server's own public address instead of a listener on this computer's loopback
+   * address, so a person can connect a provider from a browser on another computer. `redirectUri` must be registered
+   * with the provider's app. Returns the sign-in page, the state the provider sends back, and `finish(params)`, which
+   * checks that state, exchanges the code and saves the connector exactly as the loopback sign-in does.
+   */
+  async function startConnectorOAuthRedirect(id, redirectUri) {
+    const environment = { ...env0, ...envFor(await loadConnectors()) };
+    const config = oauthConfigFromEnv(id, environment);
+    const state = randomBytes(24).toString("base64url");
+    const pkce = config.pkce ? await createPkce() : undefined;
+    const url = authorizationUrl(config, { redirectUri, state, challenge: pkce?.challenge });
+    let used = false;
+    return {
+      url,
+      state,
+      async finish(params) {
+        if (used) throw new Error("This sign-in has already been used.");
+        used = true;
+        if (params.error) throw new Error(String(params.error_description || params.error));
+        if (params.state !== state) throw new Error("OAuth state did not match.");
+        if (!params.code) throw new Error("OAuth callback had no authorization code.");
+        const tokens = await exchangeAuthorizationCode(config, { code: params.code, redirectUri, verifier: pkce?.verifier }, host.fetch ?? fetch);
+        return saveConnectorOAuth(id, { config, tokens, params });
+      },
+    };
+  }
+
+  async function saveConnectorOAuth(id, result) {
     const existing = await connectorValues(id);
     if (id === "quickbooks") {
       const realmId = result.params.realmId;
@@ -488,6 +520,7 @@ export function createFinanceWorkbench(host) {
     },
     clientEnv,
     financeConnectorOAuth,
+    startConnectorOAuthRedirect,
     startBackground,
     stopBackground,
   };
