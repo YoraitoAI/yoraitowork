@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 import { ApiError } from "../errors.js";
-import { financeWebAvailable, financeWorkbench } from "../finance-web.js";
+import { financeFolderList, financeOAuthRedirectUri, financeWebAvailable, financeWorkbench } from "../finance-web.js";
 import type { ServerConfig, TokenScope } from "../types.js";
 import { addRoute, type RequestContext, type Route } from "./registry.js";
 
@@ -72,11 +72,39 @@ const READ_ONLY_SCOPE: TokenScope = "viewer";
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const OAUTH_TTL_MS = 10 * 60_000;
 
-type OAuthAttempt = { status: "pending" | "done" | "failed"; result?: unknown; error?: string; createdAt: number };
+type OAuthAttempt = {
+  status: "pending" | "done" | "failed";
+  result?: unknown;
+  error?: string;
+  createdAt: number;
+  /** Redirect sign-in only: the state the provider sends back, and the step that completes the connection. */
+  state?: string;
+  finish?: (params: Record<string, string>) => Promise<unknown>;
+};
 const oauthAttempts = new Map<string, OAuthAttempt>();
 
 function forgetOldAttempts(now = Date.now()): void {
   for (const [id, attempt] of oauthAttempts) if (now - attempt.createdAt > OAUTH_TTL_MS) oauthAttempts.delete(id);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/** The page the provider's sign-in returns to: plain, no script, nothing from the request echoed unescaped. */
+function callbackPage(status: number, heading: string, message: string): Response {
+  const body = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>YoraitoWork connection</title>`
+    + `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5">`
+    + `<h1 style="font-size:1.25rem">${escapeHtml(heading)}</h1><p>${escapeHtml(message)}</p></body>`;
+  return new Response(body, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+    },
+  });
 }
 
 /** JSON has no bytes: a binary run output travels as base64 and the app turns it back into bytes. */
@@ -112,7 +140,8 @@ export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): vo
   addRoute(routes, "GET", "/finance/status", "client", async (ctx) => {
     requireClientScope(ctx, READ_ONLY_SCOPE);
     if (!financeWebAvailable()) return jsonResponse({ enabled: false });
-    return jsonResponse({ enabled: true, oauthNeedsSameComputer: true });
+    const redirectUri = financeOAuthRedirectUri();
+    return jsonResponse({ enabled: true, oauthNeedsSameComputer: !redirectUri, oauthRedirectUri: redirectUri });
   });
 
   addRoute(routes, "POST", "/finance/command/:command", "client", async (ctx) => {
@@ -149,15 +178,41 @@ export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): vo
     return jsonResponse({ path, name, size: bytes.byteLength });
   });
 
-  // Connecting a provider by its sign-in page. The page sends the person back to a listener on the server's own
-  // loopback address, so this works when the browser runs on the same computer as the server. Otherwise the
-  // credentials are entered in the connector form.
+  // A browser cannot hand the server a folder, so the web app lists the server's folders to pick from: only those
+  // inside the finance folder, the workspaces, authorized folders and YORAITO_WEB_ARTIFACT_ROOTS.
+  addRoute(routes, "GET", "/finance/folders", "client", async (ctx) => {
+    requireClientScope(ctx, READ_ONLY_SCOPE);
+    workbench();
+    try {
+      return jsonResponse(await financeFolderList(config, ctx.url.searchParams.get("path")?.trim() || null));
+    } catch (error) {
+      throw new ApiError(400, "folder_unavailable", errorMessage(error));
+    }
+  });
+
+  // Connecting a provider by its sign-in page. With YORAITO_WEB_PUBLIC_URL set, the provider returns to this server's
+  // /finance/oauth-callback, so the browser can be on any computer (that address is registered with the provider's
+  // app). Without it, the provider returns to a listener on the server's own loopback address, which works only when
+  // the browser runs on the server's computer; otherwise the credentials are entered in the connector form.
   addRoute(routes, "POST", "/finance/oauth/:id", "client", async (ctx) => {
     requireClientScope(ctx, "owner");
     ensureWritable(config);
     forgetOldAttempts();
     const attemptId = randomUUID();
     const attempt: OAuthAttempt = { status: "pending", createdAt: Date.now() };
+    const redirectUri = financeOAuthRedirectUri();
+    if (redirectUri) {
+      try {
+        const started = await workbench().startConnectorOAuthRedirect(ctx.params.id, redirectUri);
+        attempt.state = started.state;
+        attempt.finish = started.finish;
+        oauthAttempts.set(attemptId, attempt);
+        return jsonResponse({ attemptId, url: started.url });
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(400, "oauth_failed", errorMessage(error));
+      }
+    }
     oauthAttempts.set(attemptId, attempt);
     let gotUrl: (url: string) => void = () => undefined;
     const signInUrl = new Promise<string>((resolve) => { gotUrl = resolve; });
@@ -173,6 +228,28 @@ export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): vo
     } catch (error) {
       oauthAttempts.delete(attemptId);
       throw new ApiError(400, "oauth_failed", errorMessage(error));
+    }
+  });
+
+  // Where the provider sends the person back. No token comes with it; the state is a random value known only to the
+  // attempt that started this sign-in, and it works once.
+  addRoute(routes, "GET", "/finance/oauth-callback", "none", async (ctx) => {
+    forgetOldAttempts();
+    const params = Object.fromEntries(ctx.url.searchParams.entries());
+    const entry = [...oauthAttempts.values()].find((attempt) => attempt.state && attempt.state === params.state && attempt.status === "pending");
+    if (!entry?.finish) {
+      return callbackPage(400, "Connection failed", "This sign-in has expired or was already used. Start it again in YoraitoWork.");
+    }
+    const finish = entry.finish;
+    entry.finish = undefined;
+    try {
+      entry.result = await finish(params);
+      entry.status = "done";
+      return callbackPage(200, "Connected", "You can close this tab and return to YoraitoWork.");
+    } catch (error) {
+      entry.status = "failed";
+      entry.error = errorMessage(error);
+      return callbackPage(400, "Connection failed", entry.error);
     }
   });
 

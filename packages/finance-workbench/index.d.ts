@@ -29,6 +29,8 @@ export interface FinanceWorkbenchHost {
   artifactRoots?(): string[];
   notify?(message: { title: string; body: string }): void;
   env?: Record<string, string | undefined>;
+  /** The fetch used for provider token exchanges (tests pass a fake). */
+  fetch?: typeof fetch;
 }
 
 export interface FinanceWorkbench {
@@ -37,6 +39,12 @@ export interface FinanceWorkbench {
   dispatch(command: string, args?: unknown[]): Promise<unknown>;
   clientEnv(clientId?: string): Promise<Record<string, string>>;
   financeConnectorOAuth(id: string, openExternal?: (url: string) => Promise<void> | void): Promise<unknown>;
+  /** Sign-in that returns to `redirectUri` (the server's public address) instead of a loopback listener. */
+  startConnectorOAuthRedirect(id: string, redirectUri: string): Promise<{
+    url: string;
+    state: string;
+    finish(params: Record<string, string>): Promise<unknown>;
+  }>;
   startBackground(): Promise<unknown>;
   stopBackground(): void;
 }

@@ -10,7 +10,7 @@ import { matchRoute, type RequestContext, type Route } from "../src/routes/regis
 import type { ServerConfig, TokenScope } from "../src/types";
 
 const FAKE_SERVER = join(import.meta.dir, "fixtures", "fake-finance-mcp.mjs");
-const KEYS = ["OPENWORK_DESKTOP_DISTRIBUTION", "YORAITO_WEB_WORKBENCH", "YORAITO_FINANCE_MCP_SERVER", "YORAITO_FINANCE_MCP_RUNTIME", "YORAITO_FINANCE_DIR", "YORAITO_WEB_SECRET_KEY", "YORAITO_FLOW_DIR"] as const;
+const KEYS = ["OPENWORK_DESKTOP_DISTRIBUTION", "YORAITO_WEB_WORKBENCH", "YORAITO_FINANCE_MCP_SERVER", "YORAITO_FINANCE_MCP_RUNTIME", "YORAITO_FINANCE_DIR", "YORAITO_WEB_SECRET_KEY", "YORAITO_FLOW_DIR", "YORAITO_WEB_PUBLIC_URL", "YORAITO_QB_CLIENT_ID", "YORAITO_QB_CLIENT_SECRET"] as const;
 const saved: Record<string, string | undefined> = {};
 
 function rank(scope: TokenScope): number {
@@ -28,6 +28,7 @@ function setup(overrides: Partial<ServerConfig> = {}) {
   process.env.YORAITO_FINANCE_DIR = join(dir, "finance");
   delete process.env.YORAITO_WEB_SECRET_KEY;
   delete process.env.YORAITO_FLOW_DIR;
+  delete process.env.YORAITO_WEB_PUBLIC_URL;
   const config = { readOnly: false, workspaces: [{ id: "w", name: "w", path: workspace, preset: "", workspaceType: "local" }], authorizedRoots: [], ...overrides } as unknown as ServerConfig;
   const routes: Route[] = [];
   registerFinanceRoutes({
@@ -52,7 +53,8 @@ function setup(overrides: Partial<ServerConfig> = {}) {
     const ctx = { request, url, params: route.params, config, actor: { type: "remote", scope: options.scope ?? "owner" } } as unknown as RequestContext;
     try {
       const response = await route.handler(ctx);
-      return { status: response.status, body: await response.json() as any };
+      const isJson = (response.headers.get("content-type") ?? "").includes("json");
+      return { status: response.status, body: (isJson ? await response.json() : await response.text()) as any };
     } catch (error) {
       if (error instanceof ApiError) return { status: error.status, body: { code: error.code, message: error.message } as any };
       throw error;
@@ -78,7 +80,7 @@ describe("web version: the Flows workbench over HTTP", () => {
 
   test("status says whether it is on", async () => {
     const { call } = setup();
-    expect((await call("GET", "/finance/status", { scope: "viewer" })).body).toEqual({ enabled: true, oauthNeedsSameComputer: true });
+    expect((await call("GET", "/finance/status", { scope: "viewer" })).body).toEqual({ enabled: true, oauthNeedsSameComputer: true, oauthRedirectUri: null });
     delete process.env.YORAITO_WEB_WORKBENCH;
     expect((await call("GET", "/finance/status", { scope: "viewer" })).body).toEqual({ enabled: false });
     const off = await call("POST", "/finance/command/financeFlowList", { scope: "viewer", body: { args: [] } });
@@ -164,6 +166,83 @@ describe("web version: the Flows workbench over HTTP", () => {
     const commands = Object.keys(workbench.commands).filter((name) => name !== "financeConnectorOAuth");
     expect(Object.keys(FINANCE_COMMAND_SCOPES).sort()).toEqual(commands.sort());
     expect(Object.hasOwn(FINANCE_COMMAND_SCOPES, "financeConnectorOAuth")).toBe(false);
+  });
+
+  test("folders: the starting points, their sub-folders, and nothing outside them", async () => {
+    const { dir, workspace, call } = setup();
+    mkdirSync(join(workspace, "Clients", "Ambu"), { recursive: true });
+    mkdirSync(join(workspace, "Clients", "Demo"), { recursive: true });
+    writeFileSync(join(workspace, "Clients", "note.txt"), "a file, not a folder");
+    mkdirSync(join(dir, "private"), { recursive: true });
+    const start = await call("GET", "/finance/folders", { scope: "viewer" });
+    expect(start.status).toBe(200);
+    expect(start.body.path).toBeNull();
+    const roots = start.body.folders.map((folder: { path: string }) => folder.path);
+    expect(roots.some((root: string) => root.endsWith("workspace"))).toBe(true);
+    const workspaceRoot = roots.find((root: string) => root.endsWith("workspace"));
+    const top = await call("GET", `/finance/folders?path=${encodeURIComponent(workspaceRoot)}`, { scope: "viewer" });
+    expect(top.body.parent).toBeNull();
+    expect(top.body.folders.map((folder: { name: string }) => folder.name)).toEqual(["Clients"]);
+    const clients = await call("GET", `/finance/folders?path=${encodeURIComponent(join(workspaceRoot, "Clients"))}`, { scope: "viewer" });
+    expect(clients.body.folders.map((folder: { name: string }) => folder.name)).toEqual(["Ambu", "Demo"]);
+    expect(clients.body.parent).toBe(workspaceRoot);
+    const outside = await call("GET", `/finance/folders?path=${encodeURIComponent(join(dir, "private"))}`, { scope: "viewer" });
+    expect(outside.status).toBe(400);
+    expect(outside.body.message).toContain("outside the folders");
+    const sneaky = await call("GET", `/finance/folders?path=${encodeURIComponent(join(workspaceRoot, "..", "private"))}`, { scope: "viewer" });
+    expect(sneaky.status).toBe(400);
+    expect((await call("GET", "/finance/folders?path=Clients", { scope: "viewer" })).status).toBe(400);
+  });
+
+  test("sign-in through the server's public address: works once, from any computer", async () => {
+    const { dir, call } = setup();
+    process.env.YORAITO_WEB_PUBLIC_URL = "https://yoraito.example.com/";
+    process.env.YORAITO_QB_CLIENT_ID = "qb-client";
+    process.env.YORAITO_QB_CLIENT_SECRET = "qb-secret";
+    const exchanged: Array<{ url: string; body: string }> = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      exchanged.push({ url: String(input), body: String(init?.body ?? "") });
+      return Response.json({ access_token: "at", refresh_token: "rt-from-intuit", expires_in: 3600 });
+    }) as typeof fetch;
+    try {
+      const status = await call("GET", "/finance/status", { scope: "viewer" });
+      expect(status.body).toMatchObject({ oauthNeedsSameComputer: false, oauthRedirectUri: "https://yoraito.example.com/finance/oauth-callback" });
+      const started = await call("POST", "/finance/oauth/quickbooks", { scope: "owner" });
+      expect(started.status).toBe(200);
+      const signIn = new URL(started.body.url);
+      expect(signIn.origin).toBe("https://appcenter.intuit.com");
+      expect(signIn.searchParams.get("redirect_uri")).toBe("https://yoraito.example.com/finance/oauth-callback");
+      const state = signIn.searchParams.get("state")!;
+      const wrong = await call("GET", "/finance/oauth-callback?code=c1&state=not-it&realmId=9", {});
+      expect(wrong.status).toBe(400);
+      expect(wrong.body).toContain("expired or was already used");
+      const back = await call("GET", `/finance/oauth-callback?code=c1&state=${encodeURIComponent(state)}&realmId=9341`, {});
+      expect(back.status).toBe(200);
+      expect(back.body).toContain("Connected");
+      expect(exchanged).toHaveLength(1);
+      expect(exchanged[0]!.url).toContain("oauth.platform.intuit.com");
+      expect(exchanged[0]!.body).toContain("redirect_uri=https%3A%2F%2Fyoraito.example.com%2Ffinance%2Foauth-callback");
+      const again = await call("GET", `/finance/oauth-callback?code=c1&state=${encodeURIComponent(state)}&realmId=9341`, {});
+      expect(again.status).toBe(400);
+      const polled = await call("GET", `/finance/oauth/${started.body.attemptId}`, { scope: "owner" });
+      expect(polled.body.status).toBe("done");
+      const connectors = await call("POST", "/finance/command/financeConnectorList", { scope: "viewer", body: { args: [] } });
+      const quickbooks = connectors.body.result.find((item: { id: string }) => item.id === "quickbooks");
+      expect(quickbooks).toMatchObject({ configured: true, values: { realmId: "9341", clientId: "qb-client" }, secrets: { clientSecret: true, refreshToken: true } });
+      const stored = readFileSync(join(dir, "finance", "clients", "default", "connectors.web.enc"));
+      expect(stored.includes(Buffer.from("rt-from-intuit"))).toBe(false);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test("a public address that is not https is ignored, so sign-in stays on the server's computer", async () => {
+    const { call } = setup();
+    process.env.YORAITO_WEB_PUBLIC_URL = "http://192.168.1.20:8787";
+    expect((await call("GET", "/finance/status", { scope: "viewer" })).body).toMatchObject({ oauthNeedsSameComputer: true, oauthRedirectUri: null });
+    process.env.YORAITO_WEB_PUBLIC_URL = "http://localhost:8787";
+    expect((await call("GET", "/finance/status", { scope: "viewer" })).body.oauthRedirectUri).toBe("http://localhost:8787/finance/oauth-callback");
   });
 
   test("helpers: upload names lose folders and odd characters; artifact roots include the workspaces", () => {

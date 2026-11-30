@@ -90,6 +90,20 @@ export async function financeWebCommand(command: string, args: unknown[]): Promi
   return fromWire(response.result);
 }
 
+export type FinanceFolderListing = {
+  /** null: the starting points the server allows. */
+  path: string | null;
+  /** The folder above, or null when this is a starting point. */
+  parent: string | null;
+  folders: Array<{ name: string; path: string }>;
+};
+
+/** Folders on the server a person may pick, since a browser cannot hand the server a folder. */
+export function financeWebFolders(path?: string | null): Promise<FinanceFolderListing> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : "";
+  return request<FinanceFolderListing>(`/finance/folders${query}`);
+}
+
 /** A file picked in the browser: upload it to the server and return the path the flow should use. */
 export async function financeWebUpload(file: File): Promise<string> {
   const response = await request<{ path: string }>(`/finance/upload?name=${encodeURIComponent(file.name)}`, {
