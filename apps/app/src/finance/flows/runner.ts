@@ -23,6 +23,76 @@ type ToolLookup = {
   call(name: string, input: unknown): Promise<unknown>;
 };
 
+// ---- What the replay cache must notice besides a step's input ------------------------------------------------------
+//
+// A step is replayed when its input is the same as before. Its input names files by path, so a client who saves next
+// month's (or a corrected) file over the same path would get last time's result. The cache key therefore also holds
+// each named file's size and modified time, and a folder's files one level down. And a cached step that wrote files
+// (path + sha256 in its output) is replayed only while those files are still there, unchanged.
+
+function absolutePath(value: string): boolean {
+  return value.length < 1024 && !/[\r\n]/.test(value) && (/^[A-Za-z]:[\\/]/.test(value) || /^\/[^/\s]/.test(value) || value.startsWith("\\\\"));
+}
+
+function namedPaths(value: unknown, out: Set<string> = new Set(), depth = 0): Set<string> {
+  if (depth > 8 || out.size >= 200) return out;
+  if (typeof value === "string") {
+    if (absolutePath(value)) out.add(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value.slice(0, 2000)) namedPaths(item, out, depth + 1);
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) namedPaths(item, out, depth + 1);
+  }
+  return out;
+}
+
+/** Size and modified time of each file a step's input names (a folder: its files one level down). */
+async function fileFingerprints(input: unknown): Promise<Array<[string, number, number]>> {
+  const paths = [...namedPaths(input)];
+  if (paths.length === 0) return [];
+  const { readdir, stat } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const out: Array<[string, number, number]> = [];
+  for (const path of paths.sort()) {
+    const info = await stat(path).catch(() => null);
+    if (!info) continue;
+    if (info.isFile()) {
+      out.push([path, info.size, info.mtimeMs]);
+    } else if (info.isDirectory()) {
+      const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries.filter((e) => e.isFile()).map((e) => e.name).sort().slice(0, 500)) {
+        const file = await stat(join(path, entry)).catch(() => null);
+        if (file) out.push([join(path, entry), file.size, file.mtimeMs]);
+      }
+    }
+  }
+  return out;
+}
+
+/** Whether every file a cached output says it wrote (an object with path and sha256) is still there, unchanged. */
+async function writtenFilesIntact(output: unknown): Promise<boolean> {
+  const written: Array<{ path: string; sha256: string }> = [];
+  const walk = (value: unknown, depth: number) => {
+    if (depth > 8 || !value || typeof value !== "object") return;
+    if (Array.isArray(value)) { for (const item of value.slice(0, 2000)) walk(item, depth + 1); return; }
+    const record = value as Record<string, unknown>;
+    if (typeof record.path === "string" && typeof record.sha256 === "string" && /^[a-f0-9]{64}$/.test(record.sha256)
+        && absolutePath(record.path)) {
+      written.push({ path: record.path, sha256: record.sha256 });
+    }
+    for (const item of Object.values(record)) walk(item, depth + 1);
+  };
+  walk(output, 0);
+  if (written.length === 0) return true;
+  const { readFile } = await import("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  for (const file of written) {
+    const bytes = await readFile(file.path).catch(() => null);
+    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== file.sha256) return false;
+  }
+  return true;
+}
+
 function getPath(value: unknown, path: string): unknown {
   return path.split(".").reduce<unknown>((current, key) => {
     if (typeof current !== "object" || current === null) return undefined;
@@ -452,10 +522,13 @@ export async function runFlow(
     const input = resolveValue(step.input, inputs, steps);
     const stepInputHash = await sha256(input);
     const cacheable = !step.approval && tool.sideEffect !== "write" && tool.sideEffect !== "propose" && tool.sideEffect !== "network";
-    const cacheKey = cacheable ? await sha256({ flowHash: state.flowHash, stepId: step.id, op: step.op, inputHash: stepInputHash }) : "";
+    const files = cacheable && options.replay ? await fileFingerprints(input) : [];
+    const cacheKey = cacheable
+      ? await sha256({ flowHash: state.flowHash, stepId: step.id, op: step.op, inputHash: stepInputHash, ...(files.length ? { files } : {}) })
+      : "";
     if (cacheable && options.replay) {
       const cached = await options.replay.get(cacheKey);
-      if (cached) {
+      if (cached && await writtenFilesIntact(cached.output)) {
         steps.set(step.id, cached.output);
         receipts.push({ ...cached, mode: "cached", startedAt: stepStartedAt, finishedAt: now().toISOString() });
         state.nextIndex = index + 1;
