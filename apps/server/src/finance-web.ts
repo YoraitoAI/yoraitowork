@@ -121,21 +121,38 @@ function sidecarSpec(env: Env): FinanceSidecarSpec {
   return { command: command[0], args: command.slice(1), env: { ...process.env, ...environment } };
 }
 
+/**
+ * The largest reply a finance server call may send. A flow run's reply carries every step's rows: a 45-step month of
+ * Elite's revenue working is about 20 MB, and the MCP SDK's 10 MB default closed the connection on it ("Connection
+ * closed"). The desktop uses the same limit (apps/desktop/electron/finance-workbench.mjs).
+ */
+export const FINANCE_CALL_MAX_BYTES = 512 * 1024 * 1024;
+/** How long one call may take. A month of a big client takes minutes; the SDK's default is 60 seconds. */
+export const FINANCE_CALL_TIMEOUT_MS = 30 * 60_000;
+
 /** One tool call on a finance server started for that call, as the desktop does (finance-workbench.mjs). */
-async function callFinanceTool(spec: FinanceSidecarSpec, tool: string, args: Record<string, unknown>): Promise<unknown> {
+export async function callFinanceTool(spec: FinanceSidecarSpec, tool: string, args: Record<string, unknown>): Promise<unknown> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(spec.env)) if (typeof value === "string") env[key] = value;
-  const transport = new StdioClientTransport({ command: spec.command, args: spec.args, env, stderr: "pipe" });
+  const transport = new StdioClientTransport({ command: spec.command, args: spec.args, env, stderr: "pipe", maxBufferSize: FINANCE_CALL_MAX_BYTES });
+  // Read what the server writes to stderr: a pipe nobody reads fills up and stops the server. The end of it says why
+  // a call failed.
+  let said = "";
+  transport.stderr?.on("data", (chunk) => { said = (said + String(chunk)).slice(-4000); });
   const client = new Client({ name: "yoraito-web-workbench", version: "1.0.0" });
   try {
     await client.connect(transport);
-    const result = await client.callTool({ name: tool, arguments: args });
+    const result = await client.callTool({ name: tool, arguments: args }, undefined, { timeout: FINANCE_CALL_TIMEOUT_MS });
     const content = Array.isArray(result.content) ? result.content as Array<{ type: string; text?: string }> : [];
     if (result.isError) {
       throw new Error(content.map((entry) => (entry.type === "text" ? entry.text ?? "" : "")).join("\n") || `${tool} failed`);
     }
     const text = content.find((entry) => entry.type === "text")?.text ?? "null";
     return JSON.parse(text);
+  } catch (error) {
+    const tail = said.trim();
+    if (!tail || !(error instanceof Error) || error.message.includes(tail)) throw error;
+    throw new Error(`${error.message}\nThe finance server said: ${tail.slice(-1500)}`);
   } finally {
     await client.close().catch(() => undefined);
   }
