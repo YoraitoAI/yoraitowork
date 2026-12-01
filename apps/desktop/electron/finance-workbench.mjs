@@ -43,6 +43,15 @@ async function financeEnv(clientId) {
   return financeClientEnv(clientId);
 }
 
+/**
+ * The largest reply a finance server call may send. A flow run's reply carries every step's rows: a 45-step month of
+ * a big client is about 20 MB, and the MCP SDK's 10 MB default closed the connection on it ("Connection closed").
+ * The web version uses the same limit (apps/server/src/finance-web.ts).
+ */
+export const FINANCE_CALL_MAX_BYTES = 512 * 1024 * 1024;
+/** How long one call may take. A month of a big client takes minutes; the SDK's default is 60 seconds. */
+export const FINANCE_CALL_TIMEOUT_MS = 30 * 60_000;
+
 async function call(tool, args = {}, clientId, extraEnv = {}) {
   const command = sidecarCommand();
   const serverPath = process.env.YORAITO_FINANCE_MCP_SERVER?.trim()
@@ -58,19 +67,27 @@ async function call(tool, args = {}, clientId, extraEnv = {}) {
     args: command.args,
     env: { ...command.env, ...env, YORAITO_FINANCE_MCP_STDIO: "1", ...(await financeConnectorEnv(env.YORAITO_CONNECTOR_FILE)), ...(await financeActorEnv()), YORAITO_MODEL_SURFACE: "workbench", ...handoff.env, ...extraEnv },
     stderr: "pipe",
+    maxBufferSize: FINANCE_CALL_MAX_BYTES,
   });
+  // Read what the server writes to stderr: a pipe nobody reads fills up and stops the server. The end of it says why
+  // a call failed.
+  let said = "";
+  transport.stderr?.on("data", (chunk) => { said = (said + String(chunk)).slice(-4000); });
   const client = new Client({ name: "yoraito-workbench", version: "1.0.0" });
   let failure;
   try {
     await client.connect(transport);
-    const result = await client.callTool({ name: tool, arguments: args });
+    const result = await client.callTool({ name: tool, arguments: args }, undefined, { timeout: FINANCE_CALL_TIMEOUT_MS });
     const content = Array.isArray(result.content) ? result.content : [];
     if (result.isError) throw new Error(content.map((entry) => entry.type === "text" ? entry.text : "").join("\n") || `${tool} failed`);
     const text = content.find((entry) => entry.type === "text")?.text ?? "null";
     return JSON.parse(text);
   } catch (error) {
-    failure = error;
-    throw error;
+    const tail = said.trim();
+    failure = tail && error instanceof Error && !error.message.includes(tail)
+      ? new Error(`${error.message}\nThe finance server said: ${tail.slice(-1500)}`)
+      : error;
+    throw failure;
   } finally {
     await client.close().catch(() => undefined);
     // Saved even when the call failed: the provider has already thrown the old token away. A failure to save is shown

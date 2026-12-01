@@ -253,3 +253,21 @@ describe("web version: the Flows workbench over HTTP", () => {
     expect(roots).toEqual(["/data/finance", "/w", "/shared", "/exports"]);
   });
 });
+
+describe("web version: calling the finance server", () => {
+  const spec = { command: process.execPath, args: [FAKE_SERVER], env: { ...process.env } as Record<string, string> };
+
+  test("takes a reply past the SDK's 10 MB default (a big month's flow run)", async () => {
+    const { callFinanceTool } = await import("../src/finance-web");
+    const reply = await callFinanceTool(spec, "fake_big_reply", {}) as { rows: string };
+    expect(reply.rows.length).toBe(12 * 1024 * 1024);
+  }, 60_000);
+
+  test("reads the server's stderr, so a chatty server does not stall, and says it when the server dies", async () => {
+    const { callFinanceTool } = await import("../src/finance-web");
+    expect(await callFinanceTool(spec, "fake_noisy", {})).toEqual({ ok: true });
+    const failed = await callFinanceTool(spec, "fake_dies", {}).catch((error: Error) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect((failed as Error).message).toContain("The finance server said: out of memory reading Delivered Orders");
+  }, 60_000);
+});
