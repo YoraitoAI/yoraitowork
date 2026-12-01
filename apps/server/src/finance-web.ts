@@ -123,7 +123,7 @@ function sidecarSpec(env: Env): FinanceSidecarSpec {
 
 /**
  * The largest reply a finance server call may send. A flow run's reply carries every step's rows: a 45-step month of
- * Elite's revenue working is about 20 MB, and the MCP SDK's 10 MB default closed the connection on it ("Connection
+ * a big client's revenue working is about 20 MB, and the MCP SDK's 10 MB default closed the connection on it ("Connection
  * closed"). The desktop uses the same limit (apps/desktop/electron/finance-workbench.mjs).
  */
 export const FINANCE_CALL_MAX_BYTES = 512 * 1024 * 1024;
