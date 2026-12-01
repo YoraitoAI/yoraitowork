@@ -503,3 +503,72 @@ describe("flow repair", () => {
     expect(result.flow.steps.find((step) => step.id === "read")?.input.headerRow).toBe(2);
   });
 });
+
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+describe("flow replay cache and the files a step names", () => {
+  // Reads the orders from a file and writes the revenue total to a workbook, as a monthly flow does.
+  function fileFlow(dir: string): FlowDefinition {
+    const steps = flow().steps.filter((step) => step.id !== "check" && step.id !== "read");
+    return {
+      ...flow(),
+      id: "test-revenue-file",
+      inputSlots: [{ name: "orders", label: "Orders file", required: true }],
+      steps: [
+        { id: "read", op: "table.read", input: { path: "{{inputs.orders}}", headerRow: 3 } },
+        ...steps,
+        { id: "book", op: "workbook.write", needs: ["total"], input: { path: join(dir, "Revenue.xlsx"), sheets: [{ name: "Total", rows: [["Revenue"], ["{{steps.total.rows.0.revenue}}"]] }] } },
+      ],
+    };
+  }
+
+  test("a file saved again at the same path is read again, not replayed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "flow-replay-"));
+    try {
+      const file = join(dir, "orders.csv");
+      writeFileSync(file, orders);
+      const registry = createFinanceToolRegistry();
+      const replay = new MemoryFlowReplayStore();
+      const definition = fileFlow(dir);
+      const first = await runFlow(definition, { orders: file }, { tools: registry, replay, randomId: () => "f1" });
+      const second = await runFlow(definition, { orders: file }, { tools: registry, replay, randomId: () => "f2" });
+      expect(first.status).toBe("ok");
+      expect(second.manifest?.steps.find((s) => s.stepId === "read")?.mode).toBe("cached");
+      expect((second.manifest?.outputs.total as { rows: Array<{ revenue: number }> }).rows[0]!.revenue).toBe(300);
+      // Next month's file, saved over the same path: a new order for 50.
+      writeFileSync(file, `${orders}\n3,2026-03-01,quantum,50,delivered`);
+      const third = await runFlow(definition, { orders: file }, { tools: registry, replay, randomId: () => "f3" });
+      expect(third.manifest?.steps.find((s) => s.stepId === "read")?.mode).toBe("executed");
+      expect((third.manifest?.outputs.total as { rows: Array<{ revenue: number }> }).rows[0]!.revenue).toBe(350);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a step that wrote a file is run again when the file is gone or was changed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "flow-replay-"));
+    try {
+      const file = join(dir, "orders.csv");
+      writeFileSync(file, orders);
+      const registry = createFinanceToolRegistry();
+      const replay = new MemoryFlowReplayStore();
+      const definition = fileFlow(dir);
+      const book = join(dir, "Revenue.xlsx");
+      await runFlow(definition, { orders: file }, { tools: registry, replay, randomId: () => "w1" });
+      expect(existsSync(book)).toBe(true);
+      rmSync(book);
+      const again = await runFlow(definition, { orders: file }, { tools: registry, replay, randomId: () => "w2" });
+      expect(again.manifest?.steps.find((s) => s.stepId === "book")?.mode).toBe("executed");
+      expect(existsSync(book)).toBe(true);
+      writeFileSync(book, "someone saved over it");
+      const third = await runFlow(definition, { orders: file }, { tools: registry, replay, randomId: () => "w3" });
+      expect(third.manifest?.steps.find((s) => s.stepId === "book")?.mode).toBe("executed");
+      // The steps that read nothing from disk still come from the cache.
+      expect(third.manifest?.steps.find((s) => s.stepId === "grouped")?.mode).toBe("cached");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
