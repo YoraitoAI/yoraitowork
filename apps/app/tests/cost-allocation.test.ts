@@ -217,3 +217,77 @@ describe("costing.allocate", () => {
     await expect(run({ ...request, documents: [{ ...request.documents[1]!, pools: [{ head: "duty", parts: [] }] }] })).rejects.toThrow(/not a pool head/);
   });
 });
+
+describe("costing.allocate: cost treatment per document, and cost carried forward", () => {
+  const clone = () => JSON.parse(JSON.stringify(request)) as any;
+
+  test("a document can cost a tax the others recover (a sample bill with no input credit)", async () => {
+    const plain = await run(clone());
+    const input = clone();
+    input.documents[1].costed = { vat: true };
+    const { out, formulas } = await run(input);
+    const [po1, po2] = out.documents;
+    // PO-1 is untouched; PO-2 now carries its 100 of VAT in its cost.
+    expect(po1.totals.totalCost).toBe(plain.out.documents[0].totals.totalCost);
+    expect(po2.totals.totalCost).toBe(plain.out.documents[1].totals.totalCost + 100);
+    expect(po2.lines[0].amounts.vat).toBe(100);
+    // VAT gets a line column on PO-2 (it is shown per group only elsewhere), and the column is in PO-2's line total.
+    const vatColumns = (cells: string[]) => cells.filter((cell) => cell.startsWith("PO-2!") && cell.includes("SUM(")).length;
+    expect(vatColumns(formulas)).toBeGreaterThan(vatColumns(plain.formulas));
+  });
+
+  test("the sheet says which heads a document costs differently", async () => {
+    const input = clone();
+    input.documents[1].costed = { vat: true };
+    input.documents[0].costed = { freight: false };
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-allocate-"));
+    try {
+      const path = join(dir, "allocation.xlsx");
+      const out = await allocateCostsTool.run({ path, ...input }) as any;
+      const workbook = await openXlsxWorkbook(new Uint8Array(readFileSync(path)));
+      const text = async (name: string) => (await workbook.readSheet(workbook.sheets.find((sheet) => sheet.name === name)!)).cells.map((cell) => cell.displayedValue ?? cell.rawValue ?? "").join(" | ");
+      expect(await text("PO-2")).toContain("Costed on this document only: VAT (reclaimed)");
+      expect(await text("PO-1")).toContain("Not costed on this document: Freight");
+      expect(out.documents[0].totals.totalCost).toBe(1980 - 1200);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a document's costing is checked: known heads only, and never a sum together with its part", async () => {
+    const unknown = clone();
+    unknown.documents[0].costed = { gst: true };
+    await expect(run(unknown)).rejects.toThrow("costed names gst, which is not a head");
+    const twice = clone();
+    twice.documents[0].costed = { duty: true, taxes: true };
+    await expect(run(twice)).rejects.toThrow("would be counted twice");
+  });
+
+  test("the Checks sheet carries forward the source cost not yet allocated, and where it is held", async () => {
+    const input = clone();
+    input.carriedForwardIn = "Prepaid expenses";
+    input.sources[0].allocatedBefore = { freight: 100, weightKg: 50 };
+    input.documents[1].shares[0].amount = 300;           // PO-1 takes 600 kg, PO-2 300 kg of 1,000
+    const { out, formulas } = await run(input);
+    // Freight: 2,000, 100 taken by an earlier period; this workbook takes 60% + 30% = 1,800; 100 stays.
+    expect(out.carriedForward).toEqual({
+      heldIn: "Prepaid expenses",
+      heads: { freight: { opening: 1900, thisWorkbook: 1800, closing: 100 } },
+      total: { opening: 1900, thisWorkbook: 1800, closing: 100 },
+    });
+    // The share basis (kg) is not cost, so it is not carried forward.
+    expect(out.carriedForward.heads.weightKg).toBeUndefined();
+    expect(formulas.some((cell) => cell.startsWith("Checks!") && cell.includes("SUM("))).toBe(true);
+  });
+
+  test("without sources nothing is carried forward", async () => {
+    const input = clone();
+    delete input.sources;
+    for (const doc of input.documents) {
+      delete doc.shares;
+      doc.pools = [{ head: "insurance", parts: [{ label: "Policy", amount: 10 }] }];
+    }
+    const { out } = await run(input);
+    expect(out.carriedForward).toBeUndefined();
+  });
+});
