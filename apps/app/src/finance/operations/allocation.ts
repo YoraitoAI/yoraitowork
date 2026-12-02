@@ -15,10 +15,14 @@ import { defineFinanceTool, type FinanceTool } from "../tools/registry";
  *   the sum of its parts: fixed amounts, or a share of a **source** (a cost several documents draw on, such as the
  *   charges of a bonded-warehouse entry). A document's share of a source is `amount ÷ source total` of one source head.
  * - **Sum heads** add other heads (customs duty = BCD + cess). A head is "costed" when it goes into the total cost.
+ *   A document can cost a head differently from the rest (`costed` on the document): a tax that is normally recovered
+ *   as input credit is costed on the documents where it is not (samples, exempt supplies).
  * - The basis is the purchase value, the quantity, or any numeric line field (weight, volume).
  *
  * The workbook has one sheet per document in live formulas (every formula carries its computed value) and a Checks
- * sheet: the request's checks, each source's total, what earlier periods and this workbook took, and what remains.
+ * sheet: the request's checks, each source's total, what earlier periods and this workbook took, and what remains;
+ * then the cost carried forward across all sources (at the start, taken by this workbook, carried forward), which is
+ * what stays in an account such as prepaid and what moves out of it this period (`carriedForwardIn` names it).
  */
 
 const value = z.union([z.string(), z.number(), z.null()]);
@@ -67,6 +71,11 @@ const documentSchema = z.object({
     fields: z.record(z.string(), value).optional(),
   })).min(1),
   checks: z.array(checkSchema).optional(),
+  /**
+   * Heads this document costs differently from the request, head id -> costed. For example a tax normally recovered
+   * as input credit, costed on a sample bill where it is not. A head costed here is shown on this document's lines.
+   */
+  costed: z.record(z.string(), z.boolean()).optional(),
 });
 
 export const allocationRequestSchema = z.object({
@@ -82,6 +91,8 @@ export const allocationRequestSchema = z.object({
     allocatedBefore: z.record(z.string(), z.number()).optional(),
   })).optional(),
   documents: z.array(documentSchema).min(1),
+  /** Where cost not yet allocated is held until it is (for example "Prepaid expenses"); names the carried-forward block. */
+  carriedForwardIn: z.string().min(1).optional(),
 });
 export type AllocationRequest = z.infer<typeof allocationRequestSchema>;
 type Doc = z.infer<typeof documentSchema>;
@@ -116,6 +127,15 @@ export const allocationResultSchema = z.object({
   })),
   checks: z.array(z.object({ document: z.string(), label: z.string(), actual: z.number().optional(), expected: z.number().optional(), status: z.enum(["OK", "CHECK", "MISSING"]) })),
   issues: z.array(z.object({ document: z.string().optional(), source: z.string().optional(), message: z.string() })),
+  /**
+   * The source cost documents take as cost (pool parts), across all sources: not yet allocated at the start, taken by
+   * this workbook (what moves out of the holding account this period) and carried forward (what stays in it).
+   */
+  carriedForward: z.object({
+    heldIn: z.string().optional(),
+    heads: z.record(z.string(), z.object({ opening: z.number(), thisWorkbook: z.number(), closing: z.number() })),
+    total: z.object({ opening: z.number(), thisWorkbook: z.number(), closing: z.number() }),
+  }).optional(),
 });
 export type AllocationResult = z.infer<typeof allocationResultSchema>;
 
@@ -150,6 +170,11 @@ function sheetNameProblem(name: string): string | null {
   return null;
 }
 
+/** Whether a head goes into a document's total cost: the document's own setting, else the request's. */
+function isCosted(head: Head, doc: Doc): boolean {
+  return doc.costed?.[head.id] ?? head.costed !== false;
+}
+
 function validate(request: AllocationRequest): void {
   const ids = new Set<string>();
   for (const head of request.heads) {
@@ -178,13 +203,25 @@ function validate(request: AllocationRequest): void {
       const head = request.heads.find((candidate) => candidate.id === key);
       if (!head || head.from !== "group") throw new Error(`Document ${doc.name}: group ${group.key} has an amount for ${key}, which is not a group head.`);
     }
+    if (doc.costed) {
+      for (const key of Object.keys(doc.costed)) if (!ids.has(key)) throw new Error(`Document ${doc.name}: costed names ${key}, which is not a head.`);
+      // A sum and a part of it both costed would put the part into the total twice.
+      const costedHere = (head: Head) => isCosted(head, doc);
+      for (const head of request.heads.filter((candidate) => candidate.from === "sum" && costedHere(candidate))) {
+        for (const part of head.of ?? []) {
+          const partHead = request.heads.find((candidate) => candidate.id === part)!;
+          if (costedHere(partHead)) throw new Error(`Document ${doc.name}: ${partHead.label} and ${head.label}, which adds it, are both costed; it would be counted twice.`);
+        }
+      }
+    }
   }
 }
 
 function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): Built {
   const issue = (message: string) => issues.push({ document: doc.name, message });
   const heads = request.heads;
-  const lineHeads = heads.filter((head) => head.inLines !== false);
+  // A head the document costs is on its lines even when the request shows it per group only.
+  const lineHeads = heads.filter((head) => head.inLines !== false || isCosted(head, doc));
   const groupHeads = heads.filter((head) => head.from === "group");
   const basisKind = request.basis ?? "value";
   const lineColumns = request.columns?.line ?? [];
@@ -263,7 +300,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   };
   const computed = lines.map((row) => {
     const amounts = Object.fromEntries(heads.map((head) => [head.id, lineAmount(row, head)]));
-    const total = row.purchase + heads.filter((head) => head.costed !== false).reduce((sum, head) => sum + amounts[head.id]!, 0);
+    const total = row.purchase + heads.filter((head) => isCosted(head, doc)).reduce((sum, head) => sum + amounts[head.id]!, 0);
     return { ...row, amounts, total };
   });
 
@@ -274,6 +311,11 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   let row = 1;
   set(row++, [request.title ?? "Cost allocation"]);
   set(row++, [doc.title ?? doc.name]);
+  const differs = heads.filter((head) => doc.costed?.[head.id] !== undefined && doc.costed[head.id] !== (head.costed !== false));
+  const added = differs.filter((head) => isCosted(head, doc)).map((head) => head.label);
+  const removed = differs.filter((head) => !isCosted(head, doc)).map((head) => head.label);
+  if (added.length) set(row++, [`Costed on this document only: ${added.join(", ")}`]);
+  if (removed.length) set(row++, [`Not costed on this document: ${removed.join(", ")}`]);
   row += 1;
   for (const info of doc.info ?? []) set(row++, info);
   if (doc.info?.length) row += 1;
@@ -386,7 +428,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
       const parts = (head.of ?? []).filter((id) => lc.has(`head:${id}`)).map((id) => c(`head:${id}`));
       return parts.length ? f(parts.join("+"), amount) : 0;
     };
-    const costed = lineHeads.filter((head) => head.costed !== false).map((head) => c(`head:${head.id}`));
+    const costed = lineHeads.filter((head) => isCosted(head, doc)).map((head) => c(`head:${head.id}`));
     set(r, [
       entry.line.group ?? null, ...lineColumns.map((col) => entry.line.fields?.[col.field] ?? null),
       entry.line.quantity, entry.line.unitPrice ?? null, f(`${c("quantity")}*${c("unitPrice")}`, entry.purchase),
@@ -506,6 +548,32 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
     }
     if (rows.length >= sourcesFirst) checkFormats.push({ range: `C${sourcesFirst}:F${rows.length}`, format: AMOUNT });
   }
+  // Cost carried forward: the source heads documents take as cost (pool parts), added over every source. The
+  // head a share is worked out by (an assessable value, say) is not cost and is left out.
+  let carriedForward: AllocationResult["carriedForward"];
+  const sourceHeadsTaken = request.documents.flatMap((doc) => (doc.pools ?? []).flatMap((pool) => pool.parts.flatMap((part) => ("source" in part ? [part.head] : []))));
+  const costHeads = [...new Set(sourceHeadsTaken)];
+  if (sourceResults.length && costHeads.length) {
+    const held = request.carriedForwardIn;
+    rows.push([], [held ? `Cost carried forward in ${held}` : "Cost carried forward (not yet allocated)"],
+      ["Head", null, "At the start", "Taken by this workbook", "Carried forward"]);
+    const first = rows.length + 1;
+    const headsOut: NonNullable<AllocationResult["carriedForward"]>["heads"] = {};
+    for (const head of costHeads) {
+      const label = request.heads.find((candidate) => candidate.id === head)?.label ?? head;
+      const of = sourceResults.map((source) => source.heads[head]).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+      const opening = of.reduce((sum, entry) => sum + entry.total - entry.allocatedBefore, 0);
+      const taken = of.reduce((sum, entry) => sum + entry.thisWorkbook, 0);
+      const r = rows.length + 1;
+      rows.push([label, null, money(opening), money(taken), f(`C${r}-D${r}`, money(opening - taken))]);
+      headsOut[head] = { opening: money(opening), thisWorkbook: money(taken), closing: money(opening - taken) };
+    }
+    const last = rows.length;
+    const total = Object.values(headsOut).reduce((acc, entry) => ({ opening: acc.opening + entry.opening, thisWorkbook: acc.thisWorkbook + entry.thisWorkbook, closing: acc.closing + entry.closing }), { opening: 0, thisWorkbook: 0, closing: 0 });
+    rows.push(["Total", null, f(`SUM(C${first}:C${last})`, money(total.opening)), f(`SUM(D${first}:D${last})`, money(total.thisWorkbook)), f(`SUM(E${first}:E${last})`, money(total.closing))]);
+    checkFormats.push({ range: `C${first}:E${rows.length}`, format: AMOUNT });
+    carriedForward = { ...(held ? { heldIn: held } : {}), heads: headsOut, total: { opening: money(total.opening), thisWorkbook: money(total.thisWorkbook), closing: money(total.closing) } };
+  }
   rows.push([], ["Issues"], ["Document", "Source", "Issue"], ...issues.map((issue) => [issue.document ?? null, issue.source ?? null, issue.message]));
   if (!issues.length) rows.push([null, null, "None"]);
 
@@ -524,13 +592,14 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
     sources: sourceResults,
     checks,
     issues,
+    ...(carriedForward ? { carriedForward } : {}),
   };
 }
 
 export const allocateCostsTool = defineFinanceTool({
   name: "costing.allocate",
   title: "Allocate costs to lines (rules as data)",
-  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks. Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, check results and issues.",
+  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks. A document can cost a head differently from the rest (costed: a tax recovered as input credit, costed on a sample bill where it is not). carriedForwardIn names where cost not yet allocated is held (for example prepaid); the Checks sheet then shows the source cost at the start, taken by this workbook and carried forward. Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, the cost carried forward, check results and issues.",
   category: "calculation",
   sideEffect: "artifact",
   inputSchema: allocationRequestSchema,
