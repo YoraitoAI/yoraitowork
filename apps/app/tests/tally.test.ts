@@ -25,7 +25,7 @@ afterEach(() => {
 type Call = { name: string; args: Record<string, any> };
 type ImportAnswer = { confirmed: boolean } | { error: string } | { raw: Record<string, unknown> };
 
-async function fakeConnector(importAnswer: ImportAnswer = { confirmed: true }) {
+async function fakeConnector(importAnswer: ImportAnswer = { confirmed: true }, capabilities?: Record<string, unknown>) {
   const calls: Call[] = [];
   let lastReference = "";
   const answer = (name: string, args: Record<string, any>): Record<string, unknown> => {
@@ -39,6 +39,10 @@ async function fakeConnector(importAnswer: ImportAnswer = { confirmed: true }) {
         { date: args.start, voucher_type: "Purchase", reference: lastReference, lines: [] },
         { date: args.start, voucher_type: "Sales Order", reference: "SO-1", lines: [] },
       ] };
+      case "tally_capabilities": {
+        if (!capabilities) throw new Error(`unknown tool ${name}`);
+        return capabilities;
+      }
       case "tally_import_voucher": {
         if ("error" in importAnswer) throw new Error(importAnswer.error);
         lastReference = args.voucher.reference;
@@ -276,6 +280,59 @@ describe("Tally through yoraito-core's connector", () => {
       idempotencyKey: "file-2",
     }) as { mode: string; path?: string };
     expect(tool.mode).toBe("file");
+  });
+
+  test("a line with stock items and batches is sent only to a connector that says it takes them", async () => {
+    const stock = {
+      date: "2026-11-30", voucherType: "Journal", narration: "Freight on stock", reference: "S-1",
+      lines: [
+        { ledger: "Freight on stock", amount: -70, isDeemedPositive: true, items: [{ item: "Widget B", amount: 70, batches: [{ batch: "L9", amount: 70, godown: "Main store" }] }] },
+        { ledger: "Prepaid freight", amount: 70, isDeemedPositive: false },
+      ],
+    };
+    // An older connector has no tally_capabilities: it would drop the items, so nothing is sent and the key stays free.
+    const old = await fakeConnector();
+    await expect(writeTallyVoucher({ voucher: stock, idempotencyKey: "s-1" })).rejects.toThrow("cannot post stock items");
+    expect(old.imports()).toHaveLength(0);
+    const current = await fakeConnector({ confirmed: true }, { import_voucher: { items: true }, vouchers: { items: true } });
+    const posted = await writeTallyVoucher({ voucher: stock, idempotencyKey: "s-1" });
+    expect(posted.confirmed).toBe(true);
+    expect(current.imports()[0]!.args.voucher.lines).toEqual([
+      { ledger: "Freight on stock", amount: 70, is_deemed_positive: true, items: [{ item: "Widget B", amount: 70, batches: [{ batch: "L9", amount: 70, godown: "Main store" }] }] },
+      { ledger: "Prepaid freight", amount: 70, is_deemed_positive: false },
+    ]);
+    // A voucher without stock items does not ask.
+    await writeTallyVoucher({ voucher: voucher("plain-1"), idempotencyKey: "plain-1" });
+    expect(current.calls.filter((call) => call.name === "tally_capabilities")).toHaveLength(1);
+  });
+
+  test("stock items that do not add up are refused before anything is sent", async () => {
+    const { calls } = await fakeConnector({ confirmed: true }, { import_voucher: { items: true } });
+    const off = (items: unknown) => ({ date: "2026-11-30", voucherType: "Journal", narration: "x", lines: [
+      { ledger: "Freight on stock", amount: -70, isDeemedPositive: true, items }, { ledger: "Prepaid freight", amount: 70, isDeemedPositive: false }] }) as any;
+    await expect(writeTallyVoucher({ voucher: off([{ item: "Widget B", amount: 60 }]), idempotencyKey: "bad-1" })).rejects.toThrow("the stock items add up to 60.00, the line to 70.00");
+    await expect(writeTallyVoucher({ voucher: off([{ item: "Widget B", amount: 70, batches: [{ batch: "L9", amount: 50 }] }]), idempotencyKey: "bad-2" })).rejects.toThrow("the batches add up to 50.00");
+    await expect(writeTallyVoucher({ voucher: off([{ item: "Widget B", amount: 70, batches: [{ batch: " ", amount: 70 }] }]), idempotencyKey: "bad-3" })).rejects.toThrow("a batch has no name");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("file mode writes a line's stock items and batches as Tally import XML", async () => {
+    const root = mkdtempSync(join(tmpdir(), "yoraito-tally-file-"));
+    roots.push(root);
+    process.env.YORAITO_TALLY_MODE = "file";
+    process.env.YORAITO_TALLY_COMPANY = "Demo Company";
+    process.env.YORAITO_TALLY_OUTBOX_DIR = join(root, "outbox");
+    process.env.YORAITO_TALLY_IDEMPOTENCY_DIR = root;
+    setTallyConnection(async () => { throw new Error("file mode must not start the connector"); });
+    const write = await createFinanceToolRegistry().call("connector.tally.write", {
+      voucher: { date: "2026-11-30", voucherType: "Journal", narration: "Freight on stock", lines: [
+        { ledger: "Freight on stock", amount: -70, isDeemedPositive: true, items: [{ item: "Widget B", amount: 70, batches: [{ batch: "L9", amount: 70, godown: "Main store" }] }] },
+        { ledger: "Prepaid freight", amount: 70 }] },
+      idempotencyKey: "file-stock-1",
+    }) as { path?: string };
+    expect(readFileSync(write.path!, "utf8")).toContain("<LEDGERNAME>Freight on stock</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-70.00</AMOUNT>"
+      + "<INVENTORYALLOCATIONS.LIST><STOCKITEMNAME>Widget B</STOCKITEMNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-70.00</AMOUNT>"
+      + "<BATCHALLOCATIONS.LIST><GODOWNNAME>Main store</GODOWNNAME><BATCHNAME>L9</BATCHNAME><AMOUNT>-70.00</AMOUNT></BATCHALLOCATIONS.LIST></INVENTORYALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>");
   });
 
   test("still parses Tally's import counters, including the IMPORTRESULT form", () => {
