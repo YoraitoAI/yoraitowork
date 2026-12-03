@@ -3,11 +3,29 @@ import { z } from "zod";
 import { readTallyCollection, TALLY_COLLECTIONS, tallyConfigFromEnv, writeTallyVoucher } from "../connectors/tally/client";
 import { defineFinanceTool } from "./registry";
 
+const batchSchema = z.object({
+  batch: z.string().min(1),
+  amount: z.number().nonnegative(),
+  godown: z.string().optional(),
+  quantity: z.number().optional(),
+});
+
+/** Part of a line that goes to a stock item (cost added to stock, or goods); amounts positive, on the line's side. */
+const stockItemSchema = z.object({
+  item: z.string().min(1),
+  amount: z.number().nonnegative(),
+  quantity: z.number().optional(),
+  unit: z.string().optional(),
+  rate: z.number().optional(),
+  batches: z.array(batchSchema).optional(),
+});
+
 const lineSchema = z.object({
   ledger: z.string().min(1),
   amount: z.number(),
   isDeemedPositive: z.boolean().optional(),
   narration: z.string().optional(),
+  items: z.array(stockItemSchema).optional(),
 });
 
 const voucherSchema = z.object({
@@ -23,7 +41,7 @@ const voucherSchema = z.object({
 const tallyRead = defineFinanceTool({
   name: "connector.tally.read",
   title: "Read from Tally",
-  description: "Read a Tally collection: through yoraito-core's Tally connector (yoraito-tally-mcp) in http mode, or from a folder of exported XML in file mode. Read-only. Collections: companies, groups, ledgers, stock-items (with aliases such as item codes), stock-groups, godowns, batches (http: give items, the stock item names; one row per batch and godown, with expiry), vouchers and day-book (http: give from and to), sales-orders, purchase-orders, price-levels (file mode only for now).",
+  description: "Read a Tally collection: through yoraito-core's Tally connector (yoraito-tally-mcp) in http mode, or from a folder of exported XML in file mode. Read-only. Collections: companies, groups, ledgers, stock-items (with aliases such as item codes), stock-groups, godowns, batches (http: give items, the stock item names; one row per batch and godown, with expiry), vouchers and day-book (http: give from and to; a current connector lists each voucher's stock items with their batches and godowns), sales-orders, purchase-orders, price-levels (file mode only for now).",
   category: "statements",
   sideEffect: "network",
   exposure: "internal",
@@ -69,7 +87,7 @@ const tallyHealth = defineFinanceTool({
 const tallyWrite = defineFinanceTool({
   name: "connector.tally.write",
   title: "Import a Tally voucher",
-  description: "Import one approved optional voucher into Tally: through yoraito-core's Tally connector in http mode, or as import XML in the outbox folder in file mode. This is a write: every flow step using it must carry an approval gate. Line amounts follow Tally's import convention (negative is a debit). Uses an idempotency key and reads the voucher back in http mode when readBack is true.",
+  description: "Import one approved optional voucher into Tally: through yoraito-core's Tally connector in http mode, or as import XML in the outbox folder in file mode. This is a write: every flow step using it must carry an approval gate. Line amounts follow Tally's import convention (negative is a debit). A line may carry stock items and batches (items, amounts positive on the line's side, adding up to the line): a journal line to a ledger that affects inventory values then adds the cost to those items and batches. Uses an idempotency key and reads the voucher back in http mode when readBack is true.",
   category: "workflow",
   sideEffect: "write",
   exposure: "internal",

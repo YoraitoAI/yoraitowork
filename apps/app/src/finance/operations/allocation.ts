@@ -117,6 +117,8 @@ export const allocationResultSchema = z.object({
     name: z.string(),
     shares: z.record(z.string(), z.number()),
     pools: numberMap,
+    /** Each pool's parts with their amounts: a fixed amount, or a share of a source (source and head). */
+    poolParts: z.record(z.string(), z.array(z.object({ label: z.string(), amount: z.number(), source: z.string().optional(), head: z.string().optional() }))).optional(),
     lines: z.array(z.object({
       group: z.string().optional(),
       fields: z.record(z.string(), value),
@@ -502,6 +504,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
       name: doc.name,
       shares: Object.fromEntries(shares),
       pools: Object.fromEntries([...pools.keys()].map((head) => [head, money(poolTotal(head))])),
+      poolParts: Object.fromEntries([...pools.entries()].map(([head, parts]) => [head, parts.map((part) => ({ ...part, amount: money(part.amount) }))])),
       lines: computed.map((entry) => ({
         ...(entry.line.group !== undefined ? { group: entry.line.group } : {}),
         fields: entry.line.fields ?? {},
