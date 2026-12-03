@@ -291,3 +291,67 @@ describe("costing.allocate: cost treatment per document, and cost carried forwar
     expect(out.carriedForward).toBeUndefined();
   });
 });
+
+describe("costing.allocate: total cost as the sum of its parts, and a basis per document", () => {
+  const clone = () => JSON.parse(JSON.stringify(request)) as any;
+
+  test("the Checks sheet builds each document's total cost from its parts and ties it to the sheet", async () => {
+    const { out, formulas } = await run(clone());
+    expect(out.costBuildUp).toEqual([
+      { document: "PO-1", purchaseValue: 600, heads: { taxes: 150, freight: 1200, insurance: 30 }, totalCost: 1980, status: "OK" },
+      { document: "PO-2", purchaseValue: 500, heads: { taxes: 50, freight: 1000, insurance: 0 }, totalCost: 1550, status: "OK" },
+    ]);
+    for (const doc of out.costBuildUp) expect(doc.totalCost).toBe(out.documents.find((entry: any) => entry.name === doc.document).totals.totalCost);
+    const checks = formulas.filter((cell) => cell.startsWith("Checks!"));
+    // Parts point at the document sheets' totals; the total is the row's sum; the status compares it with the sheet.
+    expect(checks.some((cell) => cell.includes("'PO-1'!$"))).toBe(true);
+    expect(checks.some((cell) => /=SUM\(B\d+:E\d+\)$/.test(cell))).toBe(true);
+    expect(checks.some((cell) => cell.includes("IF(ABS(F") && cell.includes("-G"))).toBe(true);
+  });
+
+  test("a head costed on one document only is a part of that document's total and empty for the others", async () => {
+    const input = clone();
+    input.documents[1].costed = { vat: true };
+    const { out } = await run(input);
+    expect(out.costBuildUp[0].heads.vat).toBeUndefined();
+    expect(out.costBuildUp[1]).toEqual({ document: "PO-2", purchaseValue: 500, heads: { taxes: 50, vat: 100, freight: 1000, insurance: 0 }, totalCost: 1650, status: "OK" });
+  });
+
+  test("free goods are spread by quantity when the document says so", async () => {
+    const sample = {
+      name: "SAMPLE-1",
+      pools: [{ head: "insurance", parts: [{ label: "Policy", amount: 80 }] }],
+      lines: [
+        { quantity: 40, unitPrice: 0, fields: { sku: "S-1" } },
+        { quantity: 40, unitPrice: 0, fields: { sku: "S-2" } },
+      ],
+    };
+    const byValue = clone();
+    byValue.basis = "value";
+    byValue.documents.push(sample);
+    const before = await run(byValue);
+    const free = before.out.documents.find((doc: any) => doc.name === "SAMPLE-1");
+    expect(free.totals.totalCost).toBe(0);
+    expect(before.out.issues.some((entry: any) => entry.document === "SAMPLE-1" && entry.message.includes("none of it is allocated"))).toBe(true);
+
+    const byQuantity = clone();
+    byQuantity.basis = "value";
+    byQuantity.documents.push({ ...sample, basis: "quantity" });
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-allocate-"));
+    try {
+      const path = join(dir, "allocation.xlsx");
+      const out = await allocateCostsTool.run({ path, ...byQuantity }) as any;
+      const doc = out.documents.find((entry: any) => entry.name === "SAMPLE-1");
+      expect(doc.lines.map((line: any) => line.amounts.insurance)).toEqual([40, 40]);
+      expect(doc.totals.totalCost).toBe(80);
+      expect(out.issues.some((entry: any) => entry.document === "SAMPLE-1")).toBe(false);
+      // The other documents keep the request's basis.
+      expect(out.documents.find((entry: any) => entry.name === "PO-1").lines[0].basis).toBe(200);
+      const workbook = await openXlsxWorkbook(new Uint8Array(readFileSync(path)));
+      const cells = (await workbook.readSheet(workbook.sheets.find((sheet) => sheet.name === "SAMPLE-1")!)).cells;
+      expect(cells.some((cell) => (cell.displayedValue ?? cell.rawValue) === "Spread on this document by quantity")).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

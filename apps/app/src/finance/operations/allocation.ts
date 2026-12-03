@@ -17,12 +17,15 @@ import { defineFinanceTool, type FinanceTool } from "../tools/registry";
  * - **Sum heads** add other heads (customs duty = BCD + cess). A head is "costed" when it goes into the total cost.
  *   A document can cost a head differently from the rest (`costed` on the document): a tax that is normally recovered
  *   as input credit is costed on the documents where it is not (samples, exempt supplies).
- * - The basis is the purchase value, the quantity, or any numeric line field (weight, volume).
+ * - The basis is the purchase value, the quantity, or any numeric line field (weight, volume). A document can use its
+ *   own (`basis` on the document): free goods, such as samples at a unit price of 0, are spread by quantity.
  *
  * The workbook has one sheet per document in live formulas (every formula carries its computed value) and a Checks
  * sheet: the request's checks, each source's total, what earlier periods and this workbook took, and what remains;
  * then the cost carried forward across all sources (at the start, taken by this workbook, carried forward), which is
- * what stays in an account such as prepaid and what moves out of it this period (`carriedForwardIn` names it).
+ * what stays in an account such as prepaid and what moves out of it this period (`carriedForwardIn` names it); then each
+ * document's total cost as the sum of its parts (purchase value and every costed head), tied to the document's sheet.
+ * Those parts are the amounts a purchase entry carries, and their sum is the value of the goods.
  */
 
 const value = z.union([z.string(), z.number(), z.null()]);
@@ -76,6 +79,11 @@ const documentSchema = z.object({
    * as input credit, costed on a sample bill where it is not. A head costed here is shown on this document's lines.
    */
   costed: z.record(z.string(), z.boolean()).optional(),
+  /**
+   * The basis for this document when it differs from the request's. Goods received free (samples at a unit price of 0)
+   * have no purchase value to spread by, so their costs are spread by quantity instead.
+   */
+  basis: z.union([z.literal("value"), z.literal("quantity"), z.object({ field: z.string().min(1) })]).optional(),
 });
 
 export const allocationRequestSchema = z.object({
@@ -131,6 +139,17 @@ export const allocationResultSchema = z.object({
    * The source cost documents take as cost (pool parts), across all sources: not yet allocated at the start, taken by
    * this workbook (what moves out of the holding account this period) and carried forward (what stays in it).
    */
+  /**
+   * Each document's total cost as the sum of its parts: the purchase value and every head it costs. These are the
+   * amounts its purchase entry carries; status says whether the parts add up to the document sheet's total cost.
+   */
+  costBuildUp: z.array(z.object({
+    document: z.string(),
+    purchaseValue: z.number(),
+    heads: numberMap,
+    totalCost: z.number(),
+    status: z.enum(["OK", "CHECK"]),
+  })).optional(),
   carriedForward: z.object({
     heldIn: z.string().optional(),
     heads: z.record(z.string(), z.object({ opening: z.number(), thisWorkbook: z.number(), closing: z.number() })),
@@ -156,6 +175,9 @@ type Built = {
   /** Cells the Checks sheet points at: per source and head, the cells this document takes from it. */
   sourceCells: Array<{ source: string; head: string; cell: string; amount: number }>;
   headTotalCell: Map<string, { cell: string; amount: number }>;
+  /** The line table's purchase value and total cost totals. */
+  purchaseTotalCell: { cell: string; amount: number };
+  totalCostCell: { cell: string; amount: number };
 };
 
 /** Why a document name cannot be an Excel sheet name as written, or null. The workbook writer would otherwise change it, and the Checks formulas would point at a sheet that does not exist. */
@@ -223,7 +245,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   // A head the document costs is on its lines even when the request shows it per group only.
   const lineHeads = heads.filter((head) => head.inLines !== false || isCosted(head, doc));
   const groupHeads = heads.filter((head) => head.from === "group");
-  const basisKind = request.basis ?? "value";
+  const basisKind = doc.basis ?? request.basis ?? "value";
   const lineColumns = request.columns?.line ?? [];
   const groupColumns = request.columns?.group ?? [];
   const sources = new Map((request.sources ?? []).map((source) => [source.id, source]));
@@ -316,6 +338,9 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   const removed = differs.filter((head) => !isCosted(head, doc)).map((head) => head.label);
   if (added.length) set(row++, [`Costed on this document only: ${added.join(", ")}`]);
   if (removed.length) set(row++, [`Not costed on this document: ${removed.join(", ")}`]);
+  if (doc.basis !== undefined && JSON.stringify(doc.basis) !== JSON.stringify(request.basis ?? "value")) {
+    set(row++, [`Spread on this document by ${basisKind === "value" ? "purchase value" : basisKind === "quantity" ? "quantity" : basisKind.field}`]);
+  }
   row += 1;
   for (const info of doc.info ?? []) set(row++, info);
   if (doc.info?.length) row += 1;
@@ -464,11 +489,15 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   if (lineHeads.length) formats.push({ range: `${lc.get(`head:${lineHeads[0]!.id}`)}${lineFirst}:${lc.get(`head:${lineHeads[lineHeads.length - 1]!.id}`)}${lineTotal}`, format: AMOUNT });
   formats.push({ range: `${lc.get("total")}${lineFirst}:${lc.get("unit")}${lineTotal}`, format: AMOUNT });
   const headTotalCell = new Map(lineHeads.map((head) => [head.id, { cell: `${sheetRef(doc.name)}!$${lc.get(`head:${head.id}`)}$${lineTotal}`, amount: totals.amounts[head.id]! }]));
+  const purchaseTotalCell = { cell: `${sheetRef(doc.name)}!$${lc.get("purchase")}$${lineTotal}`, amount: totals.purchaseValue };
+  const totalCostCell = { cell: `${sheetRef(doc.name)}!$${lc.get("total")}$${lineTotal}`, amount: totals.totalCost };
 
   return {
     sheet: { name: doc.name, header: false, rows, formats },
     sourceCells: sourceCells.map((entry) => ({ ...entry, cell: `${sheetRef(doc.name)}!${entry.cell}` })),
     headTotalCell,
+    purchaseTotalCell,
+    totalCostCell,
     result: {
       name: doc.name,
       shares: Object.fromEntries(shares),
@@ -574,6 +603,43 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
     checkFormats.push({ range: `C${first}:E${rows.length}`, format: AMOUNT });
     carriedForward = { ...(held ? { heldIn: held } : {}), heads: headsOut, total: { opening: money(total.opening), thisWorkbook: money(total.thisWorkbook), closing: money(total.closing) } };
   }
+  // Total cost by document, as the sum of its parts: purchase value plus each head the document costs. A head is in
+  // a column when any document costs it; a document that does not leaves the cell empty. The total is the sum of the
+  // row and is tied to the document sheet's own total, so an edit to a sheet that breaks the sum shows here.
+  const partHeads = request.heads.filter((head) => request.documents.some((doc) => isCosted(head, doc)));
+  rows.push([], ["Total cost by document"], ["Document", "Purchase value", ...partHeads.map((head) => head.label), "Total cost", "Total on the sheet", "Status"]);
+  const buildFirst = rows.length + 1;
+  const sumCol = letters(partHeads.length + 1);
+  const totalCol = letters(partHeads.length + 2);
+  const sheetCol = letters(partHeads.length + 3);
+  const costBuildUp: NonNullable<AllocationResult["costBuildUp"]> = [];
+  for (const { doc, built: sheet } of built) {
+    const r = rows.length + 1;
+    const parts = partHeads.map((head) => (isCosted(head, doc) ? sheet.headTotalCell.get(head.id) : undefined));
+    const sum = sheet.purchaseTotalCell.amount + parts.reduce((acc, part) => acc + (part?.amount ?? 0), 0);
+    const status = Math.abs(money(sum) - money(sheet.totalCostCell.amount)) <= 0.01 ? "OK" : "CHECK";
+    if (status === "CHECK") issues.push({ document: doc.name, message: `Total cost ${fmt(sheet.totalCostCell.amount)} is not the sum of its parts, ${fmt(sum)}.` });
+    rows.push([doc.name, f(sheet.purchaseTotalCell.cell, sheet.purchaseTotalCell.amount),
+      ...parts.map((part) => (part ? f(part.cell, part.amount) : null)),
+      f(`SUM(B${r}:${sumCol}${r})`, money(sum)), f(sheet.totalCostCell.cell, sheet.totalCostCell.amount),
+      f(`IF(ABS(${totalCol}${r}-${sheetCol}${r})<=0.01,"OK","CHECK")`, status)]);
+    costBuildUp.push({
+      document: doc.name,
+      purchaseValue: money(sheet.purchaseTotalCell.amount),
+      heads: Object.fromEntries(partHeads.flatMap((head, index) => (parts[index] ? [[head.id, money(parts[index]!.amount)]] : []))),
+      totalCost: money(sum),
+      status,
+    });
+  }
+  const buildLast = rows.length;
+  rows.push(["Total", ...Array.from({ length: partHeads.length + 3 }, (_, index) => {
+    const col = letters(index + 1);
+    const amount = index === 0 ? costBuildUp.reduce((acc, entry) => acc + entry.purchaseValue, 0)
+      : index <= partHeads.length ? costBuildUp.reduce((acc, entry) => acc + (entry.heads[partHeads[index - 1]!.id] ?? 0), 0)
+      : costBuildUp.reduce((acc, entry) => acc + entry.totalCost, 0);
+    return f(`SUM(${col}${buildFirst}:${col}${buildLast})`, money(amount));
+  })]);
+  checkFormats.push({ range: `B${buildFirst}:${sheetCol}${rows.length}`, format: AMOUNT });
   rows.push([], ["Issues"], ["Document", "Source", "Issue"], ...issues.map((issue) => [issue.document ?? null, issue.source ?? null, issue.message]));
   if (!issues.length) rows.push([null, null, "None"]);
 
@@ -592,6 +658,7 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
     sources: sourceResults,
     checks,
     issues,
+    costBuildUp,
     ...(carriedForward ? { carriedForward } : {}),
   };
 }
@@ -599,7 +666,7 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
 export const allocateCostsTool = defineFinanceTool({
   name: "costing.allocate",
   title: "Allocate costs to lines (rules as data)",
-  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks. A document can cost a head differently from the rest (costed: a tax recovered as input credit, costed on a sample bill where it is not). carriedForwardIn names where cost not yet allocated is held (for example prepaid); the Checks sheet then shows the source cost at the start, taken by this workbook and carried forward. Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, the cost carried forward, check results and issues.",
+  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks. A document can cost a head differently from the rest (costed: a tax recovered as input credit, costed on a sample bill where it is not). carriedForwardIn names where cost not yet allocated is held (for example prepaid); the Checks sheet then shows the source cost at the start, taken by this workbook and carried forward. The Checks sheet also gives each document's total cost as the sum of its parts (purchase value and each costed head, the amounts its purchase entry carries), tied to the document's sheet. A document can set its own basis (free samples at a unit price of 0 are spread by quantity). Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, the cost build-up per document, the cost carried forward, check results and issues.",
   category: "calculation",
   sideEffect: "artifact",
   inputSchema: allocationRequestSchema,
