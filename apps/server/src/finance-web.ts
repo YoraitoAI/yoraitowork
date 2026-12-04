@@ -2,7 +2,9 @@ import { readdir, realpath, stat } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { userInfo } from "node:os";
 import { openworkServerDataDir } from "@openwork/paths";
-import { createFinanceWorkbench, createKeyFileSecretBox, type FinanceWorkbench, type FinanceSidecarSpec } from "@openwork/finance-workbench";
+// Types only: the workbench itself is loaded when the web version's Flows routes first need it. The desktop app runs
+// this server too, without the web workbench in its package, so a top-level import stopped it from starting.
+import type { FinanceWorkbench, FinanceSidecarSpec } from "@openwork/finance-workbench";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -160,7 +162,9 @@ export async function callFinanceTool(spec: FinanceSidecarSpec, tool: string, ar
 
 let instance: FinanceWorkbench | null = null;
 
-export function financeWorkbench(config: Pick<ServerConfig, "workspaces" | "authorizedRoots">, env: Env = process.env): FinanceWorkbench {
+export async function financeWorkbench(config: Pick<ServerConfig, "workspaces" | "authorizedRoots">, env: Env = process.env): Promise<FinanceWorkbench> {
+  if (instance) return instance;
+  const { createFinanceWorkbench, createKeyFileSecretBox } = await import("@openwork/finance-workbench");
   if (instance) return instance;
   const root = financeWebRoot(env);
   instance = createFinanceWorkbench({
@@ -181,7 +185,7 @@ export function financeWorkbench(config: Pick<ServerConfig, "workspaces" | "auth
 /** Starts schedules and folder watches for the active client, as the desktop does at launch. */
 export async function startFinanceWeb(config: Pick<ServerConfig, "workspaces" | "authorizedRoots">, env: Env = process.env): Promise<boolean> {
   if (!financeWebAvailable(env)) return false;
-  await financeWorkbench(config, env).startBackground();
+  await (await financeWorkbench(config, env)).startBackground();
   return true;
 }
 

@@ -1,4 +1,7 @@
-import nodePath, { type PlatformPath } from "node:path";
+import nodePath from "node:path";
+
+/** The path functions the guard uses: node:path itself, or its posix or win32 variant in tests. */
+type PlatformPath = typeof nodePath;
 
 const REQUIRED = [
   "OPENWORK_SERVER_CONFIG",
