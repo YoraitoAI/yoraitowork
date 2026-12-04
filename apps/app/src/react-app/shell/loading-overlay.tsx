@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { RecoveryActionResult, RecoveryRelease } from "@/app/lib/desktop";
 import type { DenAppVersionMetadata, DenDesktopConfig } from "@/app/lib/den";
 import { readFreshDenAppVersionMetadata } from "@/app/lib/version-gate";
+import { readDesktopDistributionInfo } from "@/app/lib/desktop";
 import { useDesktopConfig } from "@/react-app/domains/cloud/desktop-config-provider";
 import { bootOverlayCanHide, useBootState, useBootOverlayVisible } from "./boot-state";
 import { useCloudWorkspaceStatus } from "./cloud-workspace-overlay";
@@ -112,7 +113,7 @@ export function LoadingOverlay() {
       <div className="flex w-full max-w-[320px] flex-col items-center gap-4 px-6 text-center">
         {error ? (
           <div className="flex w-full flex-col gap-3 text-[12px] leading-5">
-            <div className="text-base font-medium text-dls-primary">OpenWork couldn't start</div>
+            <div className="text-base font-medium text-dls-primary">{readDesktopDistributionInfo().appName} couldn't start</div>
             <div className="text-dls-secondary">Reload to try again, or return to a version that works on this computer.</div>
             <button
               type="button"
