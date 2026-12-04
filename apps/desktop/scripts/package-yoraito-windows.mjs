@@ -112,7 +112,9 @@ for (let attempt = 1; attempt <= 3; attempt += 1) {
     "--win", builderTarget,
     "--x64",
     "--publish", "never",
-    `--config.directories.output=${output}`,
+    // electron-builder runs through a shell on Windows, so a folder with spaces (the default output is under the
+    // checkout) has to be quoted or it arrives as several arguments.
+    process.platform === "win32" ? `--config.directories.output="${output}"` : `--config.directories.output=${output}`,
   ], {
     cwd: desktopRoot,
     stdio: "inherit",
