@@ -36,12 +36,36 @@ export type TallyReadResult = {
   raw?: string;
 };
 
+/** A batch of a stock item on a voucher line. The amount is positive, on the side of its line. */
+export type TallyStockBatch = {
+  batch: string;
+  amount: number;
+  godown?: string;
+  quantity?: number;
+};
+
+/**
+ * Part of a voucher line that goes to a stock item: cost added to stock (a journal line to a ledger that affects
+ * inventory values) or goods bought. The amount is positive, on the side of its line. Without a quantity it changes
+ * the item's value only.
+ */
+export type TallyStockItem = {
+  item: string;
+  amount: number;
+  quantity?: number;
+  unit?: string;
+  rate?: number;
+  batches?: TallyStockBatch[];
+};
+
 export type TallyVoucherLine = {
   ledger: string;
   /** Tally's import convention, unchanged: a negative amount is a debit, a positive one a credit. */
   amount: number;
   isDeemedPositive?: boolean;
   narration?: string;
+  /** The stock items (and batches) this line goes to; they add up to the line, and batches to their item. */
+  items?: TallyStockItem[];
 };
 
 export type TallyVoucher = {
@@ -200,9 +224,44 @@ export function buildTallyExportRequest(input: { collection: string; company: st
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export Data</TALLYREQUEST></HEADER><BODY><EXPORTDATA><REQUESTDESC><REPORTNAME>${escapeXml(tallyCollectionReport(input.collection))}</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${escapeXml(input.company)}</SVCURRENTCOMPANY>${from}${to}</STATICVARIABLES></REQUESTDESC></EXPORTDATA></BODY></ENVELOPE>`;
 }
 
+const cents = (value: number) => Math.round(value * 100);
+
+/**
+ * Why a voucher's stock items cannot be sent, or null: the items of a line add up to the line, an item's batches to
+ * the item, and every item and batch is named. Checked before anything is sent, in both modes.
+ */
+export function tallyStockItemsProblem(voucher: TallyVoucher): string | null {
+  for (const line of voucher.lines) {
+    if (!line.items?.length) continue;
+    const items = line.items.reduce((sum, item) => sum + cents(item.amount), 0);
+    if (items !== cents(Math.abs(line.amount))) return `${line.ledger}: the stock items add up to ${(items / 100).toFixed(2)}, the line to ${Math.abs(line.amount).toFixed(2)}.`;
+    for (const item of line.items) {
+      if (!item.item.trim()) return `${line.ledger}: a stock item has no name.`;
+      if (item.amount < 0 || (item.batches ?? []).some((batch) => batch.amount < 0)) return `${line.ledger}: stock item and batch amounts are positive, on the side of their line.`;
+      if (!item.batches?.length) continue;
+      if (item.batches.some((batch) => !batch.batch.trim())) return `${line.ledger}, ${item.item}: a batch has no name.`;
+      const batches = item.batches.reduce((sum, batch) => sum + cents(batch.amount), 0);
+      if (batches !== cents(item.amount)) return `${line.ledger}, ${item.item}: the batches add up to ${(batches / 100).toFixed(2)}, the item to ${item.amount.toFixed(2)}.`;
+    }
+  }
+  return null;
+}
+
+function stockItemsXml(line: TallyVoucherLine): string {
+  // The line's sign and side, as TallyPrime nests a journal line's inventory allocations under the ledger entry.
+  const sign = line.amount < 0 ? -1 : 1;
+  const side = line.isDeemedPositive ? "Yes" : "No";
+  const quantity = (value: number | undefined, unit: string | undefined) => {
+    if (value === undefined) return "";
+    const text = escapeXml(` ${value} ${unit ?? ""}`.trimEnd());
+    return `<ACTUALQTY>${text}</ACTUALQTY><BILLEDQTY>${text}</BILLEDQTY>`;
+  };
+  return (line.items ?? []).map((item) => `<INVENTORYALLOCATIONS.LIST><STOCKITEMNAME>${escapeXml(item.item)}</STOCKITEMNAME><ISDEEMEDPOSITIVE>${side}</ISDEEMEDPOSITIVE>${item.rate !== undefined ? `<RATE>${item.rate}${item.unit ? `/${escapeXml(item.unit)}` : ""}</RATE>` : ""}<AMOUNT>${(sign * item.amount).toFixed(2)}</AMOUNT>${quantity(item.quantity, item.unit)}${(item.batches ?? []).map((batch) => `<BATCHALLOCATIONS.LIST>${batch.godown ? `<GODOWNNAME>${escapeXml(batch.godown)}</GODOWNNAME>` : ""}<BATCHNAME>${escapeXml(batch.batch)}</BATCHNAME><AMOUNT>${(sign * batch.amount).toFixed(2)}</AMOUNT>${quantity(batch.quantity, item.unit)}</BATCHALLOCATIONS.LIST>`).join("")}</INVENTORYALLOCATIONS.LIST>`).join("");
+}
+
 /** The Tally import XML of one voucher: what file mode writes to the outbox. */
 export function buildTallyVoucherImport(input: { company: string; voucher: TallyVoucher; idempotencyKey: string }): string {
-  const lines = input.voucher.lines.map((line) => `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${escapeXml(line.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${line.isDeemedPositive ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${line.amount.toFixed(2)}</AMOUNT>${line.narration ? `<NARRATION>${escapeXml(line.narration)}</NARRATION>` : ""}</ALLLEDGERENTRIES.LIST>`).join("");
+  const lines = input.voucher.lines.map((line) => `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${escapeXml(line.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${line.isDeemedPositive ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${line.amount.toFixed(2)}</AMOUNT>${line.narration ? `<NARRATION>${escapeXml(line.narration)}</NARRATION>` : ""}${stockItemsXml(line)}</ALLLEDGERENTRIES.LIST>`).join("");
   const optional = input.voucher.optional === false ? "" : `<ISOPTIONAL>Yes</ISOPTIONAL>`;
   const reference = input.voucher.reference ?? input.idempotencyKey;
   return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${escapeXml(input.company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA><TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${escapeXml(input.voucher.voucherType)}" ACTION="Create" OBJVIEW="Invoice Voucher View">${optional}<DATE>${escapeXml(input.voucher.date)}</DATE><NARRATION>${escapeXml(input.voucher.narration)}</NARRATION><REFERENCE>${escapeXml(reference)}</REFERENCE>${input.voucher.partyLedger ? `<PARTYLEDGERNAME>${escapeXml(input.voucher.partyLedger)}</PARTYLEDGERNAME>` : ""}${lines}</VOUCHER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
@@ -259,6 +318,8 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
   let posted: Record<string, TallyWriteResult> = {};
   try { posted = JSON.parse(await readFile(idempotencyFile, "utf8")); } catch { /* first write */ }
   if (posted[key]) return { ...posted[key]!, duplicate: true };
+  const stockProblem = tallyStockItemsProblem(input.voucher);
+  if (stockProblem) throw new Error(`Tally rejected the voucher: ${stockProblem} Nothing was sent.`);
   const xml = buildTallyVoucherImport({ company: config.company, voucher: input.voucher, idempotencyKey: key });
   if (config.mode === "file") {
     if (!config.outboxDir) throw new Error("Tally file mode needs an outbox folder for voucher XML.");
@@ -291,6 +352,19 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
     }
   };
   const voucher = input.voucher;
+  // An older connector would drop the stock items and post the ledger lines alone, so ask first and send nothing
+  // when it cannot take them.
+  if (voucher.lines.some((line) => line.items?.length)) {
+    let supported = false;
+    try {
+      const capabilities = await callTallyTool("tally_capabilities", {}, config);
+      supported = (capabilities.import_voucher as { items?: unknown } | undefined)?.items === true;
+    } catch (error) {
+      if (error instanceof TallyConnectError) throw new Error(`Tally rejected the voucher: ${error.message}`);
+      supported = false;
+    }
+    if (!supported) throw new Error("Tally rejected the voucher: the Tally connector cannot post stock items on voucher lines (it has no tally_capabilities, or says it cannot). Update yoraito-core, or use file mode. Nothing was sent.");
+  }
   let reply: Record<string, unknown>;
   try {
     reply = await callTallyTool("tally_import_voucher", {
@@ -308,6 +382,16 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
           amount: Math.abs(line.amount),
           is_deemed_positive: line.isDeemedPositive ?? line.amount < 0,
           ...(line.narration ? { narration: line.narration } : {}),
+          ...(line.items?.length ? {
+            items: line.items.map((item) => ({
+              item: item.item,
+              amount: item.amount,
+              ...(item.quantity !== undefined ? { quantity: item.quantity } : {}),
+              ...(item.unit ? { unit: item.unit } : {}),
+              ...(item.rate !== undefined ? { rate: item.rate } : {}),
+              ...(item.batches?.length ? { batches: item.batches.map((batch) => ({ batch: batch.batch, amount: batch.amount, ...(batch.godown ? { godown: batch.godown } : {}), ...(batch.quantity !== undefined ? { quantity: batch.quantity } : {}) })) } : {}),
+            })),
+          } : {}),
         })),
       },
     }, config);
