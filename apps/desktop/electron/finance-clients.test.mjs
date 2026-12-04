@@ -21,6 +21,8 @@ test("isolates client storage and preserves legacy data in the default client", 
     assert.ok(lstatSync(join(root, "active")).isSymbolicLink());
     const acme = await registry.env();
     assert.equal(acme.YORAITO_FLOW_DIR, join(root, "clients", "acme", "flows"));
+    // The client's name, for the folder a flow saves its results in when the person does not choose one.
+    assert.equal(acme.YORAITO_CLIENT_NAME, "Acme");
     assert.notEqual(acme.YORAITO_FLOW_DIR, (await registry.env("default")).YORAITO_FLOW_DIR);
     await assert.rejects(() => registry.create({ id: "acme", name: "Acme" }), /already exists/);
     await assert.rejects(() => registry.setActive("missing"), /Unknown client/);

@@ -344,6 +344,36 @@ export function validateNewFlow(flow: FlowDefinition, tools: Pick<ToolLookup, "g
   return errors;
 }
 
+/** Letters, digits, spaces and a few marks: a name that is safe as a folder name on every system. */
+function folderName(value: string): string {
+  return value.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Flow";
+}
+
+/**
+ * The folder a run saves its results in when its "output" slot is left empty:
+ * <results root>/<client>/<flow name>/<date and time>. The root is YORAITO_RESULTS_DIR, else
+ * "YoraitoWork results" in the person's Documents folder; the client is YORAITO_CLIENT_NAME when the app sets one.
+ */
+export async function resultsFolderFor(flow: Pick<FlowDefinition, "name">, at: Date, environment: Record<string, string | undefined> = process.env): Promise<string> {
+  const { join } = await import("node:path");
+  const { homedir } = await import("node:os");
+  const root = environment.YORAITO_RESULTS_DIR?.trim() || join(homedir(), "Documents", "YoraitoWork results");
+  const client = environment.YORAITO_CLIENT_NAME?.trim();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const stamp = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}-${pad(at.getMinutes())}-${pad(at.getSeconds())}`;
+  return join(root, ...(client ? [folderName(client)] : []), folderName(flow.name), stamp);
+}
+
+/** The inputs with a new results folder (created) for each "output" slot the person left empty. */
+async function withResultsFolders(flow: FlowDefinition, inputs: FlowInputs, at: Date): Promise<FlowInputs> {
+  const empty = flow.inputSlots.filter((slot) => slot.kind === "output" && (inputs[slot.name] === undefined || inputs[slot.name] === null || inputs[slot.name] === ""));
+  if (!empty.length) return inputs;
+  const folder = await resultsFolderFor(flow, at);
+  const { mkdir } = await import("node:fs/promises");
+  await mkdir(folder, { recursive: true });
+  return { ...inputs, ...Object.fromEntries(empty.map((slot) => [slot.name, folder])) };
+}
+
 function requiredInputs(flow: FlowDefinition, inputs: FlowInputs): string[] {
   return flow.inputSlots
     .filter((slot) => slot.required !== false)
@@ -456,6 +486,7 @@ export async function runFlow(
     state.order = state.order ?? topologicalOrder(state.flow.steps as FlowStep[]).order;
     approvedStep = { ...state.pending };
   } else {
+    inputs = await withResultsFolders(flow, inputs, now());
     const missing = requiredInputs(flow, inputs);
     if (missing.length) {
       return {

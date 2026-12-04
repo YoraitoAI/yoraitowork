@@ -14,7 +14,7 @@ import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/autho
 import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
 import { plainErrorMessage } from "@/finance/journal/form-model";
-import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns, type FlowInputKind } from "./flows-overview";
+import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns, inputCanBeEmpty, shortWhen, type FlowInputKind } from "./flows-overview";
 import { JournalSection } from "./journal-section";
 import { PromptDialog, type PromptField } from "./prompt-dialog";
 import { FolderPickerDialog } from "./folder-picker-dialog";
@@ -34,7 +34,7 @@ type FlowSummary = {
   version: number;
   pack?: string;
   frozenHash?: string;
-  inputSlots?: Array<{ name: string; label: string; description?: string; required?: boolean }>;
+  inputSlots?: Array<{ name: string; label: string; description?: string; required?: boolean; kind?: FlowInputKind }>;
   steps?: FlowStep[];
 };
 
@@ -216,20 +216,36 @@ function display(value: unknown): string {
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }
 }
 
-function ArtifactPathRow({ label, path, detail, sessionId, workspaceRoot }: {
+/** A path written the way this computer writes it: a Windows path with backslashes throughout, others unchanged. */
+function displayPath(path: string): string {
+  return /^[a-zA-Z]:[\\/]/.test(path) || path.includes("\\") ? path.replace(/\//g, "\\") : path;
+}
+
+function ArtifactPathRow({ label, path, detail, sessionId, workspaceRoot, plain = false }: {
   label: string;
   path: string;
   detail?: string;
   sessionId?: string | null;
   workspaceRoot?: string;
+  /** The plain page: the file's name, then its folder; the output's name and hash only as a tooltip. */
+  plain?: boolean;
 }) {
   const target = financeArtifactTarget(path, workspaceRoot);
+  const shown = displayPath(path);
+  const cut = Math.max(shown.lastIndexOf("\\"), shown.lastIndexOf("/"));
   return (
-    <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-xs">
-      <span className="min-w-0">
-        <span className="block font-medium">{label}</span>
-        <span className="block break-all font-mono text-[11px] text-muted-foreground">{path}{detail ? ` · ${detail}` : ""}</span>
-      </span>
+    <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-xs" data-flow-result-file={plain ? shown.slice(cut + 1) : undefined}>
+      {plain ? (
+        <span className="min-w-0" title={`${label}${detail ? ` · ${detail}` : ""}`}>
+          <span className="block text-sm font-medium">{shown.slice(cut + 1)}</span>
+          <span className="block break-all text-[11px] text-muted-foreground">{cut > 0 ? shown.slice(0, cut) : ""}</span>
+        </span>
+      ) : (
+        <span className="min-w-0">
+          <span className="block font-medium">{label}</span>
+          <span className="block break-all font-mono text-[11px] text-muted-foreground">{path}{detail ? ` · ${detail}` : ""}</span>
+        </span>
+      )}
       <span className="flex shrink-0 items-center gap-1">
         {target ? <Button size="sm" variant="ghost" className="h-7" onClick={() => void openArtifactInPanel(sessionId, target)}>Open</Button> : null}
         <Button size="sm" variant="ghost" className="h-7" onClick={() => void desktopBridge.financeFlowRevealArtifact(path)}>{window.__OPENWORK_ELECTRON__ ? "Reveal" : "Download"}</Button>
@@ -541,7 +557,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     setBusy(flow.id); setMessage(""); setError(""); setFinishedRun(null);
     try {
       const inputs = flowPaths[flow.id] ?? {};
-      const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !inputs[slot.name]?.trim());
+      const missing = (flow.inputSlots ?? []).filter((slot) => !inputCanBeEmpty(slot) && !inputs[slot.name]?.trim());
       if (missing.length) throw new Error(`Missing input: ${missing.map((slot) => slot.label).join(", ")}`);
       const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary; paused?: { message?: string } };
       setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
@@ -1002,7 +1018,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           <h2 className="text-sm font-medium">Frozen flows</h2>
           {flows.length === 0 ? <p className="text-sm text-muted-foreground">No frozen flows yet. Draft one above or ask the agent to freeze one.</p> : flows.map((flow) => {
             const paths = flowPaths[flow.id] ?? {};
-            const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !paths[slot.name]?.trim());
+            const missing = (flow.inputSlots ?? []).filter((slot) => !inputCanBeEmpty(slot) && !paths[slot.name]?.trim());
             return (
               <div key={`${flow.id}@${flow.version}`} className="border-y border-border py-4" data-flow-id={flow.id}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1084,24 +1100,34 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
         {selectedRun ? (
           <section className="space-y-3" data-flow-run-detail={selectedRun.runId}>
             <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-medium">{flowName(selectedRun.flowId)} run</h2><Button size="sm" variant="ghost" onClick={() => { setSelectedRun(null); setEvidence(null); }}>Close</Button></div>
-            <div className="text-xs text-muted-foreground" data-flow-run-summary>v{selectedRun.flowVersion}{selectedRun.status ? ` · ${selectedRun.status}` : ""} · {stepSummary(selectedRun.steps ?? [])}{selectedRun.finishedAt ? ` · finished ${new Date(selectedRun.finishedAt).toLocaleString()}` : ""}</div>
-            {evidence ? <p className="text-xs text-muted-foreground" data-flow-ledger-line>Ledger {(evidence as { verified?: boolean }).verified ? "verified" : "not verified"} · {((evidence as { ledger?: unknown[] }).ledger ?? []).length} events</p> : null}
+            {simple ? (
+              <div className="text-sm text-muted-foreground" data-flow-run-plain-summary>
+                <span className={selectedRun.status === "failed" ? "text-destructive" : undefined}>{selectedRun.status === "failed" ? "Did not finish" : "Finished"}</span>
+                {selectedRun.finishedAt ? ` · ${shortWhen(selectedRun.finishedAt)}` : ""}
+                {evidence ? <span className="block text-xs" data-flow-ledger-line>Ledger {(evidence as { verified?: boolean }).verified ? "verified" : "not verified"} · {((evidence as { ledger?: unknown[] }).ledger ?? []).length} events</span> : null}
+              </div>
+            ) : (
+              <>
+                <div className="text-xs text-muted-foreground" data-flow-run-summary>v{selectedRun.flowVersion}{selectedRun.status ? ` · ${selectedRun.status}` : ""} · {stepSummary(selectedRun.steps ?? [])}{selectedRun.finishedAt ? ` · finished ${new Date(selectedRun.finishedAt).toLocaleString()}` : ""}</div>
+                {evidence ? <p className="text-xs text-muted-foreground" data-flow-ledger-line>Ledger {(evidence as { verified?: boolean }).verified ? "verified" : "not verified"} · {((evidence as { ledger?: unknown[] }).ledger ?? []).length} events</p> : null}
+              </>
+            )}
             {selectedRun.error ? <p className="text-sm text-destructive">{selectedRun.error}</p> : null}
             <div className="space-y-2" data-flow-artifacts>
-              <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
-              {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : (
+              <h3 className="text-xs font-medium text-muted-foreground">Results</h3>
+              {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">This run saved no files.</p> : (
                 <div className="divide-y divide-border border-y border-border">
                   {Object.entries(selectedRun.outputs ?? {}).flatMap(([name, output]) => {
                     if (Array.isArray(output)) {
                       return output.filter((entry): entry is string => typeof entry === "string").map((path, index) => (
-                        <ArtifactPathRow key={`${name}-${index}`} label={`${name} ${index + 1}`} path={path} sessionId={sessionId} workspaceRoot={workspaceRoot} />
+                        <ArtifactPathRow key={`${name}-${index}`} label={`${name} ${index + 1}`} path={path} sessionId={sessionId} workspaceRoot={workspaceRoot} plain={simple} />
                       ));
                     }
                     const record = output as { path?: string; sha256?: string; screenshots?: string[] };
                     return [
-                      ...(record?.path ? [<ArtifactPathRow key={name} label={name} path={record.path} detail={record.sha256 ? record.sha256.slice(0, 16) : undefined} sessionId={sessionId} workspaceRoot={workspaceRoot} />] : []),
+                      ...(record?.path ? [<ArtifactPathRow key={name} label={name} path={record.path} detail={record.sha256 ? record.sha256.slice(0, 16) : undefined} sessionId={sessionId} workspaceRoot={workspaceRoot} plain={simple} />] : []),
                       ...(record?.screenshots ?? []).map((path, index) => (
-                        <ArtifactPathRow key={`${name}-shot-${index}`} label={`${name} screenshot ${index + 1}`} path={path} sessionId={sessionId} workspaceRoot={workspaceRoot} />
+                        <ArtifactPathRow key={`${name}-shot-${index}`} label={`${name} screenshot ${index + 1}`} path={path} sessionId={sessionId} workspaceRoot={workspaceRoot} plain={simple} />
                       )),
                     ];
                   })}
@@ -1112,6 +1138,11 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
               <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground"><ChevronRight className="size-3 transition-transform group-open:rotate-90" />Technical details</summary>
               <div className="mt-3 space-y-3">
             <div className="font-mono text-[11px] text-muted-foreground">run {selectedRun.runId} · {selectedRun.runHash}</div>
+            {simple ? (
+              <div className="text-xs text-muted-foreground" data-flow-run-summary>
+                v{selectedRun.flowVersion}{selectedRun.status ? ` · ${selectedRun.status}` : ""} · {stepSummary(selectedRun.steps ?? [])}
+              </div>
+            ) : null}
             {(() => {
               const previous = runs.find((run) => run.flowId === selectedRun.flowId && run.runId !== selectedRun.runId);
               if (!previous) return null;

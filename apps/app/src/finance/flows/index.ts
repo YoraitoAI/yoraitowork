@@ -4,7 +4,7 @@ export { browserDemoToFlow } from "./browser";
 export { FileScheduleStore, MemoryScheduleStore, isScheduleDue, runDueSchedules, scheduleStoreFromEnv } from "./scheduler";
 export type { FlowSchedule, ScheduleStore } from "./scheduler";
 export type { FlowRecordedCall, FlowSlotBinding, RecordFlowInput } from "./recorder";
-export { hashFlow, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
+export { hashFlow, resultsFolderFor, resumeFlow, runFlow, validateFlowDefinition } from "./runner";
 export { FileFlowApprovalStore, MemoryFlowApprovalStore } from "./approvals";
 export { FileFlowLedger, MemoryFlowLedger, verifyEvents } from "./ledger";
 export { FileFlowReplayStore, MemoryFlowReplayStore } from "./replay";

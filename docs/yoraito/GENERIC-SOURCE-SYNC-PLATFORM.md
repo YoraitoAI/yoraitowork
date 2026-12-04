@@ -97,7 +97,7 @@ SyncState {
 FlowInputSlot {
   name: string;
   label: string;
-  kind?: "text" | "file" | "folder" | "connection" | "date" | "select";
+  kind?: "text" | "file" | "folder" | "connection" | "date" | "select" | "month" | "output";
   options?: string[];
   description?: string;
   required?: boolean;
@@ -106,6 +106,11 @@ FlowInputSlot {
 ```
 
 Old slots without `kind` remain text. Old flows keep their hash and behavior.
+
+`month` asks for a month (YYYY-MM) with a month picker. `output` is the folder a flow saves its results in: the
+person does not have to give it. Left empty, the run creates
+`<YORAITO_RESULTS_DIR or Documents/YoraitoWork results>/<client>/<flow name>/<date and time>` and passes it in; steps
+write to `{{inputs.<slot>}}/<file name>`. The desktop sets the client from `YORAITO_CLIENT_NAME`.
 
 ## Generic operations
 
