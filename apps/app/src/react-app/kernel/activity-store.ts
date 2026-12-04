@@ -186,7 +186,8 @@ export function createActivityStore(storage?: StateStorage) {
       try {
         const result = jsonStorage.getItem(name);
         // Do not interpret missing, malformed or future persistence formats.
-        if (result instanceof Promise) return result.then((value) => value?.version === 1 ? value : null).catch(() => null);
+        // zustand 5.1 types getItem as returning a value or a PromiseLike; instanceof Promise does not narrow that.
+        if (result && "then" in result) return Promise.resolve(result).then((value) => value?.version === 1 ? value : null).catch(() => null);
         return result?.version === 1 ? result : null;
       } catch {
         return null;
