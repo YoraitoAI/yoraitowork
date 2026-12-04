@@ -25,7 +25,12 @@ export function FlowsPageShell({ simple, children }: { simple: boolean; children
 
 export type OverviewApproval = { id: string; runId: string; stepId: string; action: string; summary: string; payloadHash: string; approvedBy?: string };
 export type OverviewRun = { runId: string; flowId: string; flowVersion: number; finishedAt: string; runHash: string; status?: "ok" | "failed"; error?: string };
-export type FlowInputKind = "text" | "file" | "folder" | "connection" | "date" | "select";
+export type FlowInputKind = "text" | "file" | "folder" | "connection" | "date" | "select" | "month" | "output";
+
+/** Whether a run can start without this input: optional ones, and the results folder, which the run creates. */
+export function inputCanBeEmpty(slot: { required?: boolean; kind?: FlowInputKind }): boolean {
+  return slot.required === false || slot.kind === "output";
+}
 export type OverviewFlow = {
   id: string;
   name: string;
@@ -132,7 +137,7 @@ export function FlowsList(props: {
           {props.flows.map((flow) => {
             const paths = props.paths[flow.id] ?? {};
             const slots = flow.inputSlots ?? [];
-            const missing = slots.filter((slot) => slot.required !== false && !paths[slot.name]?.trim());
+            const missing = slots.filter((slot) => !inputCanBeEmpty(slot) && !paths[slot.name]?.trim());
             return (
               <div key={`${flow.id}@${flow.version}`} className="space-y-2 py-3" data-flow-id={flow.id}>
                 <div className="flex min-h-8 items-center justify-between gap-3">
@@ -144,7 +149,7 @@ export function FlowsList(props: {
                   // Slots saved before kinds existed are files: every input slot was a file then, and the button to choose
                   // one must not disappear from those flows. A text input is asked for with kind "text".
                   const kind = slot.kind ?? "file";
-                  const label = `${slot.label}${slot.required === false ? " (optional)" : ""}`;
+                  const label = `${slot.label}${slot.required === false && kind !== "output" ? " (optional)" : ""}`;
                   const onChange = (next: string) => props.onPathChange(flow.id, slot.name, next);
                   const control = kind === "select" ? (
                     <select id={`flow-${flow.id}-${slot.name}`} className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs" value={value} onChange={(event) => onChange(event.target.value)}>
@@ -155,18 +160,18 @@ export function FlowsList(props: {
                     <input
                       id={`flow-${flow.id}-${slot.name}`}
                       className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs"
-                      type={kind === "date" ? "date" : "text"}
+                      type={kind === "date" ? "date" : kind === "month" ? "month" : "text"}
                       value={value}
                       title={value}
                       onChange={(event) => onChange(event.target.value)}
-                      placeholder={kind === "folder" ? "Choose a folder" : kind === "connection" ? "Connection id" : kind === "date" ? "" : "Choose a file"}
+                      placeholder={kind === "output" ? "A new folder in Documents, YoraitoWork results" : kind === "folder" ? "Choose a folder" : kind === "connection" ? "Connection id" : kind === "date" || kind === "month" ? "" : kind === "text" ? "" : "Choose a file"}
                     />
                   );
                   return (
                     <div key={slot.name} className="flex items-center gap-2 text-xs">
                       <label className="w-40 shrink-0 truncate text-muted-foreground" htmlFor={`flow-${flow.id}-${slot.name}`} title={slot.label}>{label}</label>
                       {control}
-                      {props.canChoose && (kind === "file" || kind === "folder") ? <Button size="sm" variant="outline" disabled={Boolean(props.busy)} onClick={() => props.onChoose(flow.id, slot.name, kind)}>{value ? `Change (${baseName(value)})` : kind === "folder" ? "Choose folder" : "Choose file"}</Button> : null}
+                      {props.canChoose && (kind === "file" || kind === "folder" || kind === "output") ? <Button size="sm" variant="outline" disabled={Boolean(props.busy)} onClick={() => props.onChoose(flow.id, slot.name, kind === "output" ? "folder" : kind)}>{value ? `Change (${baseName(value)})` : kind === "file" ? "Choose file" : kind === "output" ? "Choose another folder" : "Choose folder"}</Button> : null}
                     </div>
                   );
                 })}

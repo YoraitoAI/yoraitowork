@@ -5,7 +5,7 @@ import { validateNewFlow } from "./runner";
 import { flowDefinitionSchema, type FlowDefinition } from "./schema";
 
 const systemPrompt = (catalog: string) => `You draft Yoraito finance flows. Return ONLY one JSON object, no markdown.
-Schema: {"schemaVersion":1,"id":"slug","name":"name","version":1,"createdAt":"ISO date","inputSlots":[{"name":"snake_case","label":"Human label","required":true}],"steps":[{"id":"snake_case","op":"operation","needs":["prior step id"],"input":{}}],"outputs":[{"name":"name","from":"steps.stepId"}]}
+Schema: {"schemaVersion":1,"id":"slug","name":"name","version":1,"createdAt":"ISO date","inputSlots":[{"name":"snake_case","label":"Human label","required":true,"kind":"file|folder|date|month|select|text|output"}],"steps":[{"id":"snake_case","op":"operation","needs":["prior step id"],"input":{}}],"outputs":[{"name":"name","from":"steps.stepId"}]}
 Available operations (input fields; "?" marks an optional one; -> the keys it returns):
 ${catalog}
 Use only these operations. A flow is data; do not invent client-specific operation names.
@@ -13,7 +13,7 @@ Rules:
 - Inputs are referenced as {{inputs.name}}.
 - Every input slot must be used by at least one step.
 - Prior step values are referenced as {{steps.id}} or {{steps.id.field}}.
-Example document flow: {"schemaVersion":1,"id":"doc","name":"Doc","version":1,"createdAt":"2026-01-01T00:00:00.000Z","inputSlots":[{"name":"documentPath","label":"Document","required":true},{"name":"outputPath","label":"Output","required":true}],"steps":[{"id":"extract","op":"document.extract","input":{"path":"{{inputs.documentPath}}"}},{"id":"write","op":"artifact.write","needs":["extract"],"input":{"path":"{{inputs.outputPath}}","content":"{{steps.extract.text}}"}}],"outputs":[{"name":"output","from":"steps.write"}]}
+Example document flow: {"schemaVersion":1,"id":"doc","name":"Doc","version":1,"createdAt":"2026-01-01T00:00:00.000Z","inputSlots":[{"name":"documentPath","label":"Document","required":true,"kind":"file"},{"name":"results","label":"Folder for the results","kind":"output"}],"steps":[{"id":"extract","op":"document.extract","input":{"path":"{{inputs.documentPath}}"}},{"id":"write","op":"artifact.write","needs":["extract"],"input":{"path":"{{inputs.results}}/Extracted text.txt","content":"{{steps.extract.text}}"}}],"outputs":[{"name":"output","from":"steps.write"}]}
 - "needs" contains only earlier step ids, never input names.
 - Browser downloads appear as downloads; pass them directly to data.ingest.
 - Prefer data.ingest -> data.contract -> query.duckdb for downloaded files and exports.

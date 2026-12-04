@@ -19,7 +19,12 @@ export const flowInputSlotSchema = z.object({
   description: z.string().optional(),
   required: z.boolean().optional(),
   shape: z.array(z.string()).optional(),
-  kind: z.enum(["text", "file", "folder", "connection", "date", "select"]).optional(),
+  /**
+   * What the person is asked for: a file, a folder, a date, a month (YYYY-MM), one of `options`, text, or a
+   * connection. "output" is the folder the flow saves its results in: the person does not have to give it; left
+   * empty, each run gets a new folder under the results folder (see resultsFolderFor in runner.ts).
+   */
+  kind: z.enum(["text", "file", "folder", "connection", "date", "select", "month", "output"]).optional(),
   options: z.array(z.string()).optional(),
 });
 

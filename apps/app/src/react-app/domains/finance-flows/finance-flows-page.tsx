@@ -14,7 +14,7 @@ import { patchStepInput, removeMapping, setMapping } from "@/finance/flows/autho
 import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
 import { plainErrorMessage } from "@/finance/journal/form-model";
-import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns, type FlowInputKind } from "./flows-overview";
+import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns, inputCanBeEmpty, type FlowInputKind } from "./flows-overview";
 import { JournalSection } from "./journal-section";
 import { PromptDialog, type PromptField } from "./prompt-dialog";
 import { FolderPickerDialog } from "./folder-picker-dialog";
@@ -34,7 +34,7 @@ type FlowSummary = {
   version: number;
   pack?: string;
   frozenHash?: string;
-  inputSlots?: Array<{ name: string; label: string; description?: string; required?: boolean }>;
+  inputSlots?: Array<{ name: string; label: string; description?: string; required?: boolean; kind?: FlowInputKind }>;
   steps?: FlowStep[];
 };
 
@@ -541,7 +541,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
     setBusy(flow.id); setMessage(""); setError(""); setFinishedRun(null);
     try {
       const inputs = flowPaths[flow.id] ?? {};
-      const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !inputs[slot.name]?.trim());
+      const missing = (flow.inputSlots ?? []).filter((slot) => !inputCanBeEmpty(slot) && !inputs[slot.name]?.trim());
       if (missing.length) throw new Error(`Missing input: ${missing.map((slot) => slot.label).join(", ")}`);
       const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary; paused?: { message?: string } };
       setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
@@ -1002,7 +1002,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           <h2 className="text-sm font-medium">Frozen flows</h2>
           {flows.length === 0 ? <p className="text-sm text-muted-foreground">No frozen flows yet. Draft one above or ask the agent to freeze one.</p> : flows.map((flow) => {
             const paths = flowPaths[flow.id] ?? {};
-            const missing = (flow.inputSlots ?? []).filter((slot) => slot.required !== false && !paths[slot.name]?.trim());
+            const missing = (flow.inputSlots ?? []).filter((slot) => !inputCanBeEmpty(slot) && !paths[slot.name]?.trim());
             return (
               <div key={`${flow.id}@${flow.version}`} className="border-y border-border py-4" data-flow-id={flow.id}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1088,8 +1088,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
             {evidence ? <p className="text-xs text-muted-foreground" data-flow-ledger-line>Ledger {(evidence as { verified?: boolean }).verified ? "verified" : "not verified"} · {((evidence as { ledger?: unknown[] }).ledger ?? []).length} events</p> : null}
             {selectedRun.error ? <p className="text-sm text-destructive">{selectedRun.error}</p> : null}
             <div className="space-y-2" data-flow-artifacts>
-              <h3 className="text-xs font-medium text-muted-foreground">Artifacts</h3>
-              {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded artifacts.</p> : (
+              <h3 className="text-xs font-medium text-muted-foreground">Results</h3>
+              {Object.entries(selectedRun.outputs ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">This run saved no files.</p> : (
                 <div className="divide-y divide-border border-y border-border">
                   {Object.entries(selectedRun.outputs ?? {}).flatMap(([name, output]) => {
                     if (Array.isArray(output)) {
