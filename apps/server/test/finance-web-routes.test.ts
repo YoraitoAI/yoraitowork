@@ -271,3 +271,15 @@ describe("web version: calling the finance server", () => {
     expect((failed as Error).message).toContain("The finance server said: out of memory reading Delivered Orders");
   }, 60_000);
 });
+
+describe("the desktop's server starts without the web workbench", () => {
+  test("finance-web.ts loads @openwork/finance-workbench only when a web Flows route needs it", async () => {
+    // The desktop app runs this server but does not ship the web workbench; a top-level import of it stopped the
+    // desktop app from starting ("Cannot find package '@openwork/finance-workbench'").
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(new URL("../src/finance-web.ts", import.meta.url), "utf8");
+    const runtimeImports = source.split(/\r?\n/).filter((line) => /^import\s/.test(line) && line.includes("@openwork/finance-workbench") && !/^import\s+type\s/.test(line));
+    expect(runtimeImports).toEqual([]);
+    expect(source).toContain('await import("@openwork/finance-workbench")');
+  });
+});

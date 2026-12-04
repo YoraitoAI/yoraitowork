@@ -130,11 +130,11 @@ export function safeUploadName(value: string | null): string {
 export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): void {
   const { routes, config, jsonResponse, readJsonBody, ensureWritable, requireClientScope } = options;
 
-  const workbench = () => {
+  const workbench = async () => {
     if (!financeWebAvailable()) {
       throw new ApiError(404, "finance_unavailable", "The Flows workbench is part of YoraitoWork and needs its finance server.");
     }
-    return financeWorkbench(config);
+    return await financeWorkbench(config);
   };
 
   addRoute(routes, "GET", "/finance/status", "client", async (ctx) => {
@@ -153,7 +153,7 @@ export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): vo
     const body = await readJsonBody(ctx.request) as { args?: unknown };
     const args = Array.isArray(body?.args) ? body.args : [];
     try {
-      return jsonResponse({ result: toJsonSafe(await workbench().dispatch(command, args)) ?? null });
+      return jsonResponse({ result: toJsonSafe(await (await workbench()).dispatch(command, args)) ?? null });
     } catch (error) {
       if (error instanceof ApiError) throw error;
       throw new ApiError(400, "finance_command_failed", errorMessage(error));
@@ -170,7 +170,7 @@ export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): vo
     if (declared > MAX_UPLOAD_BYTES) throw new ApiError(413, "too_large", "Files up to 50 MB can be uploaded.");
     const bytes = new Uint8Array(await ctx.request.arrayBuffer());
     if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new ApiError(413, "too_large", "Files up to 50 MB can be uploaded.");
-    const env = await workbench().clientEnv();
+    const env = await (await workbench()).clientEnv();
     const folder = join(dirname(env.YORAITO_RUN_DIR), "uploads", randomUUID());
     await mkdir(folder, { recursive: true });
     const path = join(folder, name);
@@ -182,7 +182,7 @@ export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): vo
   // inside the finance folder, the workspaces, authorized folders and YORAITO_WEB_ARTIFACT_ROOTS.
   addRoute(routes, "GET", "/finance/folders", "client", async (ctx) => {
     requireClientScope(ctx, READ_ONLY_SCOPE);
-    workbench();
+    await workbench();
     try {
       return jsonResponse(await financeFolderList(config, ctx.url.searchParams.get("path")?.trim() || null));
     } catch (error) {
@@ -203,7 +203,7 @@ export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): vo
     const redirectUri = financeOAuthRedirectUri();
     if (redirectUri) {
       try {
-        const started = await workbench().startConnectorOAuthRedirect(ctx.params.id, redirectUri);
+        const started = await (await workbench()).startConnectorOAuthRedirect(ctx.params.id, redirectUri);
         attempt.state = started.state;
         attempt.finish = started.finish;
         oauthAttempts.set(attemptId, attempt);
@@ -216,7 +216,7 @@ export function registerFinanceRoutes(options: RegisterFinanceRoutesOptions): vo
     oauthAttempts.set(attemptId, attempt);
     let gotUrl: (url: string) => void = () => undefined;
     const signInUrl = new Promise<string>((resolve) => { gotUrl = resolve; });
-    const running = workbench().financeConnectorOAuth(ctx.params.id, (url) => { gotUrl(url); });
+    const running = (await workbench()).financeConnectorOAuth(ctx.params.id, (url) => { gotUrl(url); });
     running.then(
       (result) => { attempt.status = "done"; attempt.result = result; },
       (error) => { attempt.status = "failed"; attempt.error = errorMessage(error); },
