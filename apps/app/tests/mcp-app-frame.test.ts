@@ -22,6 +22,32 @@ import { markCloudCredentialRefreshed } from "../src/react-app/domains/connectio
 // happy-dom 21 loads no iframe page by default, so frames would have no window to talk to.
 GlobalRegistrator.register({ url: "https://web.example/", settings: { enableIframePageLoading: true } })
 afterAll(() => GlobalRegistrator.unregister())
+
+// A chat App starts once its frame is on screen. happy-dom 21 has an IntersectionObserver but no layout, so it never
+// reports a frame on screen and no chat App would ever start. Here every frame is on screen when it is observed, unless
+// a test holds frames off screen and shows them itself.
+const offscreen: Array<() => void> = []
+let holdOffscreen = false
+class OnScreenIntersectionObserver {
+  readonly root = null
+  readonly rootMargin = "0px"
+  readonly thresholds = [0]
+  private connected = true
+  constructor(private readonly callback: IntersectionObserverCallback) {}
+  observe(target: Element) {
+    const show = () => {
+      if (!this.connected) return
+      this.callback([{ isIntersecting: true, target, intersectionRatio: 1 } as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+    }
+    if (holdOffscreen) offscreen.push(show)
+    else show()
+  }
+  unobserve() {}
+  disconnect() { this.connected = false }
+  takeRecords() { return [] }
+}
+Reflect.set(globalThis, "IntersectionObserver", OnScreenIntersectionObserver)
+Reflect.set(window, "IntersectionObserver", OnScreenIntersectionObserver)
 const { MessageListProvider } = await import("../src/components/chat/message-list-provider")
 const { WorkspaceProvider } = await import("../src/react-app/shell/workspace-provider")
 const { useUiStateStore } = await import("../src/react-app/shell/ui-state-store")
@@ -231,6 +257,35 @@ describe("MCP App startup scheduling", () => {
       expect(call.mock.calls[0][1].approved).toBeUndefined()
       expect(host.failures).toEqual([])
     } finally { call.mockRestore(); await host.dispose() }
+  })
+
+  test("a chat App off screen does not start until it is scrolled into view; a dashboard tile starts at once", async () => {
+    holdOffscreen = true
+    const host = await startupFixture()
+    try {
+      await host.render([0])
+      expect(host.frame(0).getAttribute("src")).toBeNull()
+      expect(host.sandboxSpy).toHaveBeenCalledTimes(1)
+      await act(async () => { for (const show of offscreen.splice(0)) show() })
+      expect(host.frame(0).getAttribute("src")).toBe("about:blank#render-0")
+    } finally {
+      holdOffscreen = false
+      offscreen.splice(0)
+      await host.advance(10_000)
+      await host.dispose()
+    }
+    holdOffscreen = true
+    const dashboard = await startupFixture({ presentation: "dashboard" })
+    try {
+      await dashboard.render([0])
+      expect(dashboard.frame(0).getAttribute("src")).toBe("about:blank#render-0")
+      expect(offscreen).toHaveLength(0)
+    } finally {
+      holdOffscreen = false
+      offscreen.splice(0)
+      await dashboard.advance(10_000)
+      await dashboard.dispose()
+    }
   })
 
   test("starts at most two Apps across workspaces and advances FIFO only after initialization", async () => {
