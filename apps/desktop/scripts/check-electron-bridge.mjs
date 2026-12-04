@@ -12,7 +12,9 @@ const electronMainPath = resolve(desktopRoot, "electron/main.mjs");
 const desktopBridgeSource = readFileSync(desktopBridgePath, "utf8");
 const electronMainSource = readFileSync(electronMainPath, "utf8");
 
-const destructure = desktopBridgeSource.match(/const\s*\{([\s\S]*?)\}\s*=\s*desktopBridge;/);
+// The export destructure starts a line and holds only names; an earlier `const { x } = await import(...)` inside a
+// function must not be taken as its start.
+const destructure = desktopBridgeSource.match(/^const\s*\{([^{}]*)\}\s*=\s*desktopBridge;/m);
 if (!destructure?.[1]) {
   throw new Error(`Could not find desktopBridge export destructure in ${desktopBridgePath}`);
 }
