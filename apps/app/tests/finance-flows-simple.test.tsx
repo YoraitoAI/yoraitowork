@@ -37,12 +37,12 @@ const APPROVED = { id: "appr-2", runId: "run_approved_2", stepId: "write", actio
 const RUN_OK = { runId: "run_ok_3", flowId: "monthly-billing-run", flowVersion: 2, finishedAt: "2026-11-10T16:42:00Z", runHash: "9f8e7d6c5b4a39281716151413121110", status: "ok" };
 const RUN_BAD = { runId: "run_bad_4", flowId: "monthly-billing-run", flowVersion: 2, finishedAt: "2026-11-09T09:00:00Z", runHash: "00112233445566778899aabbccddeeff", status: "failed", error: "The usage file is missing the Units column." };
 
-async function mount(options: { simple: boolean; roles?: string[]; empty?: boolean; picked?: string | null }, calls: Call[] = []) {
+async function mount(options: { simple: boolean; roles?: string[]; empty?: boolean; picked?: string | null; flows?: unknown[] }, calls: Call[] = []) {
   (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
     invokeDesktop: async (command: string, ...args: unknown[]) => {
       calls.push({ command, args });
       if (command === "pickFile") return options.picked ?? null;
-      if (command === "financeFlowList") return options.empty ? [] : [FLOW];
+      if (command === "financeFlowList") return options.empty ? [] : options.flows ?? [FLOW];
       if (command === "financeFlowApprovals") return options.empty ? [] : [PENDING, APPROVED];
       if (command === "financeFlowRuns") return options.empty ? [] : [RUN_OK, RUN_BAD];
       if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeConnectorList"].includes(command)) return [];
@@ -145,6 +145,35 @@ describe("the plain Flows page", () => {
     const note = container.querySelector<HTMLInputElement>("#flow-monthly-billing-run-note");
     expect(note).not.toBeNull();
     expect(note?.parentElement?.querySelector("button")).toBeNull();
+    await done();
+  });
+
+  test("a month gets a month picker, and the results folder is not asked for: Run waits only for the files", async () => {
+    const monthly = {
+      ...FLOW, id: "monthly-close", name: "Monthly close",
+      inputSlots: [
+        { name: "ledger", label: "Ledger export", required: true, kind: "file" },
+        { name: "month", label: "Month", required: true, kind: "month" },
+        { name: "results", label: "Folder for the results", required: true, kind: "output" },
+      ],
+    };
+    const { container, done } = await mount({ simple: true, flows: [monthly], picked: "C:\clients\example\ledger.xlsx" });
+    const row = container.querySelector("[data-flow-id]");
+    const buttons = () => [...(row?.querySelectorAll("button") ?? [])];
+    expect(container.querySelector<HTMLInputElement>("#flow-monthly-close-month")?.type).toBe("month");
+    const results = container.querySelector<HTMLInputElement>("#flow-monthly-close-results");
+    expect(results?.placeholder).toBe("A new folder in Documents, YoraitoWork results");
+    expect(buttons().map(text)).toContain("Choose another folder");
+    // The file and the month are needed; the results folder is made by the run.
+    await act(async () => { buttons().find((button) => text(button) === "Choose file")?.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    const month = container.querySelector<HTMLInputElement>("#flow-monthly-close-month")!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(month, "2026-11");
+      month.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(buttons().find((button) => text(button) === "Run")?.disabled).toBe(false);
     await done();
   });
 
