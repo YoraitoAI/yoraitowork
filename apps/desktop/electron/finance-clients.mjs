@@ -39,8 +39,11 @@ export function createClientRegistry(root) {
   const clientEnv = async (id) => {
     const selected = id ?? await activeId();
     const base = path.join(clientsRoot, selected);
+    const name = (await read()).find((client) => client.id === selected)?.name;
     return {
       YORAITO_CLIENT_ID: selected,
+      // Names the client's folder under the results folder a flow saves to when the person does not choose one.
+      ...(name ? { YORAITO_CLIENT_NAME: String(name) } : {}),
       YORAITO_FLOW_DIR: path.join(base, "flows"),
       YORAITO_RUN_DIR: path.join(base, "runs"),
       YORAITO_RUN_STATE_DIR: path.join(base, "run-states"),
