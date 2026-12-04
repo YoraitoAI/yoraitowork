@@ -169,7 +169,7 @@ export function FlowsList(props: {
                   );
                   return (
                     <div key={slot.name} className="flex items-center gap-2 text-xs">
-                      <label className="w-40 shrink-0 truncate text-muted-foreground" htmlFor={`flow-${flow.id}-${slot.name}`} title={slot.label}>{label}</label>
+                      <label className="w-48 shrink-0 break-words text-muted-foreground" htmlFor={`flow-${flow.id}-${slot.name}`} title={slot.label}>{label}</label>
                       {control}
                       {props.canChoose && (kind === "file" || kind === "folder" || kind === "output") ? <Button size="sm" variant="outline" disabled={Boolean(props.busy)} onClick={() => props.onChoose(flow.id, slot.name, kind === "output" ? "folder" : kind)}>{value ? `Change (${baseName(value)})` : kind === "file" ? "Choose file" : kind === "output" ? "Choose another folder" : "Choose folder"}</Button> : null}
                     </div>
