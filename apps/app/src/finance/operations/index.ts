@@ -5,6 +5,7 @@ export { billOfEntryOperations, billOfEntryReadTool, icegateBillOfEntrySpec, par
 export { documentLayoutTool, documentReadLayoutTool, layoutFormOperations, layoutSpecSchema, readLayoutForm, type LayoutSpec } from "./layout-form";
 export { landedCostOperations, landedCostRegisterTool } from "./landed-cost";
 export { allocateCosts, allocateCostsTool, allocationOperations, allocationRequestSchema, type AllocationRequest, type AllocationResult } from "./allocation";
+export { buildStockVouchers, stockVoucherOperations, stockVouchersTool, type StockVouchersInput, type StockVouchersOutput } from "./stock-vouchers";
 export { decisionApplyTool, decisionGetTool, decisionListTool, decisionOperations, decisionRecordTool, decisionSaveTool } from "./decision";
 export { browserActionsTool, browserOperations, browserRunTool } from "./browser";
 export { workbookTemplateOperations, workbookTemplateTool } from "./workbook-template";
