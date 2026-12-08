@@ -2,6 +2,8 @@ import type { ModelRef, SuggestedPlugin } from "./types";
 import { t } from "../i18n";
 import { getDenMcpUrl } from "./lib/den";
 import { canonicalMcpServerName } from "./mcp";
+import { isYoraitoDistribution } from "./lib/distribution";
+import { isWindowsPlatform } from "./utils";
 import {
   BUILT_IN_OPENWORK_EXTENSION_MANIFESTS,
   extensionContribution,
@@ -95,7 +97,95 @@ export function getMcpServerName(entry: McpDirectoryInfo): string {
   return canonicalMcpServerName(entry.name);
 }
 
+const YORAITO_MCP_TOOLS: McpDirectoryInfo[] = [
+  {
+    name: "Model Diff",
+    serverName: "yoraito-model-diff",
+    description: "Compare two Excel or CSV models on this computer and show what changed. Requires the yoraito-model-diff-mcp command.",
+    type: "local",
+    command: ["yoraito-model-diff-mcp"],
+    oauth: false,
+    kind: "mcp",
+    iconSrc: "/yoraito-mark.svg",
+  },
+  {
+    id: "yoraito-sync",
+    name: "Sync",
+    serverName: "yoraito-sync",
+    description: "Read the dated copy of a company's books that Yoraito Sync keeps on this computer. Requires the yoraito-sync command; start Sync before the first call.",
+    type: "local",
+    command: ["yoraito-sync", "mcp"],
+    oauth: false,
+    kind: "mcp",
+    iconSrc: "/yoraito-mark.svg",
+  },
+];
+
+// The five desktop packs ship a one-file console server in their alpha.2 installers.
+// Their command is an installed path, not a PATH name, so the desktop resolves it
+// from the registry's discover.win before the MCP config is written.
+const YORAITO_WINDOWS_MCP_TOOLS: McpDirectoryInfo[] = [
+  {
+    id: "yoraito-reporting",
+    name: "Reporting",
+    serverName: "yoraito-reporting",
+    description: "KPIs, variance, statements and board packs from the local reporting lake. Requires the alpha.2 Reporting installer.",
+    type: "local",
+    command: ["yoraito-reporting-mcp"],
+    oauth: false,
+    kind: "mcp",
+    iconSrc: "/yoraito-mark.svg",
+  },
+  {
+    id: "yoraito-tax",
+    name: "Tax",
+    serverName: "yoraito-tax",
+    description: "US individual tax preparation from the local tax data. Requires the alpha.2 Tax installer.",
+    type: "local",
+    command: ["yoraito-tax-mcp"],
+    oauth: false,
+    kind: "mcp",
+    iconSrc: "/yoraito-mark.svg",
+  },
+  {
+    id: "yoraito-recon",
+    name: "Recon",
+    serverName: "yoraito-recon",
+    description: "Match GL, bank, subledger and processor files and review exceptions. Requires the alpha.2 Recon installer.",
+    type: "local",
+    command: ["yoraito-recon-mcp"],
+    oauth: false,
+    kind: "mcp",
+    iconSrc: "/yoraito-mark.svg",
+  },
+  {
+    id: "yoraito-captable",
+    name: "Cap Table",
+    serverName: "yoraito-captable",
+    description: "Equity, grants, vesting, SAFEs, rounds and 409A checks on this computer. Requires the alpha.2 Cap Table installer.",
+    type: "local",
+    command: ["yoraito-captable-mcp"],
+    oauth: false,
+    kind: "mcp",
+    iconSrc: "/yoraito-mark.svg",
+  },
+  {
+    id: "yoraito-expenses",
+    name: "Expenses",
+    serverName: "yoraito-expenses",
+    description: "Read expenses and budgets and record proposals for a person to approve. Requires the alpha.2 Expenses installer and a running Expenses app.",
+    type: "local",
+    command: ["yoraito-expenses-mcp"],
+    oauth: false,
+    kind: "mcp",
+    iconSrc: "/yoraito-mark.svg",
+  },
+];
+
 export const MCP_QUICK_CONNECT: McpDirectoryInfo[] = [
+  ...(isYoraitoDistribution()
+    ? [...YORAITO_MCP_TOOLS, ...(isWindowsPlatform() ? YORAITO_WINDOWS_MCP_TOOLS : [])]
+    : []),
   {
     get name() { return t("mcp.quick_connect_notion_title"); },
     serverName: "notion",

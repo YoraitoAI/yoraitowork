@@ -436,6 +436,16 @@ export function createConnectionsStore(options: {
       const command = await resolveDesktopCommand("getOpenworkUiMcpCommand");
       return command ?? entry.command;
     }
+    if (entry.id?.startsWith("yoraito-")) {
+      try {
+        const resolved = await window.__OPENWORK_ELECTRON__?.invokeDesktop?.("resolveYoraitoToolMcp", entry.id);
+        if (Array.isArray(resolved) && resolved.length > 0 && resolved.every((part) => typeof part === "string")) {
+          return resolved;
+        }
+      } catch {
+        // Fall back to the catalogue command; the connect error will name the missing server.
+      }
+    }
     return entry.command;
   };
 
