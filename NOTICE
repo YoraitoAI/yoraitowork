@@ -1,0 +1,31 @@
+# NOTICE
+
+YoraitoWork
+Copyright (c) 2026 Yoraito
+
+YoraitoWork is a fork of OpenWork. The OpenWork core is:
+
+    Copyright (c) 2026 Different AI, Inc.
+    Licensed under the MIT License. See LICENSE and LICENSES/MIT.txt.
+
+The OpenWork Enterprise Edition tree (`ee/`), OpenWork Den, the MCP gateway and the
+organization control plane are not included in this distribution. The removals are
+listed in the repository at `docs/yoraito/SUBTRACTIONS.md`.
+
+Major third-party components included in the desktop app:
+
+- OpenCode — MIT License
+- Electron — MIT License
+- better-sqlite3 — MIT License
+- DuckDB — MIT License
+- Tesseract.js, tesseract.js-core and the bundled language data — Apache License 2.0
+  (the trained data carries its own notices in its package)
+- JavaScript packages bundled in the finance MCP (`resources/finance-mcp/node_modules`)
+  — under the licenses stated in their package metadata and the notices shipped
+  with each package
+- The Tally connector, when included, is built from yoraito-core and carries its
+  own notices
+
+The full text of the MIT and OpenWork Enterprise Edition licenses is in
+`LICENSES/`. Other components remain under their own licenses. Nothing in this
+notice changes those terms.
