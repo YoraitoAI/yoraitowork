@@ -18,8 +18,20 @@ extraResources:
     to: finance-mcp/node_modules
     filter:
       - "**/*"
+  # License and attribution files travel with the binary, not just the repository.
+  - from: ../../LICENSE
+    to: LICENSE
+  - from: ../../NOTICE
+    to: NOTICE
+  - from: ../../LICENSES
+    to: LICENSES
 mac:
   icon: resources/icons/yoraito.icns
+  category: public.app-category.finance
+  extendInfo:
+    NSMicrophoneUsageDescription: YoraitoWork uses the microphone when you allow a page to access audio input.
+    NSAppleEventsUsageDescription: YoraitoWork controls this app with a script when you approve a computer use task.
+    NSSpeechRecognitionUsageDescription: YoraitoWork turns your speech into text on this Mac when you dictate a message.
 linux:
   icon: resources/icons/yoraito
   executableName: yoraitowork

@@ -252,9 +252,9 @@ if (BLANK_SLATE_LAUNCH.enabled || process.env.OPENWORK_ELECTRON_USE_MOCK_KEYCHAI
   // system keychain normally.
   app.commandLine.appendSwitch("use-mock-keychain");
 }
-const RELEASE_DOWNLOAD_BASE_URL = "https://github.com/different-ai/openwork/releases/latest/download";
-const RELEASE_PAGE_URL = "https://github.com/different-ai/openwork/releases/latest";
-const DOCS_PAGE_URL = "https://openworklabs.com/docs";
+const RELEASE_DOWNLOAD_BASE_URL = DESKTOP_DISTRIBUTION.releaseDownloadBaseUrl;
+const RELEASE_PAGE_URL = DESKTOP_DISTRIBUTION.releasePageUrl;
+const DOCS_PAGE_URL = DESKTOP_DISTRIBUTION.docsUrl;
 const applicationMenu = createApplicationMenu({
   appName: APP_NAME,
   docsUrl: DOCS_PAGE_URL,
@@ -3313,7 +3313,7 @@ or use: pnpm dev:worktree`);
     if (quitInProgress()) return;
     dialog.showErrorBox(
       `${APP_NAME} could not start`,
-      "OpenWork hit an unexpected startup error. Quit and reopen the app. If it continues, switch to a Stable build and share the diagnostics with support.",
+      `${APP_NAME} hit an unexpected startup error. Quit and reopen the app. If it continues, share the diagnostics with support.`,
     );
     app.quit();
   });

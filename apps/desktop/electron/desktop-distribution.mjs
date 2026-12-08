@@ -5,6 +5,9 @@ export const PUBLIC_DESKTOP_DISTRIBUTION = Object.freeze({
   protocolScheme: "openwork",
   requireSignin: false,
   requireActivation: false,
+  docsUrl: "https://openworklabs.com/docs",
+  releasePageUrl: "https://github.com/different-ai/openwork/releases/latest",
+  releaseDownloadBaseUrl: "https://github.com/different-ai/openwork/releases/latest/download",
 });
 
 export const CLOUD_DESKTOP_DISTRIBUTION = Object.freeze({
@@ -14,6 +17,9 @@ export const CLOUD_DESKTOP_DISTRIBUTION = Object.freeze({
   protocolScheme: "openwork",
   requireSignin: true,
   requireActivation: false,
+  docsUrl: "https://openworklabs.com/docs",
+  releasePageUrl: "https://github.com/different-ai/openwork/releases/latest",
+  releaseDownloadBaseUrl: "https://github.com/different-ai/openwork/releases/latest/download",
 });
 
 export const YORAITO_DESKTOP_DISTRIBUTION = Object.freeze({
@@ -23,6 +29,9 @@ export const YORAITO_DESKTOP_DISTRIBUTION = Object.freeze({
   protocolScheme: "yoraitowork",
   requireSignin: false,
   requireActivation: false,
+  docsUrl: "https://yoraito.ai",
+  releasePageUrl: "https://github.com/YoraitoAI/yoraitowork/releases/latest",
+  releaseDownloadBaseUrl: "https://github.com/YoraitoAI/yoraitowork/releases/latest/download",
 });
 
 export const ENTERPRISE_DESKTOP_DISTRIBUTION = Object.freeze({
@@ -32,6 +41,9 @@ export const ENTERPRISE_DESKTOP_DISTRIBUTION = Object.freeze({
   protocolScheme: "openwork",
   requireSignin: true,
   requireActivation: true,
+  docsUrl: "https://openworklabs.com/docs",
+  releasePageUrl: "https://github.com/different-ai/openwork/releases/latest",
+  releaseDownloadBaseUrl: "https://github.com/different-ai/openwork/releases/latest/download",
 });
 
 function normalizeFlavor(value) {
