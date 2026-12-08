@@ -1,12 +1,12 @@
 {
   "name": "@openwork/desktop",
   "private": true,
-  "version": "0.0.0-dev",
-  "desktopName": "com.differentai.openwork",
-  "description": "OpenWork desktop shell",
+  "version": "0.1.0-alpha.1",
+  "desktopName": "com.yoraito.work",
+  "description": "YoraitoWork \u2014 local-first finance agent workspace",
   "author": {
-    "name": "OpenWork",
-    "email": "support@openworklabs.com"
+    "name": "Yoraito",
+    "email": "hello@yoraito.ai"
   },
   "main": "electron/main.mjs",
   "type": "module",
