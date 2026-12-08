@@ -2208,6 +2208,26 @@ const desktopCommandHandlers = {
         OPENWORK_UI_CONTROL_DISCOVERY: path.join(app.getPath("userData"), "openwork-ui-control.json"),
       };
   },
+  "resolveYoraitoToolMcp": async (event, ...args) => {
+      const id = String(args[0] ?? "");
+      const base = process.env.LOCALAPPDATA?.trim();
+      if (!base) return null; // the five pack installers are Windows-only for now
+      const installs = {
+        "yoraito-sync": ["Yoraito Sync", "yoraito-sync", ["mcp"]],
+        "yoraito-reporting": ["Yoraito Reporting", "yoraito-reporting-mcp", []],
+        "yoraito-tax": ["Yoraito Tax", "yoraito-tax-mcp", []],
+        "yoraito-recon": ["Yoraito Recon", "yoraito-recon-mcp", []],
+        "yoraito-captable": ["Yoraito Cap Table", "yoraito-captable-mcp", []],
+        "yoraito-expenses": ["Yoraito Expenses", "yoraito-expenses-mcp", []],
+      };
+      const install = installs[id];
+      if (!install) return null;
+      const [appDir, executable, extraArgs] = install;
+      const command = extraArgs.length > 0
+        ? path.join(base, "Programs", appDir, `${executable}.exe`)
+        : path.join(base, "Programs", appDir, "resources", "mcp", `${executable}.exe`);
+      return existsSync(command) ? [command, ...extraArgs] : null;
+  },
   "computerSnapshot": async (event, sessionId) => {
       assertComputerSender(event);
       return computerControl.snapshot({ sessionId: String(sessionId ?? "") });
