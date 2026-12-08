@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createOpenworkServerClient, isLoopbackOpenworkServerUrl, readOpenworkServerSettings } from "@/app/lib/openwork-server";
 import { isDesktopRuntime } from "@/app/utils";
 import { useLocal } from "@/react-app/kernel/local-provider";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 
 const RETRY_DELAYS_MS = [1_000, 5_000, 15_000];
 
@@ -19,7 +20,7 @@ function localServer() {
  */
 export function FreeAutoAnalyticsBridge() {
   const { prefs } = useLocal();
-  const enabled = prefs.analyticsEnabled;
+  const enabled = prefs.analyticsEnabled && !isYoraitoDistribution();
   const [server, setServer] = useState(localServer);
 
   useEffect(() => {

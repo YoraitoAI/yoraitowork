@@ -18,6 +18,13 @@ const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const nodeCmd = process.execPath;
 // Only the YoraitoWork build bundles the finance MCP (it needs bun to build).
 const buildFinanceMcp = process.argv.includes("--yoraito");
+// YoraitoWork sends no product analytics. An empty key keeps the upstream
+// PostHog key out of the renderer bundle; the renderer also blocks analytics
+// by distribution at runtime.
+const rendererBuildEnv = {
+  OPENWORK_ELECTRON_BUILD: "1",
+  ...(buildFinanceMcp ? { VITE_OPENWORK_POSTHOG_KEY: "" } : {}),
+};
 
 function needsShell(command) {
   return process.platform === "win32" && /\.(cmd|bat)$/i.test(command);
@@ -77,9 +84,7 @@ run(pnpmCmd, ["--filter", "@openwork/headless-threads", "build"], repoRoot);
 // OPENWORK_ELECTRON_BUILD tells Vite to emit relative asset paths so
 // index.html resolves /assets/* correctly when loaded via file:// from
 // inside the packaged .app bundle.
-run(pnpmCmd, ["--filter", "@openwork/app", "build"], repoRoot, {
-  OPENWORK_ELECTRON_BUILD: "1",
-});
+run(pnpmCmd, ["--filter", "@openwork/app", "build"], repoRoot, rendererBuildEnv);
 if (buildFinanceMcp) {
   run(pnpmCmd, ["--filter", "@openwork/app", "build:finance-mcp"], repoRoot);
   cpSync(
