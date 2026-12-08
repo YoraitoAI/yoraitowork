@@ -2,6 +2,8 @@
 
 **Status:** unsigned `--dir` build succeeded and launches on macOS. Signed DMG/notarization and first-run workspace are still pending.
 
+The release plan and gap tracker are in [`RELEASE-PLAN.md`](RELEASE-PLAN.md).
+
 ## What went wrong
 
 A hand-copied `/Applications/OpenWork.app` was renamed to YoraitoWork. That invalidates the sealed code signature and does not create a distinct app identity (bundle ID, helper apps, user data, protocol). macOS correctly reported it as damaged. **Do not copy or patch a signed `.app` to make a product build.** It also cannot run alongside the real OpenWork app safely.
