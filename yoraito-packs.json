@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "comment": "Yoraito packs the workspace can attach over MCP. Work never reads a pack database directly; the pack's own UI keeps approvals, payments and postings. mcpAvailable is true only when the current release exposes a command Work can start.",
+  "packs": [
+    {
+      "id": "model-diff",
+      "name": "Model Diff",
+      "desktopId": "model-diff",
+      "kind": "mcp",
+      "version": "0.1.0-alpha",
+      "minWorkVersion": "0.1.0-alpha.1",
+      "mcpAvailable": true,
+      "mcp": {
+        "transport": "stdio",
+        "command": "yoraito-model-diff-mcp",
+        "args": []
+      },
+      "data": "files chosen by the user",
+      "humanApproval": false,
+      "note": "The standalone command is in the Python package and the Claude suite; the desktop app does not put it on PATH."
+    },
+    {
+      "id": "sync",
+      "name": "Sync",
+      "desktopId": "sync",
+      "kind": "mcp",
+      "version": "0.1.0-alpha.2",
+      "minWorkVersion": "0.1.0-alpha.1",
+      "mcpAvailable": true,
+      "mcp": {
+        "transport": "stdio",
+        "command": "yoraito-sync",
+        "args": [
+          "mcp"
+        ],
+        "start": "yoraito-sync serve",
+        "health": "http://127.0.0.1:8765/api/health"
+      },
+      "data": "~/.yoraito/sync and ~/.yoraito/storage",
+      "humanApproval": false,
+      "note": "On Windows the installed app is %LOCALAPPDATA%/Programs/Yoraito Sync/yoraito-sync.exe; use it with the mcp argument if yoraito-sync is not on PATH.",
+      "discover": {
+        "win": "%LOCALAPPDATA%/Programs/Yoraito Sync/yoraito-sync.exe"
+      }
+    },
+    {
+      "id": "reporting",
+      "name": "Reporting",
+      "desktopId": "reporting",
+      "kind": "mcp",
+      "version": "0.1.0-alpha.2",
+      "minWorkVersion": "0.1.0-alpha.1",
+      "mcpAvailable": true,
+      "mcp": {
+        "transport": "stdio",
+        "command": "yoraito-reporting-mcp",
+        "args": []
+      },
+      "data": "~/.yoraito/reporting and ~/.yoraito/storage",
+      "humanApproval": false,
+      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "discover": {
+        "win": "%LOCALAPPDATA%/Programs/Yoraito Reporting/resources/mcp/yoraito-reporting-mcp.exe"
+      }
+    },
+    {
+      "id": "tax",
+      "name": "Tax",
+      "desktopId": "tax",
+      "kind": "mcp",
+      "version": "0.1.0-alpha.2",
+      "minWorkVersion": "0.1.0-alpha.1",
+      "mcpAvailable": true,
+      "mcp": {
+        "transport": "stdio",
+        "command": "yoraito-tax-mcp",
+        "args": []
+      },
+      "data": "~/.yoraito/tax",
+      "humanApproval": true,
+      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "discover": {
+        "win": "%LOCALAPPDATA%/Programs/Yoraito Tax/resources/mcp/yoraito-tax-mcp.exe"
+      }
+    },
+    {
+      "id": "recon",
+      "name": "Recon",
+      "desktopId": "recon",
+      "kind": "mcp",
+      "version": "0.1.0-alpha.2",
+      "minWorkVersion": "0.1.0-alpha.1",
+      "mcpAvailable": true,
+      "mcp": {
+        "transport": "stdio",
+        "command": "yoraito-recon-mcp",
+        "args": []
+      },
+      "data": "~/.yoraito-recon",
+      "humanApproval": true,
+      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "discover": {
+        "win": "%LOCALAPPDATA%/Programs/Yoraito Recon/resources/mcp/yoraito-recon-mcp.exe"
+      }
+    },
+    {
+      "id": "captable",
+      "name": "Cap Table",
+      "desktopId": "captable",
+      "kind": "mcp",
+      "version": "0.1.0-alpha.2",
+      "minWorkVersion": "0.1.0-alpha.1",
+      "mcpAvailable": true,
+      "mcp": {
+        "transport": "stdio",
+        "command": "yoraito-captable-mcp",
+        "args": []
+      },
+      "data": "~/.yoraito/captable",
+      "humanApproval": true,
+      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "discover": {
+        "win": "%LOCALAPPDATA%/Programs/Yoraito Cap Table/resources/mcp/yoraito-captable-mcp.exe"
+      }
+    },
+    {
+      "id": "expenses",
+      "name": "Expenses",
+      "desktopId": "expenses",
+      "kind": "mcp",
+      "version": "0.1.0-alpha.2",
+      "minWorkVersion": "0.1.0-alpha.1",
+      "mcpAvailable": true,
+      "mcp": {
+        "transport": "stdio",
+        "command": "yoraito-expenses-mcp",
+        "args": [],
+        "start": "yoraito-expenses serve",
+        "health": "http://127.0.0.1:8787/api/health",
+        "keyFile": "~/.yoraito/expenses/install-key"
+      },
+      "data": "~/.yoraito/expenses",
+      "humanApproval": true,
+      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "discover": {
+        "win": "%LOCALAPPDATA%/Programs/Yoraito Expenses/resources/mcp/yoraito-expenses-mcp.exe"
+      }
+    },
+    {
+      "id": "evidence",
+      "name": "Evidence",
+      "desktopId": "evidence",
+      "kind": "cli",
+      "version": "1.0.0-rc.1",
+      "minWorkVersion": "0.1.0-alpha.1",
+      "mcpAvailable": false,
+      "mcp": null,
+      "command": "yoraito-evidence",
+      "data": "evidence workspace chosen by the user",
+      "humanApproval": true,
+      "note": "CLI and standalone verifier first; an MCP pack needs a configured workspace root."
+    }
+  ]
+}
