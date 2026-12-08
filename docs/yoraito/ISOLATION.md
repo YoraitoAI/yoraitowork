@@ -104,3 +104,16 @@ Tested against the installed build with a hosted model, 2026-11-06:
 ## What is deliberately not restricted
 
 YoraitoWork keeps OpenWork's capabilities. Decision (2026-11-07): the agent's shell and browser tools, and the cloud model providers it can use, keep their internet access. Local-only here means the app's own windows and the OpenWork Cloud control plane are closed off and web tools ask first; it is not a network sandbox, and the shell and browser tools are not behind a host allowlist. Accounting work gets its guarantees from repeatable, auditable flows (write-once snapshots, recorded sources, frozen steps, shape checks), not from removing tools.
+
+## No product analytics
+
+YoraitoWork keeps the renderer's upstream analytics code but never initializes it:
+
+- `isAnalyticsEnabled()` and `flushAnalytics()` return early when the distribution is `yoraito`.
+- The packaged build compiles the PostHog key out (`VITE_OPENWORK_POSTHOG_KEY=`).
+- Settings > Privacy hides the analytics toggle.
+- The free-Auto analytics bridge reports `off` regardless of the stored preference.
+- The desktop Sentry config is only active when a DSN is injected; YoraitoWork builds do not inject one.
+
+The local inspector still records analytics event names locally for evals. Nothing is sent to PostHog,
+Sentry or OpenWork.

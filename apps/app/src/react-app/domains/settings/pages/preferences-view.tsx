@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 
 import { t } from "@/i18n";
 import { isElectronRuntime } from "@/app/utils";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { isLinkOpenDestination, type LinkOpenDestination } from "@/react-app/kernel/local-preferences-storage";
 import {
   DESKTOP_NOTIFICATION_PREFERENCE_VALUES,
@@ -268,27 +269,29 @@ export function PreferencesView(props: PreferencesViewProps) {
         </LayoutSection>
       ) : null}
 
-      <LayoutSection>
-        <LayoutSectionHeader>
-          <LayoutSectionTitle>{t("settings.privacy_title")}</LayoutSectionTitle>
-          <LayoutSectionDescription>{t("settings.privacy_section_desc")}</LayoutSectionDescription>
-        </LayoutSectionHeader>
+      {isYoraitoDistribution() ? null : (
+        <LayoutSection>
+          <LayoutSectionHeader>
+            <LayoutSectionTitle>{t("settings.privacy_title")}</LayoutSectionTitle>
+            <LayoutSectionDescription>{t("settings.privacy_section_desc")}</LayoutSectionDescription>
+          </LayoutSectionHeader>
 
-        <LayoutSectionItem>
-          <LayoutSectionItemHeader>
-            <LayoutSectionItemTitle>{t("settings.analytics_toggle")}</LayoutSectionItemTitle>
-            <LayoutSectionItemDescription>{t("settings.analytics_toggle_desc")}</LayoutSectionItemDescription>
-            <LayoutSectionItemHeaderActions>
-              <Switch
-                aria-label={t("settings.analytics_toggle")}
-                checked={props.analyticsEnabled}
-                disabled={props.busy}
-                onCheckedChange={props.onToggleAnalytics}
-              />
-            </LayoutSectionItemHeaderActions>
-          </LayoutSectionItemHeader>
-        </LayoutSectionItem>
-      </LayoutSection>
+          <LayoutSectionItem>
+            <LayoutSectionItemHeader>
+              <LayoutSectionItemTitle>{t("settings.analytics_toggle")}</LayoutSectionItemTitle>
+              <LayoutSectionItemDescription>{t("settings.analytics_toggle_desc")}</LayoutSectionItemDescription>
+              <LayoutSectionItemHeaderActions>
+                <Switch
+                  aria-label={t("settings.analytics_toggle")}
+                  checked={props.analyticsEnabled}
+                  disabled={props.busy}
+                  onCheckedChange={props.onToggleAnalytics}
+                />
+              </LayoutSectionItemHeaderActions>
+            </LayoutSectionItemHeader>
+          </LayoutSectionItem>
+        </LayoutSection>
+      )}
 
     </LayoutStack>
   );
