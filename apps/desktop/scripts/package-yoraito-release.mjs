@@ -45,7 +45,7 @@ function makeZip(target) {
 }
 
 if (process.platform !== "darwin") throw new Error("Yoraito release packaging runs on macOS only.");
-if (!existsSync(appPath)) throw new Error("Build the app first with package-yoraito-dev.mjs.");
+if (!existsSync(appPath)) throw new Error("Build the app first with package:yoraito:dir.");
 
 const requestedIdentity = process.env.YORAITO_RELEASE_IDENTITY?.trim() || process.env.YORAITO_SIGN_IDENTITY?.trim() || "-";
 const identity = requestedIdentity === "-" ? "-" : requestedIdentity;
@@ -54,7 +54,7 @@ const requireNotarized = process.env.YORAITO_REQUIRE_NOTARIZED === "1";
 if (notarize && identity === "-") throw new Error("Notarization requires a Developer ID signing identity, not ad-hoc signing.");
 
 mkdirSync(output, { recursive: true });
-for (const name of ["YoraitoWork.dmg", "YoraitoWork.zip", "latest-mac.yml", "release.json"]) rmSync(join(output, name), { force: true });
+for (const name of ["YoraitoWork.dmg", "YoraitoWork.zip", "latest-mac.yml", "release.json", "release-mac-arm64.json"]) rmSync(join(output, name), { force: true });
 
 signApp(identity);
 if (notarize) {
@@ -85,6 +85,8 @@ if (notarize) {
 
 const dmgHash = sha256(dmg);
 const zipHash = sha256(zip);
+writeFileSync(`${dmg}.sha256`, `${dmgHash} *${basename(dmg)}\n`);
+writeFileSync(`${zip}.sha256`, `${zipHash} *${basename(zip)}\n`);
 const release = {
   product: "YoraitoWork",
   version,
@@ -96,7 +98,7 @@ const release = {
   zip: { path: zip, sha256: zipHash, bytes: readFileSync(zip).byteLength },
   createdAt: new Date().toISOString(),
 };
-writeFileSync(join(output, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
+writeFileSync(join(output, "release-mac-arm64.json"), `${JSON.stringify(release, null, 2)}\n`);
 writeFileSync(join(output, "latest-mac.yml"), [
   `version: ${version}`,
   "files:",
