@@ -159,5 +159,5 @@ const release = {
   artifacts,
   createdAt: new Date().toISOString(),
 };
-writeFileSync(join(output, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
+writeFileSync(join(output, "release-windows-x64.json"), `${JSON.stringify(release, null, 2)}\n`);
 console.log(JSON.stringify({ ok: true, ...release }, null, 2));
