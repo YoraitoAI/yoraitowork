@@ -17,6 +17,8 @@ import { defineFinanceTool, type FinanceTool } from "../tools/registry";
  * - **Sum heads** add other heads (customs duty = BCD + cess). A head is "costed" when it goes into the total cost.
  *   A document can cost a head differently from the rest (`costed` on the document): a tax that is normally recovered
  *   as input credit is costed on the documents where it is not (samples, exempt supplies).
+ * - **Rate heads** are a rate times another head on the same line (BCD = 7.5% of the line's assessable value). The rate
+ *   is one number, or a numeric line field when it differs by item (a product master's duty rates).
  * - The basis is the purchase value, the quantity, or any numeric line field (weight, volume). A document can use its
  *   own (`basis` on the document): free goods, such as samples at a unit price of 0, are spread by quantity.
  *
@@ -26,15 +28,21 @@ import { defineFinanceTool, type FinanceTool } from "../tools/registry";
  * what stays in an account such as prepaid and what moves out of it this period (`carriedForwardIn` names it); then each
  * document's total cost as the sum of its parts (purchase value and every costed head), tied to the document's sheet.
  * Those parts are the amounts a purchase entry carries, and their sum is the value of the goods.
+ *
+ * A check compares a figure (a number, or the document's total of one or more heads) with the figure it should equal,
+ * such as the broker's duty invoice. A difference whose cause is known (a penalty on that invoice that is not product
+ * cost) is named on the check (`explained`); the check passes when the figure plus the named differences meets it.
  */
 
 const value = z.union([z.string(), z.number(), z.null()]);
 const headSchema = z.object({
   id: z.string().min(1).regex(/^[A-Za-z][A-Za-z0-9_]*$/),
   label: z.string().min(1),
-  from: z.enum(["group", "pool", "sum"]),
-  /** For a sum head: the heads it adds. */
+  from: z.enum(["group", "pool", "sum", "rate"]),
+  /** For a sum head: the heads it adds. For a rate head: the one head the rate applies to. */
   of: z.array(z.string()).optional(),
+  /** For a rate head: one rate for every line (0.075 for 7.5%), or the line field that holds each line's rate. */
+  rate: z.union([z.number(), z.object({ field: z.string().min(1) })]).optional(),
   /** Part of the total cost (default true). A head that is only shown, or only summed, is not costed. */
   costed: z.boolean().optional(),
   /** Shown on the line table (default true). A head shown only per group (a tax, say) sets false; it cannot be costed. */
@@ -47,10 +55,15 @@ const partSchema = z.union([
 ]);
 const checkSchema = z.object({
   label: z.string().min(1),
-  /** A number, or the document's total of a head. Missing means the figure to check against was not supplied. */
-  actual: z.union([z.number(), z.object({ sum: z.string().min(1) })]).optional(),
+  /** A number, or the document's total of a head or of several heads. Missing means the figure to check against was not supplied. */
+  actual: z.union([z.number(), z.object({ sum: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]) })]).optional(),
   expected: z.number().optional(),
   tolerance: z.number().nonnegative().optional(),
+  /**
+   * Differences whose cause is known, each with its amount, added to the actual figure before comparing: a penalty on
+   * the duty invoice that is not product cost, say. Shown on the Checks sheet so the difference is never silent.
+   */
+  explained: z.array(z.object({ label: z.string().min(1), amount: z.number() })).optional(),
 });
 const documentSchema = z.object({
   name: z.string().min(1),
@@ -91,7 +104,12 @@ export const allocationRequestSchema = z.object({
   title: z.string().optional(),
   basis: z.union([z.literal("value"), z.literal("quantity"), z.object({ field: z.string().min(1) })]).optional(),
   heads: z.array(headSchema).min(1),
-  columns: z.object({ line: z.array(columnSchema).optional(), group: z.array(columnSchema).optional() }).optional(),
+  columns: z.object({
+    line: z.array(columnSchema).optional(),
+    group: z.array(columnSchema).optional(),
+    /** Heads to show per unit as well (each head's line amount ÷ quantity), after the total cost per unit. */
+    perUnit: z.array(z.string().min(1)).optional(),
+  }).optional(),
   sources: z.array(z.object({
     id: z.string().min(1),
     label: z.string().min(1),
@@ -135,7 +153,7 @@ export const allocationResultSchema = z.object({
     id: z.string(),
     heads: z.record(z.string(), z.object({ total: z.number(), allocatedBefore: z.number(), thisWorkbook: z.number(), remaining: z.number() })),
   })),
-  checks: z.array(z.object({ document: z.string(), label: z.string(), actual: z.number().optional(), expected: z.number().optional(), status: z.enum(["OK", "CHECK", "MISSING"]) })),
+  checks: z.array(z.object({ document: z.string(), label: z.string(), actual: z.number().optional(), expected: z.number().optional(), explained: z.number().optional(), status: z.enum(["OK", "CHECK", "MISSING"]) })),
   issues: z.array(z.object({ document: z.string().optional(), source: z.string().optional(), message: z.string() })),
   /**
    * The source cost documents take as cost (pool parts), across all sources: not yet allocated at the start, taken by
@@ -169,6 +187,7 @@ const fmt = (amount: number) => money(amount).toLocaleString("en-IN", { minimumF
 /** Display formats: amounts with thousands separators and two decimals, shares as percentages. Quantities keep Excel's default, since they may be fractional. */
 const AMOUNT = "#,##0.00";
 const SHARE = "0.0000%";
+const RATE = "0.00%";
 const letters = (index: number): string => { let s = ""; let n = index + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
 
 type Built = {
@@ -207,7 +226,32 @@ function validate(request: AllocationRequest): void {
     if (head.from === "sum" && !(head.of ?? []).length) throw new Error(`Sum head ${head.id} needs "of".`);
     if (head.inLines === false && head.costed !== false) throw new Error(`Head ${head.id} is not shown on the lines, so it cannot be costed; set costed: false.`);
   }
-  for (const head of request.heads) for (const part of head.of ?? []) if (!ids.has(part)) throw new Error(`Sum head ${head.id} adds unknown head ${part}.`);
+  for (const head of request.heads) {
+    if (head.from !== "rate") for (const part of head.of ?? []) if (!ids.has(part)) throw new Error(`Sum head ${head.id} adds unknown head ${part}.`);
+    if (head.from === "rate") {
+      if ((head.of ?? []).length !== 1) throw new Error(`Rate head ${head.id} needs "of": the one head its rate applies to.`);
+      if (!ids.has(head.of![0]!)) throw new Error(`Rate head ${head.id} applies to unknown head ${head.of![0]}.`);
+      if (head.rate === undefined) throw new Error(`Rate head ${head.id} needs "rate": a number, or { field } for a rate per line.`);
+    } else if (head.rate !== undefined) throw new Error(`Head ${head.id} has a rate but is not a rate head.`);
+  }
+  // A head worked out from itself (directly or through other heads) has no value.
+  const byId = new Map(request.heads.map((head) => [head.id, head]));
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const visit = (id: string, path: string[]) => {
+    if (done.has(id)) return;
+    if (visiting.has(id)) throw new Error(`Heads ${[...path, id].join(" -> ")} depend on each other in a circle.`);
+    visiting.add(id);
+    const head = byId.get(id)!;
+    if (head.from === "sum" || head.from === "rate") for (const part of head.of ?? []) visit(part, [...path, id]);
+    visiting.delete(id);
+    done.add(id);
+  };
+  for (const head of request.heads) visit(head.id, []);
+  for (const id of request.columns?.perUnit ?? []) {
+    const head = byId.get(id);
+    if (!head) throw new Error(`columns.perUnit names ${id}, which is not a head.`);
+  }
   const sources = new Set<string>();
   for (const source of request.sources ?? []) {
     if (sources.has(source.id)) throw new Error(`Source ${source.id} is listed twice.`);
@@ -314,7 +358,18 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
       }
     }
   }
+  const rateOf = (row: (typeof lines)[number], head: Head): number => {
+    if (typeof head.rate === "number") return head.rate;
+    const field = row.line.fields?.[head.rate!.field];
+    return typeof field === "number" ? field : 0;
+  };
+  for (const head of heads.filter((candidate) => candidate.from === "rate" && typeof candidate.rate === "object")) {
+    const field = (head.rate as { field: string }).field;
+    const missing = lines.filter((row) => typeof row.line.fields?.[field] !== "number").length;
+    if (missing) issue(`${head.label}: ${missing} line${missing === 1 ? " has" : "s have"} no number in ${field}, the rate, so ${missing === 1 ? "it carries" : "they carry"} none of it.`);
+  }
   const lineAmount = (row: (typeof lines)[number], head: Head): number => {
+    if (head.from === "rate") return rateOf(row, head) * lineAmount(row, heads.find((candidate) => candidate.id === head.of![0])!);
     if (head.from === "group") {
       const base = row.group ? groupBasis.get(row.group)! : 0;
       return row.group && base > 0 ? (row.group.amounts[head.id] ?? 0) * row.basis / base : 0;
@@ -398,8 +453,16 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   for (const col of lineColumns) take(`field:${col.field}`);
   take("quantity"); take("unitPrice"); take("purchase");
   if (basisKind !== "value") take("basis");
+  // A rate per line is shown in its own column, so the rate head's formula reads it from the line.
+  const rateFieldHeads = lineHeads.filter((head) => head.from === "rate" && typeof head.rate === "object");
+  for (const head of rateFieldHeads) take(`rate:${head.id}`);
   for (const head of lineHeads) take(`head:${head.id}`);
   take("total"); take("unit");
+  const perUnitHeads = (request.columns?.perUnit ?? []).map((id) => heads.find((head) => head.id === id)!).filter((head) => lineHeads.includes(head));
+  for (const id of request.columns?.perUnit ?? []) {
+    if (!perUnitHeads.some((head) => head.id === id)) issue(`${heads.find((head) => head.id === id)!.label} is not on this document's lines, so it has no per-unit column.`);
+  }
+  for (const head of perUnitHeads) take(`per:${head.id}`);
   const L = (key: string) => `$${lc.get(key)}$${lineFirst}:$${lc.get(key)}$${lineLast}`;
   const basisCol = basisKind === "value" ? lc.get("purchase")! : lc.get("basis")!;
 
@@ -440,7 +503,8 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   set(lineTitle, ["Lines"]);
   set(lineHead, ["Group", ...lineColumns.map((col) => col.label), "Quantity", "Unit price", "Purchase value",
     ...(basisKind === "value" ? [] : [typeof basisKind === "object" ? `Basis (${basisKind.field})` : "Basis (quantity)"]),
-    ...lineHeads.map((head) => head.label), "Total cost", "Cost per unit"]);
+    ...rateFieldHeads.map((head) => `${head.label} rate`),
+    ...lineHeads.map((head) => head.label), "Total cost", "Cost per unit", ...perUnitHeads.map((head) => `${head.label} per unit`)]);
   computed.forEach((entry, index) => {
     const r = lineFirst + index;
     const c = (key: string) => `${lc.get(key)}${r}`;
@@ -452,6 +516,13 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
         const pool = poolCell.get(head.id);
         return pool ? f(`IF($${basisCol}$${lineTotal}=0,0,${pool}*${basisCol}${r}/$${basisCol}$${lineTotal})`, amount) : 0;
       }
+      if (head.from === "rate") {
+        const ofId = head.of![0]!;
+        const rate = typeof head.rate === "number" ? String(head.rate) : c(`rate:${head.id}`);
+        // The head the rate applies to is normally on the line; when it is not (shown per group only), the rate works on its amount.
+        const base = lc.has(`head:${ofId}`) ? c(`head:${ofId}`) : String(entry.amounts[ofId]!);
+        return f(`${rate}*${base}`, amount);
+      }
       const parts = (head.of ?? []).filter((id) => lc.has(`head:${id}`)).map((id) => c(`head:${id}`));
       return parts.length ? f(parts.join("+"), amount) : 0;
     };
@@ -460,9 +531,14 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
       entry.line.group ?? null, ...lineColumns.map((col) => entry.line.fields?.[col.field] ?? null),
       entry.line.quantity, entry.line.unitPrice ?? null, f(`${c("quantity")}*${c("unitPrice")}`, entry.purchase),
       ...(basisKind === "value" ? [] : [basisKind === "quantity" ? f(c("quantity"), entry.basis) : entry.basis]),
+      ...rateFieldHeads.map((head) => {
+        const value = entry.line.fields?.[(head.rate as { field: string }).field];
+        return typeof value === "number" ? value : null;
+      }),
       ...lineHeads.map(headCell),
       f([c("purchase"), ...costed].join("+"), entry.total),
       f(`IF(${c("quantity")}=0,0,${c("total")}/${c("quantity")})`, entry.line.quantity ? entry.total / entry.line.quantity : 0),
+      ...perUnitHeads.map((head) => f(`IF(${c("quantity")}=0,0,${c(`head:${head.id}`)}/${c("quantity")})`, entry.line.quantity ? entry.amounts[head.id]! / entry.line.quantity : 0)),
     ]);
   });
   const sumL = (key: string, total: number) => f(`SUM(${lc.get(key)}${lineFirst}:${lc.get(key)}${lineLast})`, total);
@@ -484,12 +560,15 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   set(lineTotal, [
     "Total", ...lineColumns.map(() => null), sumL("quantity", totals.quantity), null, sumL("purchase", totals.purchaseValue),
     ...(basisKind === "value" ? [] : [sumL("basis", totalBasis)]),
+    ...rateFieldHeads.map(() => null),
     ...lineHeads.map((head) => sumL(`head:${head.id}`, totals.amounts[head.id]!)),
-    sumL("total", totals.totalCost), null,
+    sumL("total", totals.totalCost), null, ...perUnitHeads.map(() => null),
   ]);
   formats.push({ range: `${lc.get("unitPrice")}${lineFirst}:${lc.get("purchase")}${lineTotal}`, format: AMOUNT });
   if (lineHeads.length) formats.push({ range: `${lc.get(`head:${lineHeads[0]!.id}`)}${lineFirst}:${lc.get(`head:${lineHeads[lineHeads.length - 1]!.id}`)}${lineTotal}`, format: AMOUNT });
   formats.push({ range: `${lc.get("total")}${lineFirst}:${lc.get("unit")}${lineTotal}`, format: AMOUNT });
+  if (rateFieldHeads.length) formats.push({ range: `${lc.get(`rate:${rateFieldHeads[0]!.id}`)}${lineFirst}:${lc.get(`rate:${rateFieldHeads[rateFieldHeads.length - 1]!.id}`)}${lineLast}`, format: RATE });
+  if (perUnitHeads.length) formats.push({ range: `${lc.get(`per:${perUnitHeads[0]!.id}`)}${lineFirst}:${lc.get(`per:${perUnitHeads[perUnitHeads.length - 1]!.id}`)}${lineLast}`, format: AMOUNT });
   const headTotalCell = new Map(lineHeads.map((head) => [head.id, { cell: `${sheetRef(doc.name)}!$${lc.get(`head:${head.id}`)}$${lineTotal}`, amount: totals.amounts[head.id]! }]));
   const purchaseTotalCell = { cell: `${sheetRef(doc.name)}!$${lc.get("purchase")}$${lineTotal}`, amount: totals.purchaseValue };
   const totalCostCell = { cell: `${sheetRef(doc.name)}!$${lc.get("total")}$${lineTotal}`, amount: totals.totalCost };
@@ -534,7 +613,7 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
   // Checks sheet: the request's checks, then each source's balance.
   const rows: XlsxCellInput[][] = [[request.title ?? "Cost allocation"], ["Checks"], []];
   const checks: AllocationResult["checks"] = [];
-  rows.push(["Document", "Check", "Actual", "Expected", "Status"]);
+  rows.push(["Document", "Check", "Actual", "Expected", "Status", "Explained", "Explained by"]);
   const checksFirst = rows.length + 1;
   const checkFormats: XlsxNumberFormat[] = [];
   for (const { doc, built: sheet } of built) {
@@ -544,20 +623,30 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
       let actualCell: XlsxCellInput = null;
       if (typeof check.actual === "number") { actual = check.actual; actualCell = actual; }
       else if (check.actual) {
-        const total = sheet.headTotalCell.get(check.actual.sum);
-        if (!total) throw new Error(`Document ${doc.name}: check "${check.label}" sums ${check.actual.sum}, which is not a head on the lines.`);
-        actual = total.amount;
-        actualCell = f(total.cell, total.amount);
+        const ids = typeof check.actual.sum === "string" ? [check.actual.sum] : check.actual.sum;
+        const totals = ids.map((id) => {
+          const total = sheet.headTotalCell.get(id);
+          if (!total) throw new Error(`Document ${doc.name}: check "${check.label}" sums ${id}, which is not a head on the lines.`);
+          return total;
+        });
+        actual = totals.reduce((sum, total) => sum + total.amount, 0);
+        actualCell = f(totals.map((total) => total.cell).join("+"), actual);
       }
+      const explained = (check.explained ?? []).reduce((sum, entry) => sum + entry.amount, 0);
+      const explainedBy = (check.explained ?? []).map((entry) => `${entry.label} ${fmt(entry.amount)}`).join("; ");
       const tolerance = check.tolerance ?? 0;
-      const status = actual === undefined || check.expected === undefined ? "MISSING" : Math.abs(actual - check.expected) <= tolerance ? "OK" : "CHECK";
-      if (status === "CHECK") issues.push({ document: doc.name, message: `${check.label}: ${fmt(actual!)} against ${fmt(check.expected!)}.` });
+      const status = actual === undefined || check.expected === undefined ? "MISSING" : Math.abs(actual + explained - check.expected) <= tolerance ? "OK" : "CHECK";
+      if (status === "CHECK") issues.push({ document: doc.name, message: `${check.label}: ${fmt(actual!)}${explained ? ` plus ${fmt(explained)} explained (${explainedBy})` : ""} against ${fmt(check.expected!)}.` });
       rows.push([doc.name, check.label, actualCell, check.expected ?? null,
-        status === "MISSING" ? "MISSING" : f(`IF(ABS(C${r}-D${r})<=${tolerance},"OK","CHECK")`, status)]);
-      checks.push({ document: doc.name, label: check.label, ...(actual !== undefined ? { actual } : {}), ...(check.expected !== undefined ? { expected: check.expected } : {}), status });
+        status === "MISSING" ? "MISSING" : f(`IF(ABS(C${r}${check.explained?.length ? `+F${r}` : ""}-D${r})<=${tolerance},"OK","CHECK")`, status),
+        check.explained?.length ? explained : null, explainedBy || null]);
+      checks.push({
+        document: doc.name, label: check.label, ...(actual !== undefined ? { actual } : {}), ...(check.expected !== undefined ? { expected: check.expected } : {}),
+        ...(check.explained?.length ? { explained: money(explained) } : {}), status,
+      });
     }
   }
-  if (rows.length >= checksFirst) checkFormats.push({ range: `C${checksFirst}:D${rows.length}`, format: AMOUNT });
+  if (rows.length >= checksFirst) checkFormats.push({ range: `C${checksFirst}:D${rows.length}`, format: AMOUNT }, { range: `F${checksFirst}:F${rows.length}`, format: AMOUNT });
   const sourceResults: AllocationResult["sources"] = [];
   if (request.sources?.length) {
     rows.push([], ["Source", "Head", "Total", "Allocated before", "This workbook", "Remaining", "Status"]);
@@ -620,7 +709,9 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
     const r = rows.length + 1;
     const parts = partHeads.map((head) => (isCosted(head, doc) ? sheet.headTotalCell.get(head.id) : undefined));
     const sum = sheet.purchaseTotalCell.amount + parts.reduce((acc, part) => acc + (part?.amount ?? 0), 0);
-    const status = Math.abs(money(sum) - money(sheet.totalCostCell.amount)) <= 0.01 ? "OK" : "CHECK";
+    // Compared before rounding: two sums that differ only in the order of adding can land either side of a half cent,
+    // and rounded separately they would look a cent (plus floating-point noise) apart.
+    const status = Math.abs(sum - sheet.totalCostCell.amount) <= 0.01 ? "OK" : "CHECK";
     if (status === "CHECK") issues.push({ document: doc.name, message: `Total cost ${fmt(sheet.totalCostCell.amount)} is not the sum of its parts, ${fmt(sum)}.` });
     rows.push([doc.name, f(sheet.purchaseTotalCell.cell, sheet.purchaseTotalCell.amount),
       ...parts.map((part) => (part ? f(part.cell, part.amount) : null)),
@@ -669,7 +760,7 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
 export const allocateCostsTool = defineFinanceTool({
   name: "costing.allocate",
   title: "Allocate costs to lines (rules as data)",
-  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks. A document can cost a head differently from the rest (costed: a tax recovered as input credit, costed on a sample bill where it is not). carriedForwardIn names where cost not yet allocated is held (for example prepaid); the Checks sheet then shows the source cost at the start, taken by this workbook and carried forward. The Checks sheet also gives each document's total cost as the sum of its parts (purchase value and each costed head, the amounts its purchase entry carries), tied to the document's sheet. A document can set its own basis (free samples at a unit price of 0 are spread by quantity). Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, the cost build-up per document, the cost carried forward, check results and issues.",
+  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads, rate heads that are a rate times another head on the line with one rate or a rate per line such as a product master's duty rate; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks (a figure, or the total of one or more heads, against what it should equal, with known differences named in explained). columns.perUnit adds per-unit columns for chosen heads. A document can cost a head differently from the rest (costed: a tax recovered as input credit, costed on a sample bill where it is not). carriedForwardIn names where cost not yet allocated is held (for example prepaid); the Checks sheet then shows the source cost at the start, taken by this workbook and carried forward. The Checks sheet also gives each document's total cost as the sum of its parts (purchase value and each costed head, the amounts its purchase entry carries), tied to the document's sheet. A document can set its own basis (free samples at a unit price of 0 are spread by quantity). Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, the cost build-up per document, the cost carried forward, check results and issues.",
   category: "calculation",
   sideEffect: "artifact",
   inputSchema: allocationRequestSchema,
