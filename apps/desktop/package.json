@@ -63,7 +63,7 @@
     "@openwork/computer-use": "workspace:*"
   },
   "devDependencies": {
-    "@electron/asar": "^3.4.1",
+    "@electron/asar": "^4.3.4",
     "@electron/rebuild": "^4.2.0",
     "electron": "^43.8.1",
     "electron-builder": "^26.18.0"
