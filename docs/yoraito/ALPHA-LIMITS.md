@@ -26,7 +26,7 @@
 
 - Model Diff and Sync have standalone MCP commands. Work can add them in **Settings → MCP** when those commands are installed.
 - The `0.1.0-alpha.2` Windows desktop installers for Reporting, Tax, Recon, Cap Table and Expenses ship a standalone MCP server at `resources/mcp/<name>.exe`; add the installed path in **Settings → MCP**. The app window still runs the web app.
-- Evidence is a CLI and offline verifier; it has no MCP server yet.
+- Evidence has a standalone MCP command (`yoraito-evidence-mcp --root FOLDER`). It is not in the shared suite because each workspace has its own root.
 - The Claude Desktop suite is separate. Installing the suite does not add its tools to YoraitoWork.
 
 ## Data and privacy

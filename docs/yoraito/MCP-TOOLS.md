@@ -24,7 +24,7 @@ YoraitoWork is an MCP client. It does not copy another tool's UI or read its dat
 | Recon | `yoraito-recon-mcp` | Yes, from the alpha.2 Windows installer | installed at `resources/mcp/yoraito-recon-mcp.exe` | resolve exceptions in Recon |
 | Cap Table | `yoraito-captable-mcp` | Yes, from the alpha.2 Windows installer | installed at `resources/mcp/yoraito-captable-mcp.exe` | issue/approve grants in Cap Table |
 | Expenses | `yoraito-expenses-mcp` | Yes, from the alpha.2 Windows installer | installed at `resources/mcp/yoraito-expenses-mcp.exe`; start Expenses first | approve, schedule and pay in Expenses |
-| Evidence | `yoraito-evidence` | No | a workspace folder | sign and verify offline |
+| Evidence | `yoraito-evidence-mcp --root FOLDER` | Yes, standalone | the Evidence package and a workspace folder | sign and verify offline |
 
 The alpha.2 Windows desktop installers ship a one-file console server beside the app at `resources/mcp/<name>.exe`. The app window still runs the web app; the console binary is the MCP transport. `discover.win` in `yoraito-packs.json` records the installed path. Add that path if the command is not on PATH.
 
@@ -66,4 +66,4 @@ In this alpha, start the daemon yourself before using its MCP server.
 
 ## Evidence
 
-Evidence is a CLI and offline verifier in this alpha. An MCP pack needs a configured workspace root, so it is not in the registry as an MCP pack yet. Work can still open its folder, run the CLI and read the resulting pack.
+Evidence has a standalone MCP server, `yoraito-evidence-mcp --root FOLDER`, plus the CLI and offline verifier. It is not in the shared Claude suite because each evidence workspace has its own root. Add the command with the folder as its argument.

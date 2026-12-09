@@ -20,7 +20,7 @@ First public alpha of the free finance agent workspace.
 
 - Model Diff and Sync can be added over MCP when their standalone MCP commands are installed.
 - Reporting, Tax, Recon, Cap Table and Expenses ship a standalone MCP server in their `0.1.0-alpha.2` Windows desktop installers at `resources/mcp/<name>.exe`.
-- Evidence is a CLI and verifier in this alpha.
+- Evidence has a standalone MCP command (`yoraito-evidence-mcp --root FOLDER`) plus the CLI and verifier in this alpha.
 
 ## Known limits
 

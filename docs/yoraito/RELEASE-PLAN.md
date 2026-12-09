@@ -162,7 +162,7 @@ The integration boundary is **MCP plus local files**, not shared code or shared 
 | Recon | Yes, `yoraito-recon-mcp` | Yes, alpha.2 installer | Installed at `resources/mcp/yoraito-recon-mcp.exe` |
 | Cap Table | Yes, `yoraito-captable-mcp` | Yes, alpha.2 installer | Installed at `resources/mcp/yoraito-captable-mcp.exe` |
 | Expenses | Yes, `yoraito-expenses-mcp` | Yes, alpha.2 installer | Installed at `resources/mcp/yoraito-expenses-mcp.exe` |
-| Evidence | No; CLI and verifier | No | No MCP server yet |
+| Evidence | Yes, `yoraito-evidence-mcp --root FOLDER` | Yes, standalone | Needs a workspace root; not in the shared suite |
 
 The pack-side fix is in the five pack PRs: a one-file **console** MCP binary next to each app, with
 `serve_stdio` (explicit stdin/stdout) so it answers a real MCP client. A windowed app cannot serve

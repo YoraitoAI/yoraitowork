@@ -32,7 +32,7 @@ Today:
 
 - **Model Diff** and **Sync** have standalone MCP commands and can be added in **Settings → MCP** when those commands are installed.
 - **Reporting, Tax, Recon, Cap Table and Expenses** ship a standalone MCP server in their `0.1.0-alpha.2` Windows desktop installers at `resources/mcp/<name>.exe`. Add the installed path in **Settings → MCP**. The Claude suite already serves the same tools to Claude Desktop.
-- **Evidence** is a CLI and offline verifier in this alpha.
+- **Evidence** has a standalone MCP command, `yoraito-evidence-mcp --root FOLDER`, plus the CLI and offline verifier.
 
 The machine-readable list is [`yoraito-packs.json`](yoraito-packs.json). The behaviour that goes with it is in [the MCP guide](docs/yoraito/MCP-TOOLS.md).
 
