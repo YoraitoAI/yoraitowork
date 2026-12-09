@@ -256,12 +256,12 @@ Cross-build content checks:
 
 1. Run the Windows NSIS installer on a real Windows machine with Ollama.
 2. Fix only what blocks that run.
-3. Then run one real read-only client flow and produce an evidence pack.
+3. Then run one real read-only finance flow and produce an evidence pack.
 4. Sign/notarize before external distribution.
 
 ## Archived docs
 
-Historical and potentially confusing documents are in `archive/`. They are not
+Historical planning documents are not in the public tree. They are not
 authoritative. Current authority is:
 
 - `AGENTS.md`
