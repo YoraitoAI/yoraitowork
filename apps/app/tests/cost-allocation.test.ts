@@ -354,4 +354,125 @@ describe("costing.allocate: total cost as the sum of its parts, and a basis per 
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // A shipment priced only for customs: the entry gives one assessable value and one import tax for the whole shipment,
+  // spread over the lines by value; duty is a rate per item (from a product list) on the line's assessable value, and a
+  // levy is one rate for every line. The broker's duty invoice is checked against the duty and tax costed, with a
+  // late-filing penalty on it named rather than left as an unexplained difference.
+  const rated = {
+    title: "Shipment 12",
+    basis: "value",
+    heads: [
+      { id: "assessable", label: "Assessable value", from: "pool", costed: false },
+      { id: "duty", label: "Duty", from: "rate", of: ["assessable"], rate: { field: "dutyRate" }, costed: false },
+      { id: "levy", label: "Levy", from: "rate", of: ["assessable"], rate: 0.05, costed: false },
+      { id: "tax", label: "Import tax", from: "pool", costed: false },
+      { id: "customs", label: "Customs charges", from: "sum", of: ["duty", "levy", "tax"] },
+      { id: "freight", label: "Freight", from: "pool" },
+    ],
+    columns: { line: [{ field: "sku", label: "SKU" }], perUnit: ["customs", "freight"] },
+    documents: [{
+      name: "SHIP-12",
+      pools: [
+        { head: "assessable", parts: [{ label: "Entry", amount: 10_000 }] },
+        { head: "tax", parts: [{ label: "Entry", amount: 1_000 }] },
+        { head: "freight", parts: [{ label: "Air waybill", amount: 300 }] },
+      ],
+      lines: [
+        { quantity: 10, unitPrice: 0.01, fields: { sku: "A-1", dutyRate: 0.1 } },
+        { quantity: 30, unitPrice: 0.01, fields: { sku: "B-1", dutyRate: 0.075 } },
+      ],
+      checks: [
+        { label: "Broker duty invoice", actual: { sum: ["customs"] }, expected: 2_412.5, tolerance: 1, explained: [{ label: "Penalty", amount: 50 }] },
+        { label: "Invoices posted = charges costed", actual: { sum: ["customs", "freight"] }, expected: 2_662.5, tolerance: 0.01 },
+      ],
+    }],
+  };
+
+  test("rate heads: a rate per line or one rate, times another head on the line, in live formulas", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "yoraito-allocate-"));
+    try {
+      const path = join(dir, "allocation.xlsx");
+      const out = await allocateCostsTool.run({ path, ...rated }) as any;
+      const doc = out.documents[0];
+      // Assessable 10,000 by value 0.1 : 0.3 -> 2,500 and 7,500; duty 10% and 7.5%; levy 5%; tax 250 and 750.
+      expect(doc.lines.map((line: any) => [line.fields.sku, line.amounts.assessable, line.amounts.duty, line.amounts.levy, line.amounts.tax, line.amounts.customs, line.amounts.freight, line.totalCost]))
+        .toEqual([["A-1", 2500, 250, 125, 250, 625, 75, 700.1], ["B-1", 7500, 562.5, 375, 750, 1687.5, 225, 1912.8]]);
+      expect(doc.totals.amounts.customs).toBe(2312.5);
+      // The invoice is 100 more than the duty costed: 50 is the named penalty, so 50 is still unexplained.
+      expect(out.checks).toEqual([
+        { document: "SHIP-12", label: "Broker duty invoice", actual: 2312.5, expected: 2412.5, explained: 50, status: "CHECK" },
+        { document: "SHIP-12", label: "Invoices posted = charges costed", actual: 2612.5, expected: 2662.5, status: "CHECK" },
+      ]);
+      expect(out.issues.map((issue: any) => issue.message)).toContain("Broker duty invoice: 2,312.50 plus 50.00 explained (Penalty 50.00) against 2,412.50.");
+
+      const workbook = await openXlsxWorkbook(new Uint8Array(readFileSync(path)));
+      const cells = (await workbook.readSheet(workbook.sheets.find((sheet) => sheet.name === "SHIP-12")!)).cells;
+      const header = cells.find((cell) => cell.displayedValue === "Duty rate")!;
+      const colOf = (label: string) => cells.find((cell) => cell.row === header.row && cell.displayedValue === label)!.column;
+      const at = (label: string, offset = 1) => cells.find((cell) => cell.row === header.row + offset && cell.column === colOf(label));
+      const letter = (column: number) => String.fromCharCode(64 + column);
+      const r = header.row + 1;
+      expect(at("Duty rate")).toMatchObject({ rawValue: "0.1", numberFormat: "0.00%" });
+      expect(at("Duty")?.formula).toBe(`${letter(colOf("Duty rate"))}${r}*${letter(colOf("Assessable value"))}${r}`);
+      expect(at("Levy")?.formula).toBe(`0.05*${letter(colOf("Assessable value"))}${r}`);
+      expect(at("Customs charges per unit")).toMatchObject({ formula: `IF(${letter(colOf("Quantity"))}${r}=0,0,${letter(colOf("Customs charges"))}${r}/${letter(colOf("Quantity"))}${r})`, rawValue: "62.5" });
+      expect(at("Freight per unit")?.rawValue).toBe("7.5");
+
+      const checks = (await workbook.readSheet(workbook.sheets.find((sheet) => sheet.name === "Checks")!)).cells;
+      const invoice = checks.find((cell) => cell.displayedValue === "Broker duty invoice")!.row;
+      const cell = (column: string, row: number) => checks.find((entry) => entry.reference === `${column}${row}`);
+      expect(cell("E", invoice)?.formula).toBe(`IF(ABS(C${invoice}+F${invoice}-D${invoice})<=1,"OK","CHECK")`);
+      expect(cell("F", invoice)?.rawValue).toBe("50");
+      expect(cell("G", invoice)?.displayedValue).toBe("Penalty 50.00");
+      const posted = checks.find((entry) => entry.displayedValue === "Invoices posted = charges costed")!.row;
+      expect(cell("C", posted)?.formula).toMatch(/^'SHIP-12'!\$[A-Z]+\$\d+\+'SHIP-12'!\$[A-Z]+\$\d+$/);
+      expect(cell("E", posted)?.formula).toBe(`IF(ABS(C${posted}-D${posted})<=0.01,"OK","CHECK")`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a named difference that accounts for the gap passes the check", async () => {
+    const request = JSON.parse(JSON.stringify(rated));
+    request.documents[0].checks = [{ label: "Broker duty invoice", actual: { sum: "customs" }, expected: 2_412.5, tolerance: 1, explained: [{ label: "Penalty", amount: 100 }] }];
+    const { out } = await run(request);
+    expect(out.checks).toEqual([{ document: "SHIP-12", label: "Broker duty invoice", actual: 2312.5, expected: 2412.5, explained: 100, status: "OK" }]);
+  });
+
+  test("a line without its rate carries none of that head, and says so", async () => {
+    const request = JSON.parse(JSON.stringify(rated));
+    delete request.documents[0].lines[1].fields.dutyRate;
+    const { out } = await run(request);
+    expect(out.documents[0].lines[1].amounts.duty).toBe(0);
+    expect(out.issues.map((issue: any) => issue.message)).toContain("Duty: 1 line has no number in dutyRate, the rate, so it carries none of it.");
+  });
+
+  test("refuses a rate head without its head or rate, a rate on another kind of head, and heads that depend on each other", async () => {
+    const heads = (extra: object[]) => ({ ...rated, heads: [...rated.heads, ...extra] });
+    await expect(run(heads([{ id: "x", label: "X", from: "rate", rate: 0.1, costed: false }]))).rejects.toThrow(/Rate head x needs "of"/);
+    await expect(run(heads([{ id: "x", label: "X", from: "rate", of: ["assessable"], costed: false }]))).rejects.toThrow(/Rate head x needs "rate"/);
+    await expect(run(heads([{ id: "x", label: "X", from: "rate", of: ["nope"], rate: 1, costed: false }]))).rejects.toThrow(/applies to unknown head nope/);
+    await expect(run(heads([{ id: "x", label: "X", from: "pool", rate: 0.1 }]))).rejects.toThrow(/has a rate but is not a rate head/);
+    await expect(run(heads([
+      { id: "a", label: "A", from: "rate", of: ["b"], rate: 1, costed: false },
+      { id: "b", label: "B", from: "sum", of: ["a"], costed: false },
+    ]))).rejects.toThrow(/depend on each other in a circle/);
+    await expect(run({ ...rated, columns: { perUnit: ["nope"] } })).rejects.toThrow(/columns.perUnit names nope/);
+  });
+
+  test("total cost by document does not flag a sum that only lands on the other side of a half cent", async () => {
+    // Added line by line and head by head, these totals are 96.94499... and 96.94500...; rounded separately they were a cent apart.
+    const { out } = await run({
+      heads: [{ id: "a", label: "A", from: "pool" }, { id: "b", label: "B", from: "pool" }],
+      documents: [{
+        name: "D",
+        pools: [{ head: "a", parts: [{ label: "a", amount: 74.345 }] }, { head: "b", parts: [{ label: "b", amount: 22.6 }] }],
+        lines: [{ quantity: 1, unitPrice: 0.1 }, { quantity: 2, unitPrice: 0.1 }, { quantity: 4, unitPrice: 0.1 }],
+      }],
+    });
+    expect(out.costBuildUp[0].status).toBe("OK");
+    expect(out.issues.some((issue: any) => issue.message.includes("is not the sum of its parts"))).toBe(false);
+  });
 });
+
