@@ -153,12 +153,17 @@
       "kind": "cli",
       "version": "1.0.0-rc.1",
       "minWorkVersion": "0.1.0-alpha.1",
-      "mcpAvailable": false,
-      "mcp": null,
+      "mcpAvailable": true,
+      "mcp": {
+        "transport": "stdio",
+        "command": "yoraito-evidence-mcp",
+        "args": [],
+        "requiresRoot": true
+      },
       "command": "yoraito-evidence",
       "data": "evidence workspace chosen by the user",
       "humanApproval": true,
-      "note": "CLI and standalone verifier first; an MCP pack needs a configured workspace root."
+      "note": "Requires the Evidence Python package and a workspace folder: yoraito-evidence-mcp --root FOLDER. Not in the shared Claude suite because each workspace has its own root."
     }
   ]
 }
