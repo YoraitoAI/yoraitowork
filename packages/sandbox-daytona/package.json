@@ -23,7 +23,7 @@
     "test": "tsx --test src/unit.test.ts"
   },
   "dependencies": {
-    "@daytonaio/sdk": "^0.201.0",
+    "@daytonaio/sdk": "^0.238.0",
     "@openwork/sandbox": "workspace:*"
   },
   "devDependencies": {
