@@ -237,5 +237,6 @@ The alpha is done when all of these are true:
 - [ ] The README has no dead download link.
 - [ ] Work can add Model Diff and Sync over MCP and call one tool from each.
 - [ ] Work can add the five alpha.2 pack servers by their installed path and call one tool from each.
+- [ ] Work can add Evidence with `--root FOLDER` and call `evidence_status`.
 - [ ] Desktop 2.1.0 stays a draft until the tools it links to are public.
 - [ ] No internal plans, customer data or dev assets are in the public artifact.
