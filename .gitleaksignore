@@ -1,0 +1,54 @@
+# Accepted gitleaks findings in the upstream OpenWork history.
+#
+# Every entry below is a test fixture, a dummy local-development value, a public
+# PostHog project key, a test certificate key, or a redaction/scan example.
+# None is a live credential. The fork does not ship analytics or the EE tree.
+#
+# Format: commit:file:rule:line
+0873a25ded923ee7613b059f9824e0adc88d4949:apps/app/src/app/lib/analytics.ts:generic-api-key:24
+0f0bf2270e57475c83a7e63fc441d82af4d7ac3a:packages/install-config/tests/index.test.ts:generic-api-key:20
+1883895d48ba678b3c55d7482d6ac41d70da087f:packages/web/app/layout.tsx:generic-api-key:25
+1bdf6437ff26fbd0a3089627828638bfd4c45d2c:apps/app/tests/member-activity-wire.test.ts:generic-api-key:30
+2a09e7534a993f3b9b6ad00ae338f51612febb9d:packages/opencode-plugin/src/test-den.ts:generic-api-key:52
+2a6a727817cf8d07a6a6637013790083528abba7:apps/desktop/electron/testdata/chain-repair/intermediate.key.pem:private-key:1
+2a6a727817cf8d07a6a6637013790083528abba7:apps/desktop/electron/testdata/chain-repair/leaf.key.pem:private-key:1
+2a6a727817cf8d07a6a6637013790083528abba7:apps/desktop/electron/testdata/chain-repair/root.key.pem:private-key:1
+308013558b461f016af83ba7a0b302b44d5374ea:apps/app/tests/member-activity-wire.test.ts:generic-api-key:70
+33d64bb04e252d83234f5474e13186e8243e642b:evals/specs/microsoft-365-entra-reconnect.test.ts:generic-api-key:44
+3f19dca0bf3e04804c47a5e7798302dcd8cd7d68:evals/support/den-super-admin-upgrade.ts:generic-api-key:108
+3f19dca0bf3e04804c47a5e7798302dcd8cd7d68:evals/support/den-super-admin-upgrade.ts:generic-api-key:126
+3f19dca0bf3e04804c47a5e7798302dcd8cd7d68:evals/support/den-super-admin-upgrade.ts:generic-api-key:131
+47ce829492f9baa7c4485e5e904be460ec5ffe5b:apps/server/src/workspace-export-safety.test.ts:generic-api-key:34
+47ce829492f9baa7c4485e5e904be460ec5ffe5b:apps/server/src/workspace-export-safety.test.ts:generic-api-key:38
+47ce829492f9baa7c4485e5e904be460ec5ffe5b:apps/server/src/workspace-export-safety.test.ts:generic-api-key:87
+47ce829492f9baa7c4485e5e904be460ec5ffe5b:apps/server/src/workspace-export-safety.test.ts:stripe-access-token:67
+56b90a46e3f69923de447bdd75f85af49aae00a6:packaging/helm/openwork-ee/README.md:generic-api-key:46
+56b90a46e3f69923de447bdd75f85af49aae00a6:packaging/helm/openwork-ee/README.md:generic-api-key:47
+5bb5e4d32fcc0cd159a3c2a0c40bf8983f6166f1:infra/managed-deployments/aws/terraform/tests/contract.tftest.hcl:generic-api-key:89
+6072b30fbc8355f5af7d734a8681f9819e8c0e91:evals/packages/env/test/freestyle-evidence.test.ts:generic-api-key:17
+7acf02a20afc9eb6f45350dee40c74c9f35e7fbd:evals/specs/inference-gateway-org-provider.test.ts:generic-api-key:473
+7acf02a20afc9eb6f45350dee40c74c9f35e7fbd:packaging/helm/openwork-ee/tests/gateway.sh:generic-api-key:240
+7acf02a20afc9eb6f45350dee40c74c9f35e7fbd:packaging/helm/openwork-ee/tests/gateway.sh:generic-api-key:250
+7ec95ba74c8e05dda7009d1ce597cf5a719b3bf0:apps/app/src/app/lib/analytics-key.ts:generic-api-key:1
+81e19c838ce9f4f484ded3523cbec99f58f728f0:packages/documents/src/document-tabs.tsx:generic-api-key:49
+94acfecc3a8587f97fd617d8a01f4eb728ea0d26:services/openwork-share/app/layout.tsx:generic-api-key:30
+96a73ef044626c0ca568eb97e9bfd9035df57558:packaging/docker/README.md:curl-auth-header:136
+96a73ef044626c0ca568eb97e9bfd9035df57558:scripts/build-microsandbox-openwork-image.sh:curl-auth-header:39
+a12854f691a820463bc1a908926c3146fbbbcf4b:evals/flows/reliable-openwork-connect.flow.mjs:generic-api-key:1238
+a705f9f6e47d3d9c74f97b2e40c629302dbae752:evals/results/first-connection-windows-20260721/report.md:generic-api-key:197
+a705f9f6e47d3d9c74f97b2e40c629302dbae752:evals/results/first-connection-windows-20260721/report.md:generic-api-key:21
+b2fa435900c7275dfce5c974d9a17928057e58e2:packages/enterprise-mcp-client/test/slack-mcp-compat.test.ts:generic-api-key:20
+b2fa435900c7275dfce5c974d9a17928057e58e2:packages/enterprise-mcp-client/test/slack-mcp-compat.test.ts:jwt:19
+b5147d23982caa547298a2db5e5792c6538d6b2c:infra/terraform/modules/openwork-aws-ecs/tests/contract.tftest.hcl:generic-api-key:132
+b5147d23982caa547298a2db5e5792c6538d6b2c:infra/terraform/modules/openwork-aws-ecs/tests/contract.tftest.hcl:generic-api-key:157
+b5147d23982caa547298a2db5e5792c6538d6b2c:infra/terraform/modules/openwork-aws-ecs/tests/contract.tftest.hcl:hashicorp-tf-password:54
+c65c24df5e2e45c7f4ba7af00a130add3f4bda3e:apps/app/tests/diagnostics-bundle.test.ts:generic-api-key:37
+d2dcad42df5173b88a2e78d94d51ecd7c182035e:apps/app/tests/connect-link-parse.test.ts:generic-api-key:4
+d50a6422fb958300031518b503c8a92509556418:evals/specs/opencode-mcp-agent-oauth.e2e.test.ts:generic-api-key:27
+dcdbfa42dc4aba3589fae38ab728ff9bdc054988:evals/specs/sso-account-id-policy.test.ts:generic-api-key:10
+dfeb39a63dcda65578e6819af24de4318a79bc46:apps/server/src/agent-context-cloud-probe.test.ts:generic-api-key:197
+e6dc9aa74386a4e74abe9c4387e6ef46fad6cfa7:apps/app/scripts/dev-openwork-proxy.node.test.ts:generic-api-key:51
+f88625a1cfe63d5a768d82cf191ef8af3a223a4b:apps/app/tests/diagnostics-bundle.test.ts:jwt:133
+f88625a1cfe63d5a768d82cf191ef8af3a223a4b:apps/server/src/cloud-mcp-health.test.ts:jwt:24
+f947345655417d3c5f04872963b7a1709a55cce3:evals/specs/world-outputs-secrets.test.ts:generic-api-key:126
+f947345655417d3c5f04872963b7a1709a55cce3:evals/specs/world-outputs-secrets.test.ts:generic-api-key:178
