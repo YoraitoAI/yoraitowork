@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 90
     env:
       GITHUB_TOKEN: ${{ github.token }}
+      NODE_OPTIONS: "--max-old-space-size=4096"
     steps:
       - uses: actions/checkout@v4
       - name: Require Apple silicon
@@ -65,6 +66,7 @@ jobs:
     timeout-minutes: 90
     env:
       GITHUB_TOKEN: ${{ github.token }}
+      NODE_OPTIONS: "--max-old-space-size=4096"
     defaults:
       run:
         shell: bash
