@@ -104,7 +104,7 @@
     "katex": "^0.19.1",
     "lexical": "^0.35.0",
     "lucide-react": "^0.577.0",
-    "marked": "^17.0.1",
+    "marked": "^18.4.1",
     "marked-emoji": "^2.0.3",
     "marked-katex-extension": "^5.1.10",
     "mermaid": "^12.3.0",
