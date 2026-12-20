@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { TaskRecovery } from "@/components/chat/task-recovery"
 import {
   describeChatToolFailure,
+  isDeclinedToolCall,
   type ChatToolReconnectAction,
   type ChatToolReconnectProgress,
   type ChatToolReconnectResult,
@@ -186,7 +187,8 @@ const Tool = ({
   }, [resultText])
 
   if (isError) return <div className={className}>
-    <TaskRecovery compact title={title ? `${title} failed` : "This action couldn’t finish"}
+    <TaskRecovery compact title={isDeclinedToolCall(toolPart.errorText ?? "") ? "You declined this step"
+      : title ? `${title} failed` : "This action couldn’t finish"}
       description={reconnectError ? describeChatToolFailure(reconnectError)
         : reconnectAction ? reconnectState === "connected" ? `${reconnectAction.connectionName} is connected again. Check whether the action finished before retrying.` : `${reconnectAction.connectionName} needs attention. Check its sign-in.`
         : describeChatToolFailure(toolPart.errorText ?? "")}

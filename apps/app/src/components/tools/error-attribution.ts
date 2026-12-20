@@ -331,8 +331,18 @@ export function attributeChatToolError(errorText: string): ToolErrorAttribution 
   return null
 }
 
+/**
+ * The person said no to a permission request. The v2 engine reports "The user declined this tool call" and stops
+ * the step; v1 says "The user rejected permission to use this specific tool call." Nothing failed, so the card must
+ * not say the action "couldn't finish" or point at details there are none of.
+ */
+export function isDeclinedToolCall(errorText: string): boolean {
+  return /\buser declined\b|declined this tool call|rejected permission to use|\btool execution denied\b/i.test(errorText)
+}
+
 /** End-user copy; attribution and raw provider payloads belong in details. */
 export function describeChatToolFailure(errorText: string): string {
+  if (isDeclinedToolCall(errorText)) return "You declined this step, so the task stopped here. To carry on, tell the assistant what to do instead (for example, type the figures it needs) and send it again."
   const attribution = attributeChatToolError(errorText)
   if (attribution?.label === "Blocked by OpenWork") return "This action is blocked by your workspace settings."
   if (/timeout|timed out|deadline|\b504\b/i.test(errorText)) return "The service didn’t respond in time. Check whether the action finished before trying again."

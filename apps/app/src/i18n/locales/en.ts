@@ -1658,7 +1658,7 @@ export default {
   "session.permission_kind_skill": "Skill",
   "session.permission_kind_task": "Subtask",
   "session.permission_kind_todowrite": "Todo write",
-  "session.permission_message": "OpenCode is requesting permission to continue.",
+  "session.permission_message": "The assistant is asking for permission to continue.",
   "session.permission_message_bash": "Review the command scope before allowing OpenCode to continue.",
   "session.permission_message_edit": "Review the file and diff before allowing OpenCode to make changes.",
   "session.permission_message_external_directory": "Review the folder before allowing access outside the workspace.",
