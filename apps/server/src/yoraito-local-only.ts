@@ -1,3 +1,5 @@
+import { SMALL_MODEL_DISABLED_BUILTIN_TOOLS, smallModelProfileEnabled } from "./yoraito-small-model-profile.js";
+
 type Env = Record<string, string | undefined>;
 
 /**
@@ -85,6 +87,13 @@ export function yoraitoEngineRules(env: Env = process.env): YoraitoEngineRule[] 
   return [
     ...Object.keys(yoraitoCloudToolsOff(env)).map((action) => ({ action, resource: "*", effect: "deny" as const })),
     ...yoraitoWebToolsAsk(env).map((action) => ({ action, resource: "*", effect: "ask" as const })),
+    // The small-model profile (YORAITO_SMALL_MODEL_PROFILE=1) hid the built-in tools only through the runtime
+    // config's `tools` map, which this engine ignores: on the installed 0.1.0-alpha.9 with the profile on, the
+    // engine's config still offered bash, edit and websearch, and qwen2.5:3b answered a working-capital request
+    // with a web search instead of the finance tools. Deny them here, last, so they win over the web "ask".
+    ...(smallModelProfileEnabled(env)
+      ? SMALL_MODEL_DISABLED_BUILTIN_TOOLS.map((action) => ({ action, resource: "*", effect: "deny" as const }))
+      : []),
   ];
 }
 

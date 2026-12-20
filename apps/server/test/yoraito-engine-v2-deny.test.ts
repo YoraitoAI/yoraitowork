@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { renderOpencodeV2Config } from "../src/managed-opencode-v2";
 import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, yoraitoEngineConfigContent, yoraitoEngineRules } from "../src/yoraito-local-only";
+import { SMALL_MODEL_DISABLED_BUILTIN_TOOLS } from "../src/yoraito-small-model-profile";
 
 type Rule = { action: string; resource: string; effect: string };
 const saved = process.env.OPENWORK_DESKTOP_DISTRIBUTION;
@@ -82,5 +83,36 @@ describe("the rules as inline engine config, which a project's own config cannot
   test("YORAITO_ALLOW_WEB=1 leaves webfetch out of the rules, so it no longer asks", () => {
     const parsed = JSON.parse(yoraitoEngineConfigContent({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito", YORAITO_ALLOW_WEB: "1" }) ?? "{}") as { permissions?: Rule[] };
     expect(parsed.permissions?.some((rule) => rule.action === "webfetch")).toBe(false);
+  });
+});
+
+describe("the small-model profile in the v2 engine's config", () => {
+  const keep = process.env.YORAITO_SMALL_MODEL_PROFILE;
+  afterEach(() => { if (keep === undefined) delete process.env.YORAITO_SMALL_MODEL_PROFILE; else process.env.YORAITO_SMALL_MODEL_PROFILE = keep; });
+
+  test("with the profile on, every built-in tool it lists is denied last, including the web tools", () => {
+    process.env.YORAITO_SMALL_MODEL_PROFILE = "1";
+    const rules = render("yoraito").permissions ?? [];
+    for (const name of SMALL_MODEL_DISABLED_BUILTIN_TOOLS) {
+      expect(rules.filter((rule) => rule.action === name).at(-1)?.effect).toBe("deny");
+    }
+    // finance tools come from the MCP server and are not named, so they stay on
+    expect(rules.some((rule) => rule.action.startsWith("yoraito-finance"))).toBe(false);
+  });
+
+  test("the same denies reach the inline engine config, which wins over a project's own opencode.json", () => {
+    const parsed = JSON.parse(yoraitoEngineConfigContent({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito", YORAITO_SMALL_MODEL_PROFILE: "1" }) ?? "{}") as { permissions?: Rule[] };
+    expect(parsed.permissions?.filter((rule) => rule.action === "bash").at(-1)?.effect).toBe("deny");
+    expect(parsed.permissions?.filter((rule) => rule.action === "websearch").at(-1)?.effect).toBe("deny");
+  });
+
+  test("with the profile off, no built-in tool is denied", () => {
+    delete process.env.YORAITO_SMALL_MODEL_PROFILE;
+    const actions = (render("yoraito").permissions ?? []).filter((rule) => rule.effect === "deny").map((rule) => rule.action);
+    for (const name of ["bash", "edit", "read", "question", "task"]) expect(actions).not.toContain(name);
+  });
+
+  test("outside the Yoraito build the profile adds nothing", () => {
+    expect(yoraitoEngineRules({ YORAITO_SMALL_MODEL_PROFILE: "1" })).toEqual([]);
   });
 });
