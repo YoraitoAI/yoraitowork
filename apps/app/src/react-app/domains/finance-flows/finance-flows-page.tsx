@@ -281,6 +281,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, onOpenConnectors, captureS
   const [evidence, setEvidence] = useState<unknown>(null);
   const [actor, setActor] = useState("");
   const [actorRoles, setActorRoles] = useState<string[]>([]);
+  const [actorLoaded, setActorLoaded] = useState(false);
   const [clients, setClients] = useState<ClientSummary[]>([]);
   const [activeClientId, setActiveClientId] = useState("");
   const [authorPrompt, setAuthorPrompt] = useState("");
@@ -366,6 +367,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, onOpenConnectors, captureS
       const identityValue = identity as { username: string; roles?: string[] };
       setActor((current) => current || identityValue.username);
       setActorRoles(identityValue.roles ?? []);
+      setActorLoaded(true);
     } catch (nextError) { setError(errorText(nextError)); }
   }, [workbench]);
 
@@ -1260,7 +1262,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, onOpenConnectors, captureS
         </>
       ) : null}
 
-      <JournalSection roles={actorRoles} />
+      <JournalSection roles={actorLoaded ? actorRoles : undefined} />
 
       {simple ? (
         <details className="group text-sm" data-flows-advanced>

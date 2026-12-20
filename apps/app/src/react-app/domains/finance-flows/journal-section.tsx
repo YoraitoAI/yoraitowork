@@ -26,7 +26,11 @@ const money = (value: number) => value.toLocaleString("en-US", { minimumFraction
  * the entry is proposed under the signed-in user's name, you approve it, and only then can it be committed.
  * Nothing here involves a model, so it works the same with any model or none.
  */
-export function JournalSection({ roles = [] }: { roles?: string[] }) {
+export function JournalSection({ roles: givenRoles }: { roles?: string[] }) {
+  // undefined while the Flows page is still loading the local user: say nothing about roles until they are known,
+  // or a first visit briefly tells the only user of the app that they cannot prepare entries.
+  const rolesKnown = givenRoles !== undefined;
+  const roles = givenRoles ?? [];
   const [form, setForm] = useState<JournalFormState>(() => emptyJournalForm());
   const [touched, setTouched] = useState(false);
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -116,7 +120,7 @@ export function JournalSection({ roles = [] }: { roles?: string[] }) {
         </div>
         <Button type="button" disabled={busy === "propose" || !canPrepare} onClick={propose}>Send for review</Button>
       </div>
-      {!canPrepare ? <p className="text-xs text-muted-foreground">This account does not have the preparer role, so it cannot send entries for review.</p> : null}
+      {rolesKnown && !canPrepare ? <p className="text-xs text-muted-foreground">This account does not have the preparer role, so it cannot send entries for review.</p> : null}
       {touched && check.problems.length > 0 ? (
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-destructive" data-journal-problems>{check.problems.map((entry, index) => <li key={index}>{entry.message}</li>)}</ul>
       ) : null}

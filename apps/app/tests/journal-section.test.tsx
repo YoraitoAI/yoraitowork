@@ -29,7 +29,7 @@ function install(handlers: Record<string, (...args: unknown[]) => unknown>, call
   };
 }
 
-async function mount(roles: string[]) {
+async function mount(roles: string[] | undefined) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -96,6 +96,14 @@ describe("journal section", () => {
     await act(async () => { button(container, "Send for review").click(); });
     expect(calls.some((call) => call.command === "financeJournalPropose")).toBe(false);
     expect(container.textContent).toContain("differ by 40.00");
+    await unmount();
+  });
+
+  test("while the user's roles are still loading, nothing is said about roles and Send waits", async () => {
+    install({ financeJournalList: () => [] }, calls);
+    const { container, unmount } = await mount(undefined);
+    expect(button(container, "Send for review").disabled).toBe(true);
+    expect(container.textContent).not.toContain("does not have the preparer role");
     await unmount();
   });
 
