@@ -10,6 +10,8 @@ export type ConnectorSetup = {
   steps: string[];
   /** A second way to set it up, when there is one (a file export instead of a live login). */
   alternative?: string;
+  /** The return address to register on the firm's own app, for providers that compare it exactly (port included). */
+  ownAppRedirectUri?: string;
   /** "Connect with browser" signs in and saves the login. */
   browserSignIn: boolean;
 };
@@ -22,7 +24,8 @@ export const connectorSetup: Record<ConnectorId, ConnectorSetup> = {
       "Pick the company to connect. YoraitoWork fills in the Realm ID and keeps the sign-in on this computer.",
       "Choose Check. It shows how long QuickBooks took to answer.",
     ],
-    alternative: "Use your own Intuit app instead? Open Use your own app keys and enter the Client ID and Client secret. For a test company, tick Sandbox before connecting.",
+    alternative: "Use your own Intuit app instead? Open Use your own app keys and enter the Client ID and Client secret. For a test company, tick Sandbox before connecting. Intuit accepts a return address on this computer only for an app's development keys, so a live company needs Yoraito's app.",
+    ownAppRedirectUri: "http://localhost:8766/callback",
     browserSignIn: true,
   },
   gusto: {
@@ -33,6 +36,7 @@ export const connectorSetup: Record<ConnectorId, ConnectorSetup> = {
       "Choose Check.",
     ],
     alternative: "Use your own Gusto app instead? Open Use your own app keys and enter the Client ID and Client secret.",
+    ownAppRedirectUri: "http://localhost:8767/callback",
     browserSignIn: true,
   },
   plaid: {

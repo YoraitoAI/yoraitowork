@@ -6,7 +6,7 @@ import { createClientRegistry } from "./clients.mjs";
 import { connectorStatus, envFor, validate } from "./connector-fields.mjs";
 import { duckdbRuntimeEnv } from "./duckdb-runtime.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
-import { DEFAULT_AUTH_SERVICE_URL, authorizationUrl, createPkce, exchangeAuthorizationCode, oauthConfigFromEnv, runConnectorOAuth, runHostedConnectorOAuth } from "./oauth.mjs";
+import { DEFAULT_AUTH_SERVICE_URL, authorizationUrl, cancelConnectorOAuth, createPkce, exchangeAuthorizationCode, oauthConfigFromEnv, runConnectorOAuth, runHostedConnectorOAuth } from "./oauth.mjs";
 import { startSourceWatcher } from "./source-watcher.mjs";
 import { applyTokenHandoff, createTokenHandoff } from "./token-handoff.mjs";
 
@@ -549,6 +549,7 @@ export function createFinanceWorkbench(host) {
     financeConnectorSave: (id, config) => financeConnectorSave(id, config),
     financeConnectorDelete: (id) => financeConnectorDelete(id),
     financeConnectorOAuth: (id) => financeConnectorOAuth(id),
+    financeConnectorOAuthCancel: (id) => cancelConnectorOAuth(id),
     financeDecisionList: () => call("decision_list"),
     financeDecisionRecord: (id, decision, actor) => call("decision_record", { id, decision, actor }),
     financeFlowDrafts: () => call("finance_flow_drafts"),

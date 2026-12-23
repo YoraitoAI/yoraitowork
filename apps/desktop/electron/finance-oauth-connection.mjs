@@ -1,6 +1,11 @@
 import { shell } from "electron";
-import { DEFAULT_AUTH_SERVICE_URL, oauthEnvironment, runConnectorOAuth, runHostedConnectorOAuth } from "./finance-oauth.mjs";
+import { DEFAULT_AUTH_SERVICE_URL, cancelConnectorOAuth, oauthEnvironment, runConnectorOAuth, runHostedConnectorOAuth } from "./finance-oauth.mjs";
 import { financeConnectorDelete, financeConnectorEnv, financeConnectorSave, financeConnectorValues } from "./finance-connectors.mjs";
+
+/** Stop waiting for a sign-in page (the person closed it, or the provider showed an error and never came back). */
+export function financeConnectorOAuthCancel(id) {
+  return cancelConnectorOAuth(id);
+}
 
 function hasByoKeys(app) {
   return Boolean(app && ((typeof app.clientId === "string" && app.clientId.trim()) || (typeof app.clientSecret === "string" && app.clientSecret.trim())));

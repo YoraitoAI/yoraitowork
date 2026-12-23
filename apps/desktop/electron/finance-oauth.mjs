@@ -10,6 +10,111 @@ const PROVIDERS = {
 
 export const DEFAULT_AUTH_SERVICE_URL = "https://auth.yoraito.ai";
 
+const LABELS = { quickbooks: "QuickBooks", gusto: "Gusto", google: "Google", microsoft: "Microsoft" };
+
+/** How long the app waits for the browser to come back. A first sign-in can take a while: a password reset, a code
+ * sent by text or email, picking the company. Once the wait ends the browser has nowhere to return to. */
+export const SIGN_IN_TIMEOUT_MS = 15 * 60_000;
+
+/** Providers that compare the return address character by character with the one registered on the app, port included.
+ * A random port can never be registered, so a sign-in with the firm's own app keys uses a set one. */
+const FIXED_RETURN_PORTS = { quickbooks: 8766, gusto: 8767 };
+
+/** The return address to register on the firm's own app, or null when the provider accepts any local port. */
+export function ownAppRedirectUri(id) {
+  const port = FIXED_RETURN_PORTS[id];
+  return port ? `http://localhost:${port}/callback` : null;
+}
+
+// One sign-in at a time for each provider: starting again, or cancelling, ends the one that is waiting.
+const waitingSignIns = new Map();
+
+export function cancelConnectorOAuth(id) {
+  const cancel = waitingSignIns.get(id);
+  if (!cancel) return { ok: true, cancelled: false };
+  cancel();
+  return { ok: true, cancelled: true };
+}
+
+function signInPage(title, message) {
+  const safe = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${safe(title)} - YoraitoWork</title>`
+    + "<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:18vh auto 0;padding:0 1.5rem}h1{font-size:1.5rem;margin:0 0 .5rem}</style>"
+    + `</head><body><h1>${safe(title)}</h1><p>${safe(message)}</p></body></html>`;
+}
+
+function hostedFailure(id, code) {
+  const label = LABELS[id] ?? id;
+  if (code === "access_denied") return "The sign-in was cancelled or access was not allowed.";
+  if (code === "missing_code") return `${label} did not say which company to connect. Start the sign-in again and pick a company.`;
+  return `${label} accepted the sign-in but would not complete the connection (${String(code).replace(/[^\w.-]/g, "").slice(0, 64)}). Start the sign-in again.`;
+}
+
+async function listen(server, port) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen({ port, host: "127.0.0.1" }, () => { server.off("error", reject); resolve(); });
+      });
+      return server.address().port;
+    } catch (error) {
+      if (error?.code !== "EADDRINUSE") throw error;
+      // A sign-in that was just replaced can take a moment to let go of the port.
+      if (attempt >= 5) throw new Error(`Port ${port} on this computer is used by another program, so the sign-in has nowhere to return to. Close that program and try again.`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
+/** Wait on a loopback address for the browser to return. `handle` reads the reply and returns the result, or throws an
+ * Error whose message is shown both in the browser and in the app. */
+async function waitForReturn({ id, port, paths, timeoutMs, handle }) {
+  waitingSignIns.get(id)?.();
+  const label = LABELS[id] ?? id;
+  let finish = () => undefined;
+  let settled = false;
+  let answering = false;
+  const result = new Promise((resolve, reject) => {
+    finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (waitingSignIns.get(id) === cancel) waitingSignIns.delete(id);
+      server.close();
+      if (error) reject(error); else resolve(value);
+    };
+  });
+  // The caller awaits this only after the sign-in page is open; an early failure must not count as unhandled.
+  result.catch(() => undefined);
+  const cancel = () => finish(new Error("Sign-in cancelled."));
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (!paths.includes(url.pathname)) { response.writeHead(404); response.end("Not found"); return; }
+    // The code works once, so a reloaded page must not send it again.
+    if (answering || settled) { response.writeHead(409); response.end("This sign-in has already been answered."); return; }
+    answering = true;
+    const reply = (status, title, message) => {
+      response.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", connection: "close" });
+      response.end(signInPage(title, message));
+    };
+    try {
+      const value = await handle(url);
+      reply(200, `${label} is connected`, "You can close this tab and return to YoraitoWork.");
+      finish(null, value);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The sign-in reply could not be read.";
+      reply(400, `${label} was not connected`, `${message} Return to YoraitoWork to try again.`);
+      finish(new Error(message));
+    }
+  });
+  const timer = setTimeout(() => finish(new Error("The sign-in timed out. Choose Connect with browser to start again.")), timeoutMs);
+  waitingSignIns.set(id, cancel);
+  let actualPort;
+  try { actualPort = await listen(server, port); } catch (error) { finish(error); throw error; }
+  return { port: actualPort, result, finish };
+}
+
 function prefix(id) {
   return id === "quickbooks" ? "QB" : id.toUpperCase();
 }
@@ -119,9 +224,9 @@ export function openSealed(blob, privateKey, aad) {
 
 async function authServiceConfig(authServiceUrl, fetchImpl) {
   const base = String(authServiceUrl || DEFAULT_AUTH_SERVICE_URL).trim().replace(/\/$/, "");
-  const response = await fetchImpl(`${base}/config`, { headers: { Accept: "application/json" } });
-  const body = await response.json().catch(() => null);
-  if (!response.ok || !body || typeof body !== "object") throw new Error("The Yoraito sign-in service is not reachable.");
+  const response = await fetchImpl(`${base}/config`, { headers: { Accept: "application/json" } }).catch(() => null);
+  const body = await response?.json().catch(() => null);
+  if (!response?.ok || !body || typeof body !== "object") throw new Error("The Yoraito sign-in service is not reachable. Check the internet connection and try again.");
   return { base, providers: body.providers && typeof body.providers === "object" ? body.providers : {} };
 }
 
@@ -129,7 +234,7 @@ async function authServiceConfig(authServiceUrl, fetchImpl) {
  *
  * The service holds the client secret, exchanges the code and seals the token response to a fresh
  * P-256 key that only this process holds. Tokens travel encrypted through the loopback redirect. */
-export async function runHostedConnectorOAuth({ id, authServiceUrl = process.env.YORAITO_AUTH_SERVICE_URL || DEFAULT_AUTH_SERVICE_URL, environment = process.env, openExternal, fetchImpl = fetch, timeoutMs = 5 * 60_000 }) {
+export async function runHostedConnectorOAuth({ id, authServiceUrl = process.env.YORAITO_AUTH_SERVICE_URL || DEFAULT_AUTH_SERVICE_URL, environment = process.env, openExternal, fetchImpl = fetch, timeoutMs = SIGN_IN_TIMEOUT_MS }) {
   const provider = PROVIDERS[id];
   if (!provider) throw new Error(`OAuth is not supported for ${id}.`);
   if (typeof openExternal !== "function") throw new Error("Opening the sign-in page is not available here.");
@@ -153,32 +258,22 @@ export async function runHostedConnectorOAuth({ id, authServiceUrl = process.env
   };
   const nonce = base64url(randomBytes(24)).replace(/\./g, "_");
   const { privateKey, publicKey } = handoffKeypair();
-  const callback = { resolve: null, reject: null };
-  const result = new Promise((resolve, reject) => { callback.resolve = resolve; callback.reject = reject; });
-  let settled = false;
   let state = "";
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (url.pathname !== "/oauth/hosted" && url.pathname !== "/oauth/qbo/hosted") { response.writeHead(404); response.end("Not found"); return; }
-    const fail = (message) => {
-      if (settled) return;
-      settled = true;
-      response.writeHead(400, { "content-type": "text/html; charset=utf-8" });
-      response.end(`<!doctype html><title>Yoraito connection</title><h1>Connection failed</h1><p>${message.replace(/[<&]/g, "")}</p>`);
-      clearTimeout(timer); server.close(); callback.reject(new Error(message));
-    };
-    if (url.searchParams.get("state") !== state) return fail("OAuth state did not match.");
-    if (url.searchParams.get("error")) return fail("The provider did not approve the sign-in.");
-    const sealed = url.searchParams.get("sealed");
-    if (!sealed) return fail("The sign-in reply was incomplete.");
-    try {
-      const payload = openSealed(sealed, privateKey, nonce);
-      if (settled) return;
-      settled = true;
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      response.end("<!doctype html><title>Yoraito connection</title><h1>Connected</h1><p>You can close this window and return to YoraitoWork.</p>");
-      clearTimeout(timer); server.close();
-      callback.resolve({
+  const waiting = await waitForReturn({
+    id,
+    port: 0,
+    paths: ["/oauth/hosted", "/oauth/qbo/hosted"],
+    timeoutMs,
+    handle: async (url) => {
+      if (url.searchParams.get("state") !== state) throw new Error("OAuth state did not match.");
+      const error = url.searchParams.get("error");
+      if (error) throw new Error(hostedFailure(id, error));
+      const sealed = url.searchParams.get("sealed");
+      if (!sealed) throw new Error("The sign-in reply was incomplete.");
+      let payload;
+      try { payload = openSealed(sealed, privateKey, nonce); } catch { throw new Error("The sign-in reply could not be read."); }
+      if (id === "quickbooks" && !payload.realmId) throw new Error(hostedFailure(id, "missing_code"));
+      return {
         config,
         tokens: {
           accessToken: payload.access_token,
@@ -189,66 +284,39 @@ export async function runHostedConnectorOAuth({ id, authServiceUrl = process.env
           raw: payload,
         },
         params: id === "quickbooks" ? { realmId: String(payload.realmId ?? "") } : {},
-      });
-    } catch {
-      fail("The sign-in reply could not be read.");
-    }
+      };
+    },
   });
-  await new Promise((resolve, reject) => { server.once("error", reject); server.listen({ port: 0, host: "127.0.0.1" }, () => resolve()); });
-  const address = server.address();
-  if (!address || typeof address === "string") { settled = true; server.close(); throw new Error("OAuth callback server has no port."); }
-  state = makeHandoffState(nonce, address.port, publicKey);
-  const timer = setTimeout(() => { if (settled) return; settled = true; server.close(); callback.reject(new Error("OAuth sign-in timed out.")); }, timeoutMs);
+  state = makeHandoffState(nonce, waiting.port, publicKey);
   try {
     await openExternal(authorizationUrl(config, { redirectUri, state }));
-  } catch (error) {
-    if (!settled) { settled = true; clearTimeout(timer); server.close(); callback.reject(error); }
-  }
-  return result;
+  } catch (error) { waiting.finish(error); }
+  return waiting.result;
 }
 
-export async function runConnectorOAuth({ id, environment = process.env, openExternal, fetchImpl = fetch, timeoutMs = 5 * 60_000 }) {
+export async function runConnectorOAuth({ id, environment = process.env, openExternal, fetchImpl = fetch, timeoutMs = SIGN_IN_TIMEOUT_MS }) {
   const config = oauthConfigFromEnv(id, environment);
   const state = randomBytes(24).toString("base64url");
   const pkce = config.pkce ? await createPkce() : undefined;
-  const callback = { resolve: null, reject: null };
-  const result = new Promise((resolve, reject) => { callback.resolve = resolve; callback.reject = reject; });
-  let settled = false;
-  const server = createServer(async (request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (url.pathname !== "/callback") { response.writeHead(404); response.end("Not found"); return; }
-    const fail = (message) => {
-      if (settled) return;
-      settled = true;
-      response.writeHead(400, { "content-type": "text/html; charset=utf-8" });
-      response.end(`<!doctype html><title>Yoraito connection</title><h1>Connection failed</h1><p>${message.replace(/[<&]/g, "")}</p>`);
-      clearTimeout(timer); server.close(); callback.reject(new Error(message));
-    };
-    if (url.searchParams.get("error")) return fail(url.searchParams.get("error_description") ?? url.searchParams.get("error"));
-    if (url.searchParams.get("state") !== state) return fail("OAuth state did not match.");
-    const code = url.searchParams.get("code");
-    if (!code) return fail("OAuth callback had no authorization code.");
-    const address = server.address();
-    if (!address || typeof address === "string") return fail("OAuth callback server has no port.");
-    const redirectUri = `http://127.0.0.1:${address.port}/callback`;
-    try {
+  let redirectUri = "";
+  const waiting = await waitForReturn({
+    id,
+    port: FIXED_RETURN_PORTS[id] ?? 0,
+    paths: ["/callback"],
+    timeoutMs,
+    handle: async (url) => {
+      const error = url.searchParams.get("error");
+      if (error) throw new Error(url.searchParams.get("error_description") ?? (error === "access_denied" ? hostedFailure(id, error) : error));
+      if (url.searchParams.get("state") !== state) throw new Error("OAuth state did not match.");
+      const code = url.searchParams.get("code");
+      if (!code) throw new Error("OAuth callback had no authorization code.");
       const tokens = await exchangeAuthorizationCode(config, { code, redirectUri, verifier: pkce?.verifier }, fetchImpl);
-      if (settled) return;
-      settled = true;
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      response.end("<!doctype html><title>Yoraito connection</title><h1>Connected</h1><p>You can close this window and return to YoraitoWork.</p>");
-      clearTimeout(timer); server.close();
-      callback.resolve({ config, tokens, params: Object.fromEntries(url.searchParams.entries()) });
-    } catch (error) { fail("OAuth token exchange failed."); }
+      return { config, tokens, params: Object.fromEntries(url.searchParams.entries()) };
+    },
   });
-  await new Promise((resolve, reject) => { server.once("error", reject); server.listen({ port: 0, host: "127.0.0.1" }, () => resolve()); });
-  const address = server.address();
-  if (!address || typeof address === "string") { settled = true; server.close(); throw new Error("OAuth callback server has no port."); }
-  const timer = setTimeout(() => { if (settled) return; settled = true; server.close(); callback.reject(new Error("OAuth sign-in timed out.")); }, timeoutMs);
+  redirectUri = ownAppRedirectUri(id) ?? `http://127.0.0.1:${waiting.port}/callback`;
   try {
-    await openExternal(authorizationUrl(config, { redirectUri: `http://127.0.0.1:${address.port}/callback`, state, challenge: pkce?.challenge }));
-  } catch (error) {
-    if (!settled) { settled = true; clearTimeout(timer); server.close(); callback.reject(error); }
-  }
-  return result;
+    await openExternal(authorizationUrl(config, { redirectUri, state, challenge: pkce?.challenge }));
+  } catch (error) { waiting.finish(error); }
+  return waiting.result;
 }

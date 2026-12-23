@@ -146,11 +146,19 @@ describe("web version: the Flows workbench over HTTP", () => {
   });
 
   test("a provider sign-in that cannot start reports why, and only the owner may start one", async () => {
+    // Without the firm's own app keys the sign-in goes through Yoraito's service; here nothing answers at its address.
+    const before = process.env.YORAITO_AUTH_SERVICE_URL;
+    process.env.YORAITO_AUTH_SERVICE_URL = "http://127.0.0.1:1";
     const { call } = setup();
-    expect((await call("POST", "/finance/oauth/quickbooks", { scope: "collaborator" })).status).toBe(403);
-    const missing = await call("POST", "/finance/oauth/quickbooks", { scope: "owner" });
-    expect(missing.status).toBe(400);
-    expect(missing.body.message).toContain("client ID and client secret");
+    try {
+      expect((await call("POST", "/finance/oauth/quickbooks", { scope: "collaborator" })).status).toBe(403);
+      const unreachable = await call("POST", "/finance/oauth/quickbooks", { scope: "owner" });
+      expect(unreachable.status).toBe(400);
+      expect(unreachable.body.message).toContain("sign-in service is not reachable");
+    } finally {
+      if (before === undefined) delete process.env.YORAITO_AUTH_SERVICE_URL;
+      else process.env.YORAITO_AUTH_SERVICE_URL = before;
+    }
     expect((await call("GET", "/finance/oauth/nope", { scope: "owner" })).status).toBe(404);
   });
 

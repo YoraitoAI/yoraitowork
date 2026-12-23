@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,10 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [health, setHealth] = useState<Record<string, Health>>({});
   const [busy, setBusy] = useState("");
+  // The connector whose sign-in page is open in the browser. Nothing tells the app when that page is closed or stops
+  // on an error, so the person can always cancel the wait.
+  const [signingIn, setSigningIn] = useState("");
+  const signInCancelled = useRef(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -77,10 +81,23 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
     const draft = drafts[definition.id] ?? {};
     const app = { clientId: typeof draft.clientId === "string" ? draft.clientId : undefined,
       clientSecret: typeof draft.clientSecret === "string" ? draft.clientSecret : undefined };
-    await desktopBridge.financeConnectorOAuth(definition.id, app);
+    signInCancelled.current = false;
+    setSigningIn(definition.id);
+    try {
+      await desktopBridge.financeConnectorOAuth(definition.id, app);
+    } catch (signInError) {
+      if (signInCancelled.current) return `${definition.label} sign-in cancelled.`;
+      throw signInError;
+    } finally { setSigningIn(""); }
     setDrafts((current) => { const next = { ...current }; delete next[definition.id]; return next; });
     return `${definition.label} is connected.`;
   });
+
+  const cancelSignIn = async (definition: ConnectorDefinition) => {
+    signInCancelled.current = true;
+    try { await desktopBridge.financeConnectorOAuthCancel(definition.id); }
+    catch (nextError) { signInCancelled.current = false; setError(`${definition.label}: ${plainErrorMessage(nextError)}`); }
+  };
 
   const check = (definition: ConnectorDefinition) => act(definition.id, definition.label, async () => {
     const result = await desktopBridge.financeConnectorHealth(definition.id) as Health;
@@ -192,6 +209,11 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
                       <div className="mt-3 grid gap-3 md:grid-cols-2">
                         {advancedFields.map(renderField)}
                       </div>
+                      {setup.ownAppRedirectUri ? (
+                        <p className="mt-3 text-xs text-muted-foreground" data-connector-redirect-uri>
+                          First add this redirect URI to your app, exactly as written: <code className="select-all font-mono text-foreground">{setup.ownAppRedirectUri}</code>
+                        </p>
+                      ) : null}
                     </details>
                   ) : null}
                   <div className="flex flex-wrap items-center gap-2">
@@ -205,6 +227,12 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
                       </span>
                     ) : null}
                   </div>
+                  {signingIn === definition.id ? (
+                    <div className="flex flex-wrap items-center gap-3 rounded border border-border px-3 py-2 text-xs" role="status" data-connector-signing-in>
+                      <span className="max-w-[60ch]">Finish signing in to {definition.label} in your browser. This page updates when you are done. If the browser shows an error or you closed the tab, cancel and try again.</span>
+                      <Button size="sm" variant="outline" onClick={() => void cancelSignIn(definition)}>Cancel sign-in</Button>
+                    </div>
+                  ) : null}
                 </div>
               </details>
             );

@@ -106,7 +106,7 @@ import { startFlowScheduler } from "./flow-scheduler.mjs";
 import { startSourceWatcher } from "./source-watcher.mjs";
 import { closeFinanceBrowserDemo, financeBrowserDemo } from "./finance-browser-demo.mjs";
 import { financeConnectorDelete, financeConnectorList, financeConnectorSave } from "./finance-connectors.mjs";
-import { financeConnectorOAuth } from "./finance-oauth-connection.mjs";
+import { financeConnectorOAuth, financeConnectorOAuthCancel } from "./finance-oauth-connection.mjs";
 import { financeActorSaveRoles } from "./finance-actor.mjs";
 import { financeClientCreate, financeClientEnv, financeClientList, financeClientSetActive } from "./finance-client-context.mjs";
 import { clearFinanceConnectorCache } from "./finance-connectors.mjs";
@@ -2096,7 +2096,19 @@ const desktopCommandHandlers = {
   "financeConnectorList": async () => financeConnectorList(),
   "financeConnectorSave": async (_event, id, config) => financeConnectorSave(id, config),
   "financeConnectorDelete": async (_event, id) => financeConnectorDelete(id),
-  "financeConnectorOAuth": async (_event, id, app) => financeConnectorOAuth(id, app),
+  "financeConnectorOAuth": async (_event, id, app) => {
+    try {
+      return await financeConnectorOAuth(id, app);
+    } finally {
+      // The sign-in ended in the browser: bring YoraitoWork back in front so the result is seen.
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    }
+  },
+  "financeConnectorOAuthCancel": async (_event, id) => financeConnectorOAuthCancel(id),
   "workspaceBootstrap": async (event, ...args) => {
       return workspaceStore.readWorkspaceState();
   },

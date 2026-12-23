@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createCipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 // @ts-expect-error — shared desktop ESM implementation.
-import { openSealed, runHostedConnectorOAuth } from "../../desktop/electron/finance-oauth.mjs";
+import { SIGN_IN_TIMEOUT_MS, openSealed, runHostedConnectorOAuth } from "../../desktop/electron/finance-oauth.mjs";
 
 const servers: Array<{ close: () => Promise<void> }> = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); });
@@ -78,6 +78,38 @@ describe("Hosted connector OAuth through the Yoraito auth service", () => {
     });
     expect(result.params.realmId).toBe("934145");
     expect(result.tokens.refreshToken).toBe("qb-refresh");
+  });
+
+  test("tells the person why the connection was not completed, in the browser and in the app", async () => {
+    const base = await fakeAuthService({ quickbooks: { client_id: "yoraito-qb" } });
+    for (const [code, expected] of [
+      ["access_denied", "cancelled or access was not allowed"],
+      ["missing_code", "pick a company"],
+      ["intuit_400", "(intuit_400)"],
+    ] as const) {
+      let page = "";
+      await expect(runHostedConnectorOAuth({
+        id: "quickbooks",
+        authServiceUrl: base,
+        openExternal: async (url: string) => {
+          const state = new URL(url).searchParams.get("state")!;
+          const response = await fetch(`http://127.0.0.1:${state.split(".")[2]}/oauth/qbo/hosted?state=${encodeURIComponent(state)}&error=${code}`);
+          expect(response.status).toBe(400);
+          page = await response.text();
+        },
+      })).rejects.toThrow(expected);
+      expect(page).toContain("QuickBooks was not connected");
+      expect(page).toContain(expected);
+    }
+  });
+
+  test("waits long enough for a first sign-in with a verification code", () => {
+    expect(SIGN_IN_TIMEOUT_MS).toBeGreaterThanOrEqual(15 * 60_000);
+  });
+
+  test("the web version uses the same sign-in code as the desktop app", async () => {
+    const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text();
+    expect(await read("../../../packages/finance-workbench/src/oauth.mjs")).toBe(await read("../../desktop/electron/finance-oauth.mjs"));
   });
 
   test("rejects a mismatched state or a tampered sealed payload", async () => {

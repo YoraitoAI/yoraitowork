@@ -112,6 +112,40 @@ describe("Connectors page", () => {
     await done();
   });
 
+  test("a sign-in that never comes back can be cancelled, and the page is usable again", async () => {
+    const calls: Call[] = [];
+    install(calls, []);
+    const bridge = (window as unknown as { __OPENWORK_ELECTRON__: { invokeDesktop: (command: string, ...args: unknown[]) => Promise<unknown> } }).__OPENWORK_ELECTRON__;
+    const answer = bridge.invokeDesktop;
+    let stop: (error: Error) => void = () => undefined;
+    bridge.invokeDesktop = async (command, ...args) => {
+      if (command === "financeConnectorOAuth") return new Promise((_resolve, reject) => { stop = reject; });
+      if (command === "financeConnectorOAuthCancel") { calls.push({ command, args }); stop(new Error("Sign-in cancelled.")); return { ok: true, cancelled: true }; }
+      return answer(command, ...args);
+    };
+    const { container, done } = await render(<ConnectorsPage />);
+    const row = container.querySelector("[data-connector='quickbooks']")!;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    await act(async () => { button(row, "Connect with browser")?.click(); await settle(); });
+    expect(row.querySelector("[data-connector-signing-in]")?.textContent).toContain("Finish signing in to QuickBooks Online in your browser");
+    expect(button(row, "Connect with browser")?.disabled).toBe(true);
+    await act(async () => { button(row, "Cancel sign-in")?.click(); await settle(); });
+    expect(calls.find((call) => call.command === "financeConnectorOAuthCancel")?.args).toEqual(["quickbooks"]);
+    expect(row.querySelector("[data-connector-signing-in]")).toBeNull();
+    expect(button(row, "Connect with browser")?.disabled).toBe(false);
+    expect(container.querySelector("[role='alert']")).toBeNull();
+    expect(container.textContent).toContain("QuickBooks Online sign-in cancelled.");
+    await done();
+  });
+
+  test("own app keys show the redirect URI to register", async () => {
+    install([], []);
+    const { container, done } = await render(<ConnectorsPage />);
+    expect(container.querySelector("[data-connector='quickbooks'] [data-connector-redirect-uri] code")?.textContent).toBe("http://localhost:8766/callback");
+    expect(container.querySelector("[data-connector='google'] [data-connector-redirect-uri]")).toBeNull();
+    await done();
+  });
+
   test("Check reports how long the connector took to answer", async () => {
     const calls: Call[] = [];
     install(calls);

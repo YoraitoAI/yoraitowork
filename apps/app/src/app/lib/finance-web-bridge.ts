@@ -142,7 +142,10 @@ async function revealByDownload(path: string): Promise<{ ok: true; path: string;
  * Connecting a provider by its sign-in page. A tab is opened straight away (a browser blocks one opened later),
  * pointed at the provider once the server has the address, and the result is awaited.
  */
+const cancelledSignIns = new Set<string>();
+
 async function connectWithSignIn(id: string): Promise<unknown> {
+  cancelledSignIns.delete(id);
   const tab = window.open("about:blank", "_blank");
   try {
     const started = await request<{ attemptId: string; url: string }>(`/finance/oauth/${encodeURIComponent(id)}`, { method: "POST", json: {} });
@@ -151,9 +154,10 @@ async function connectWithSignIn(id: string): Promise<unknown> {
       tab.location.href = started.url;
     }
     else window.open(started.url, "_blank", "noopener");
-    const deadline = Date.now() + 5 * 60_000;
+    const deadline = Date.now() + 15 * 60_000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (cancelledSignIns.delete(id)) throw new FinanceWebError("Sign-in cancelled.", 400);
       const state = await request<{ status: string; result: unknown; error: string | null }>(`/finance/oauth/${encodeURIComponent(started.attemptId)}`);
       if (state.status === "done") return state.result;
       if (state.status === "failed") throw new FinanceWebError(state.error ?? "Sign-in failed.", 400);
@@ -165,9 +169,16 @@ async function connectWithSignIn(id: string): Promise<unknown> {
   }
 }
 
+/** Stop waiting here, and on the server when it is the one listening for the browser. */
+async function cancelSignIn(id: string): Promise<unknown> {
+  cancelledSignIns.add(id);
+  return financeWebCommand("financeConnectorOAuthCancel", [id]);
+}
+
 /** One `desktopBridge.finance*` call, answered by the server. */
 export function invokeFinanceWeb(command: string, args: unknown[]): Promise<unknown> {
   if (command === "financeFlowRevealArtifact") return revealByDownload(String(args[0] ?? ""));
   if (command === "financeConnectorOAuth") return connectWithSignIn(String(args[0] ?? ""));
+  if (command === "financeConnectorOAuthCancel") return cancelSignIn(String(args[0] ?? ""));
   return financeWebCommand(command, args);
 }

@@ -65,12 +65,14 @@ export const FINANCE_COMMAND_SCOPES: Readonly<Record<string, TokenScope>> = Obje
   financeFlowRevealArtifact: "viewer",
   financeConnectorSave: "owner",
   financeConnectorDelete: "owner",
+  financeConnectorOAuthCancel: "owner",
   financeActorSaveRoles: "owner",
 });
 
 const READ_ONLY_SCOPE: TokenScope = "viewer";
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
-const OAUTH_TTL_MS = 10 * 60_000;
+// Longer than the 15 minutes a sign-in may take, so its result is still here to be read.
+const OAUTH_TTL_MS = 20 * 60_000;
 
 type OAuthAttempt = {
   status: "pending" | "done" | "failed";
