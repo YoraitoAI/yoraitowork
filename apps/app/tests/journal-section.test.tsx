@@ -61,6 +61,25 @@ beforeEach(() => { calls = []; });
 afterEach(() => { document.body.innerHTML = ""; delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__; });
 
 describe("journal section", () => {
+  test("a new entry starts in the client's currency and follows a change of client, but keeps one that was typed", async () => {
+    install({ financeJournalList: () => [] }, calls);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const show = (currency?: string) => act(async () => { root.render(<JournalSection roles={["preparer"]} currency={currency} />); await new Promise((resolve) => setTimeout(resolve, 10)); });
+    const value = () => field(container, '[data-field="currency"]').value;
+    await show(undefined);
+    expect(value()).toBe("USD");
+    await show("INR");
+    expect(value()).toBe("INR");
+    await show("EUR");
+    expect(value()).toBe("EUR");
+    await type(field(container, '[data-field="currency"]'), "GBP");
+    await show("INR");
+    expect(value()).toBe("GBP");
+    await act(async () => root.unmount());
+  });
+
   test("an empty form shows the footer out of balance and sends nothing", async () => {
     install({ financeJournalList: () => [] }, calls);
     const { container, unmount } = await mount(["preparer"]);

@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ const money = (value: number) => value.toLocaleString("en-US", { minimumFraction
  * the entry is proposed under the signed-in user's name, you approve it, and only then can it be committed.
  * Nothing here involves a model, so it works the same with any model or none.
  */
-export function JournalSection({ roles: givenRoles }: { roles?: string[] }) {
+export function JournalSection({ roles: givenRoles, currency }: { roles?: string[]; /** The client's own currency; undefined while it is loading. */ currency?: string }) {
   // undefined while the Flows page is still loading the local user: say nothing about roles until they are known,
   // or a first visit briefly tells the only user of the app that they cannot prepare entries.
   const rolesKnown = givenRoles !== undefined;
@@ -51,6 +51,13 @@ export function JournalSection({ roles: givenRoles }: { roles?: string[] }) {
     }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  // A new entry starts in the client's currency, also after switching client. One the person typed is kept.
+  const suggested = useRef(form.currency);
+  useEffect(() => {
+    if (!currency) return;
+    setForm((current) => (current.currency === suggested.current ? { ...current, currency } : current));
+    suggested.current = currency;
+  }, [currency]);
 
   const run = async (id: string, work: () => Promise<string>) => {
     setBusy(id); setNotice(null);
@@ -66,7 +73,7 @@ export function JournalSection({ roles: givenRoles }: { roles?: string[] }) {
     void run("propose", async () => {
       const result = await desktopBridge.financeJournalPropose(journal) as { ok?: boolean; errors?: string[] };
       if (result?.ok === false) throw new Error((result.errors ?? ["The journal was refused."]).join(" "));
-      setForm(emptyJournalForm(new Date(), journal.currency));
+      setForm(emptyJournalForm(new Date(), currency ?? journal.currency));
       setTouched(false);
       return "Saved for review. Approve it below when you are ready.";
     });

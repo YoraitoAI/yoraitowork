@@ -20,8 +20,10 @@ export type JournalFormState = {
 export const emptyLine = (): JournalFormLine => ({ account: "", description: "", debit: "", credit: "" });
 
 export function emptyJournalForm(now: Date = new Date(), currency = "USD"): JournalFormState {
-  const iso = now.toISOString();
-  return { entity: "", period: iso.slice(0, 7), date: iso.slice(0, 10), currency, memo: "", lines: [emptyLine(), emptyLine()] };
+  // The day where the person is. toISOString() is the day in London: yesterday on an Indian morning, tomorrow on an
+  // American evening, and so the wrong period at a month end.
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return { entity: "", period: date.slice(0, 7), date, currency, memo: "", lines: [emptyLine(), emptyLine()] };
 }
 
 /** A typed amount as a number: blank is 0; "1,234.50" and "$1,234.50" work; anything else is NaN so validation rejects it. */

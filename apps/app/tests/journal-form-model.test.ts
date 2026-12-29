@@ -139,3 +139,11 @@ describe("plainErrorMessage", () => {
     expect(plainErrorMessage(new Error("Error invoking remote method 'x': "))).toBe("Something went wrong.");
   });
 });
+
+describe("the date a new entry starts with", () => {
+  test("is the day where the person is, not the day in London", () => {
+    // Two in the morning and eleven at night, local time: one of them is another day in UTC anywhere but in London.
+    expect(emptyJournalForm(new Date(2026, 10, 1, 2, 0))).toMatchObject({ date: "2026-11-01", period: "2026-11" });
+    expect(emptyJournalForm(new Date(2026, 9, 31, 23, 0))).toMatchObject({ date: "2026-10-31", period: "2026-10" });
+  });
+});
