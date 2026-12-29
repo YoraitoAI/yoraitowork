@@ -10,7 +10,7 @@ fixed, and what still has to be true before the download page goes live.
 
 | Item | First alpha |
 |---|---|
-| App version | `0.1.0-alpha.13` |
+| App version | `0.1.0-alpha.14` |
 | macOS | Apple silicon, `.dmg` and `.zip` |
 | Windows | x64, NSIS `.exe` and `.zip` |
 | Signing | Unsigned; SmartScreen and Gatekeeper warnings documented |
@@ -76,7 +76,7 @@ Not tested for alpha:
 
    Recommended order: #155, #160, #159, #158, #161, #163, #157, #156. The README (#156) links files
    added by #158, #159 and #160, so it goes last.
-2. Confirm `apps/desktop/package.json` says `0.1.0-alpha.13`.
+2. Confirm `apps/desktop/package.json` says `0.1.0-alpha.14`.
 3. Run `node scripts/check-no-ee.mjs` and `node scripts/check-yoraito-packs.mjs`.
 4. Run a clean local build on macOS:
    ```bash
@@ -93,7 +93,7 @@ Not tested for alpha:
 
 ### 4.2 Build and publish
 
-1. Push the tag `work-v0.1.0-alpha.13`.
+1. Push the tag `work-v0.1.0-alpha.14`.
 2. The `YoraitoWork public alpha` workflow builds macOS arm64 and Windows x64, writes SHA-256
    files, and creates a prerelease.
 3. Download every artifact back from the release page and check its SHA-256 against the file.

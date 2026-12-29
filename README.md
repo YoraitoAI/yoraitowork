@@ -2,7 +2,7 @@
 
 **YoraitoWork is the free finance agent workspace.** It runs on your computer, works on your files, and keeps the work — the files, the calculations, the approvals and the evidence — in one place.
 
-**Status: public alpha, version 0.1.0-alpha.13.** The workspace and several finance flows have been tested; not every flow has. Check every output before relying on it. See [alpha limits](docs/yoraito/ALPHA-LIMITS.md) and the [release plan](docs/yoraito/RELEASE-PLAN.md).
+**Status: public alpha, version 0.1.0-alpha.14.** The workspace and several finance flows have been tested; not every flow has. Check every output before relying on it. See [alpha limits](docs/yoraito/ALPHA-LIMITS.md) and the [release plan](docs/yoraito/RELEASE-PLAN.md).
 
 ## What it is for
 
